@@ -824,3 +824,12 @@ body.presenting .main { max-width: 1400px; padding: 28px 32px; }
 .stack.present .hero-value { font-size: clamp(2.4rem, 4vw, 3.4rem); }
 @media (prefers-reduced-motion: reduce) { .weekday-bar i { transition: none; } }
 @media (max-width: 520px) { .weekdays { gap: 4px; block-size: 160px; } .weekday-name { font-size: 0.68rem; } }
+
+/* M286: payments — a summary row per tab and the result's explanation under its pill. */
+.pay-tiles { margin-block: 14px; }
+@media (min-width: 900px) { .pay-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.pay-tiles .tile-value { font-size: 1.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-outcome, .pay-time { display: grid; gap: 4px; justify-items: start; }
+.pay-note { color: var(--muted); font-size: 0.78rem; line-height: 1.45; max-inline-size: 34ch; }
+.pay-ref { color: var(--muted); font-size: 0.72rem; }
+.pay-nowrap { white-space: nowrap; }

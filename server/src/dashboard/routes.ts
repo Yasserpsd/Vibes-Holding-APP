@@ -181,6 +181,16 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
     }),
   );
 
+  // M286: the store's membership events, named from the hub.
+  app.get(
+    '/api/admin/membership/purchases',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      return service.storePurchases(admin);
+    }),
+  );
+
   app.get(
     '/api/admin/hub-payments',
     guard(async (request, reply) => {

@@ -281,6 +281,10 @@ export type StorePurchase = {
   receivedAt: string;
   activation: 'activated' | 'pending' | 'ignored' | 'skipped' | 'duplicate';
   reason: string | null;
+  /** M286: the member's name from the hub (empty when it cannot be read), an Arabic note in place of the raw reason, sandbox or TEST traffic. */
+  name: string;
+  note: string | null;
+  test: boolean;
 };
 
 /** «نصوص التطبيق» (mirrors server/src/appStrings/service.ts). */

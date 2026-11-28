@@ -268,4 +268,21 @@ test('store purchases: the RevenueCat webhook activates the membership and e-mai
 
   const list = await get('/api/admin/membership/purchases', memberToken);
   assert.equal(list.json().events.length, 3);
+  // M286: the dashboard row carries the hub's name, an Arabic note in place of the raw reason, and the sandbox flag.
+  type Row = { id: string; contactId: number | null; name: string; note: string | null; test: boolean; appUserId?: string };
+  const rows = new Map((list.json().events as Row[]).map((row) => [row.id, row]));
+  const bought = rows.get('ev-1');
+  assert.equal(bought?.contactId, contactId);
+  assert.equal(bought?.name, me.json().me.name);
+  assert.ok(bought?.name, 'the buyer is named');
+  assert.equal(bought?.note, null);
+  assert.equal(bought?.test, true);
+  assert.equal(bought?.appUserId, undefined);
+  assert.equal(rows.get('ev-2')?.note, 'انتهت مدة الاشتراك لدى المتجر');
+  assert.equal(rows.get('ev-3')?.note, 'لم يُعثر على حساب العضو في المنصة، فتحتاج تفعيلًا يدويًا');
+  assert.equal(rows.get('ev-3')?.name, '');
+  for (const row of rows.values()) assert.ok(!/[A-Za-z]/.test(row.note ?? ''), `no English on screen: ${row.note}`);
+  // The route moved to the dashboard routes: it still needs a dashboard session (this rig's two accounts are both admins).
+  const anonymous = await get('/api/admin/membership/purchases');
+  assert.equal(anonymous.statusCode, 401, anonymous.body);
 });

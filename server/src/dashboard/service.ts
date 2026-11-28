@@ -14,7 +14,8 @@ import { HUB_HONORARY_VERSION, isHonorary, pbPeriodOf } from '../membership/hono
 import { HUB_PARTNER_VERSION, isPartner } from '../membership/partner.js';
 import { PartnerProjectStore, projectLabel, type PartnerLink, type PartnerProject } from '../membership/partnerProjects.js';
 import type { ProjectsService } from '../projectsBank/service.js';
-import type { MembershipService } from '../membership/service.js';
+import type { MembershipService, PurchaseEvent } from '../membership/service.js';
+import { isTestStoreEvent, storeEventNote } from '../membership/storeLog.js';
 import type { PaymentStats, PaymentsService } from '../payments/service.js';
 import type { PbBalance, PbBalanceLite, PbBridge, PbMember } from '../projectsBank/bridge.js';
 import type { PushService } from '../push/service.js';
@@ -77,6 +78,9 @@ export type AuditEntry = {
 };
 
 export type AdminActor = { session: SessionRecord; me: Me };
+
+/** M286: one store event as the dashboard lists it (the RevenueCat app user id stays on the server). */
+export type StorePurchaseRow = Omit<PurchaseEvent, 'appUserId'> & { name: string; note: string | null; test: boolean };
 
 function sectionError(error: unknown): SectionError {
   if (error instanceof HubError || error instanceof RequestError) return { code: error.code, message: error.message };
@@ -467,6 +471,37 @@ export class DashboardService {
 
   hubPayments(admin: AdminActor, query: { q: string; status: string; action: string; page: number; perPage: number }): Promise<HubResults['admin_payments']> {
     return this.hub(admin, 'admin_payments', { q: query.q, status: query.status, action: query.action, page: query.page, per_page: query.perPage });
+  }
+
+  /**
+   * M286 (owner, 2026-11-28: «مش ظاهر اسماء الأعضاء»): the store's membership events with the member's name as the hub
+   * has it (one cached `admin_member` per account, never a registry of our own), an Arabic note in place of the raw
+   * reason, and a `test` flag for sandbox and TEST traffic. A name the hub cannot give stays empty; the page shows the number.
+   */
+  async storePurchases(admin: AdminActor): Promise<{ events: StorePurchaseRow[] }> {
+    const events = await this.deps.membership.list();
+    const ids = [...new Set(events.map((event) => event.contactId).filter((id): id is number => typeof id === 'number' && id > 0))];
+    const names = new Map<number, string>();
+    for (let start = 0; start < ids.length; start += 6) {
+      await Promise.all(
+        ids.slice(start, start + 6).map(async (id) => {
+          try {
+            const { account } = await this.hub(admin, 'admin_member', { contact_id: id });
+            names.set(id, (account.name || account.email || '').trim());
+          } catch (error) {
+            this.deps.log.warn({ err: error, contactId: id }, 'store purchase name lookup failed');
+          }
+        }),
+      );
+    }
+    return {
+      events: events.map(({ appUserId: _appUserId, ...event }) => ({
+        ...event,
+        name: event.contactId ? (names.get(event.contactId) ?? '') : '',
+        note: storeEventNote(event),
+        test: isTestStoreEvent(event),
+      })),
+    };
   }
 
   tickets(admin: AdminActor, query: { q: string; page: number; perPage: number }): Promise<HubResults['admin_tickets']> {

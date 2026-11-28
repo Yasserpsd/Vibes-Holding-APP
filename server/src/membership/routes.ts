@@ -1,15 +1,14 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { dashboardGuard, guard, sessionGuard } from '../auth/guard.js';
+import { guard, sessionGuard } from '../auth/guard.js';
 import type { AuthService } from '../auth/service.js';
 import type { MembershipService } from './service.js';
 
 export type MembershipRoutesOptions = { service: MembershipService; auth: AuthService; webhookAuth: string | undefined };
 
-/** Store settings for the app, RevenueCat's webhook, the post-purchase sync and the admin list. */
+/** Store settings for the app, RevenueCat's webhook and the post-purchase sync. */
 export const membershipRoutes: FastifyPluginAsync<MembershipRoutesOptions> = async (app, { service, auth, webhookAuth }) => {
   const requireSession = sessionGuard(auth);
-  const requireAdmin = dashboardGuard(auth);
 
   // Public SDK keys and product ids only; the app configures RevenueCat from this answer.
   app.get('/api/membership/store', async () => service.storeConfig());
@@ -35,13 +34,5 @@ export const membershipRoutes: FastifyPluginAsync<MembershipRoutesOptions> = asy
       return await service.sync(current.session);
     }),
   );
-
-  app.get(
-    '/api/admin/membership/purchases',
-    guard(async (request, reply) => {
-      const admin = await requireAdmin(request, reply);
-      if (!admin) return;
-      return { events: await service.list() };
-    }),
-  );
+  // The admin list of store events moved to the dashboard routes in M286 (names from the hub).
 };
