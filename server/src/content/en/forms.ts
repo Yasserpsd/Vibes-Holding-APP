@@ -171,5 +171,15 @@ export const FORMS_EN: Translation<FormsContent> = {
         { key: 'whatsapp', label: 'WhatsApp number for contact' },
       ],
     },
+    {
+      key: 'founder-meeting',
+      title: 'Meet the founder',
+      intro:
+        'Relationships begin with a meeting.\nA friendly, direct meeting with Eng. Salem Al-Masrahi, founder of Vibes Ventures, in person at the Investors Club HQ in Riyadh or online. We get to know your ambition and look at how we can build value together.',
+      closedText: "Requests to meet the founder are paused for now. Follow the club's announcements or message the management.",
+      submitLabel: 'Request the meeting',
+      successText: 'We received your request. The club team will contact you on WhatsApp to set the meeting time.',
+      fields: [{ key: 'method', label: 'How to meet', options: ['In person at the club HQ in Riyadh', 'Online'] }],
+    },
   ],
 };

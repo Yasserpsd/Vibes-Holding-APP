@@ -45,11 +45,14 @@ export type FormSubmission = {
   lang?: AppLang;
 };
 
-export type MySubmission = Pick<FormSubmission, 'id' | 'formKey' | 'createdAt'>;
+export type MySubmission = Pick<FormSubmission, 'id' | 'formKey' | 'createdAt'> & { /** M291: still waiting for the management. */ open: boolean };
+
+/** A request the management has not closed yet. */
+const OPEN_STATUSES: ReadonlySet<RequestStatus> = new Set(['pending', 'in_progress']);
 
 export function mySubmission(entry: FormSubmission): MySubmission {
   const { id, formKey, createdAt } = entry;
-  return { id, formKey, createdAt };
+  return { id, formKey, createdAt, open: OPEN_STATUSES.has(formStatus(entry)) };
 }
 
 /** What one field accepts; selects accept the choice in either language (the app sends what it shows). */
@@ -163,7 +166,9 @@ export class FormsService {
       lang,
     };
     await this.mutate((submissions) => {
-      if (form.once && me && submissions.some((entry) => entry.contactId === me.id && entry.formKey === form.key)) {
+      // M291 `reopen`: only a request still waiting holds the next one back.
+      const holds = (entry: FormSubmission): boolean => !form.reopen || OPEN_STATUSES.has(formStatus(entry));
+      if (form.once && me && submissions.some((entry) => entry.contactId === me.id && entry.formKey === form.key && holds(entry))) {
         throw new RequestError('already_registered', 'سجّلنا طلبك في هذا النموذج من قبل، وستتواصل معك الإدارة', 409);
       }
       submissions.push(submission);

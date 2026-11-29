@@ -298,6 +298,7 @@ export default function RootLayout() {
                 <Stack.Screen name="auth/verify" options={{ ...detailHeader(), title: t('nav.verify') }} />
                 <Stack.Screen name="auth/phone" options={{ ...detailHeader(), title: t('phoneCode.title') }} />
                 <Stack.Screen name="auth/social" options={{ ...detailHeader(), title: t('quick.social.title') }} />
+                <Stack.Screen name="founder" options={{ ...detailHeader(), title: t('founder.title') }} />
                 <Stack.Screen name="phone-confirm" options={{ ...detailHeader(), title: t('phoneCode.title') }} />
                 <Stack.Screen name="auth/reset" options={{ ...detailHeader(), title: t('nav.reset') }} />
                   </Stack>

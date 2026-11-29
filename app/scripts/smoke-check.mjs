@@ -1,0 +1,452 @@
+// M290: the pre-build smoke check. Drives the debug app on the Android emulator through the five things a store
+// build must never break: cold start, quick sign-up, staying signed in, a management message opened from a cold
+// start, and the failed-screen buttons. How to start everything it needs: docs/PROJECT_BRIEF.md, «M290».
+//
+//   npm run smoke               the check (emulator up, debug APK installed, Metro on 8081, the API below running)
+//   npm run smoke -- --server   the local mock API on port 3009 for it (the `server-mock` launch entry plus a WhatsApp
+//                               stand-in: the gate's number field needs WhatsApp, and its 4-digit code is random)
+//   npm run smoke -- --dump     prints what is on the emulator's screen right now (to see why a step failed)
+//
+// No packages: adb + `uiautomator dump` read the screen. Nothing here touches a live system.
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const SELF = fileURLToPath(import.meta.url);
+const CODES_FILE = process.env.SMOKE_CODES_FILE || path.join(tmpdir(), 'investors-club-smoke-codes.log');
+
+// ---- Loaded INSIDE the mock API (node --import): WhatsApp answers from here and every code lands in a file. ----
+function installWhatsappStandIn() {
+  const real = globalThis.fetch;
+  const reply = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  const template = (language) => ({ name: 'club_login_code', language, status: 'APPROVED', category: 'AUTHENTICATION', components: [{ type: 'BODY', text: '{{1}}' }] });
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.includes('graph.facebook.com')) return real(input, init);
+    if (url.includes('message_templates')) return reply({ data: [template('ar'), template('en')] });
+    if (url.includes('/messages')) {
+      try {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const text = body.template?.components?.find((part) => String(part.type).toLowerCase() === 'body')?.parameters?.[0]?.text ?? '';
+        appendFileSync(CODES_FILE, `${JSON.stringify({ at: Date.now(), to: String(body.to ?? ''), template: body.template?.name ?? '', text: String(text) })}\n`);
+      } catch {
+        // A body this stand-in cannot read is still answered: the API must not fail on it.
+      }
+      return reply({ messages: [{ id: `wamid.smoke.${Date.now()}` }] });
+    }
+    return reply({});
+  };
+}
+
+const IS_MAIN = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === SELF;
+
+// ---- The local API for the check ----
+async function runServer() {
+  const root = path.resolve(path.dirname(SELF), '..', '..');
+  writeFileSync(CODES_FILE, '');
+  const child = spawn(process.execPath, ['--env-file=server/.env.mock.local', 'server/node_modules/tsx/dist/cli.mjs', 'server/src/index.ts'], {
+    cwd: root,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(SELF).href}`.trim(),
+      SMOKE_WA_STANDIN: '1',
+      SMOKE_CODES_FILE: CODES_FILE,
+      PHONE_CODE_MODE: 'on',
+      // Not a key: any 20 characters switch the WhatsApp road on, and the stand-in above answers instead of Meta.
+      WHATSAPP_TOKEN: 'smoke-check-stand-in-not-a-key',
+      AUTO_PUSH: '1',
+      ADMIN_TOTP: '0',
+    },
+  });
+  return await new Promise((resolve) => child.on('exit', (status) => resolve(status ?? 1)));
+}
+
+// ---- adb ----
+function settings() {
+  const sdk = process.env.ANDROID_HOME || path.join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk');
+  const guess = path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
+  return {
+    adb: process.env.ADB || (existsSync(guess) ? guess : 'adb'),
+    pkg: process.env.SMOKE_PACKAGE || 'com.vcmem.investorsclub.preview',
+    scheme: process.env.SMOKE_SCHEME || 'investorsclub-preview',
+    api: (process.env.SMOKE_API || 'http://localhost:3009').replace(/\/$/, ''),
+  };
+}
+const cfg = IS_MAIN ? settings() : null;
+
+function adb(...args) {
+  const done = spawnSync(cfg.adb, args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
+  return `${done.stdout ?? ''}${done.stderr ?? ''}`;
+}
+const shell = (...args) => adb('shell', ...args);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Direction marks the app puts around numbers and paragraphs are not part of the wording.
+const clean = (text) => String(text).replace(/[‎‏‪-‮⁦-⁩]/g, '').replace(/\s+/g, ' ').trim();
+const unxml = (text) =>
+  text
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+
+/** The screen as uiautomator sees it; null while it cannot be read (an animation that never rests). */
+function readScreen() {
+  shell('rm', '-f', '/sdcard/smoke-ui.xml');
+  shell('uiautomator', 'dump', '/sdcard/smoke-ui.xml');
+  const xml = adb('exec-out', 'cat', '/sdcard/smoke-ui.xml');
+  if (!xml.includes('<hierarchy')) return null;
+  const nodes = [];
+  for (const [tag] of xml.matchAll(/<node [^>]*>/g)) {
+    const attr = (name) => unxml(tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? '');
+    const box = attr('bounds').match(/\d+/g)?.map(Number) ?? [0, 0, 0, 0];
+    nodes.push({ text: clean(attr('text')), desc: clean(attr('content-desc')), cls: attr('class'), pkg: attr('package'), focused: attr('focused') === 'true', w: box[2] - box[0], h: box[3] - box[1], x: Math.round((box[0] + box[2]) / 2), y: Math.round((box[1] + box[3]) / 2), top: box[1] });
+  }
+  return nodes;
+}
+const wordsOf = (nodes, pkg) => [...new Set(nodes.filter((node) => !pkg || node.pkg === pkg).flatMap((node) => [node.text, node.desc]).filter(Boolean))];
+const shown = (nodes, pkg) => wordsOf(nodes, pkg).join(' | ').slice(0, 420);
+const has = (nodes, wording, pkg) => wordsOf(nodes, pkg).some((word) => word.includes(clean(wording)));
+const find = (nodes, wording, pkg) => nodes.find((node) => (!pkg || node.pkg === pkg) && (node.text.includes(clean(wording)) || node.desc.includes(clean(wording))));
+const tap = (node) => shell('input', 'tap', String(node.x), String(node.y));
+/**
+ * The wording as DRAWN text with a real size. A button's accessibility label is in the tree even when its visible
+ * label has collapsed to nothing (the «lone arrow» of M288), so `has` alone would pass that bug.
+ */
+const written = (nodes, wording, pkg) => nodes.find((node) => node.pkg === pkg && node.text === clean(wording) && node.w >= 60 && node.h >= 20);
+
+class StepFailed extends Error {}
+
+// A screen that means the app broke: the app's own CrashScreen (its wording is fixed inside the component), the
+// development red box, or Android's «stopped» dialog.
+const CRASH_WORDS = ['إعادة تشغيل التطبيق', 'Restart the app', 'Render Error', 'Uncaught Error', 'keeps stopping', 'has stopped', "isn't responding"];
+function crashOn(nodes) {
+  return CRASH_WORDS.find((word) => has(nodes, word)) ?? null;
+}
+
+/** Filled by the check from the app's own wording: { title, close }. */
+const POPUPS = [];
+const closedPopups = [];
+
+/** Waits for `test(nodes)` to give something; a crash screen ends the step at once. */
+async function waitFor(what, test, seconds = 40) {
+  const until = Date.now() + seconds * 1000;
+  let last = null;
+  while (Date.now() < until) {
+    const nodes = readScreen();
+    if (nodes) {
+      last = nodes;
+      const crash = crashOn(nodes);
+      if (crash) throw new StepFailed(`crash screen («${crash}»): ${shown(nodes)}`);
+      // A popup every new member meets (the intro film) is closed the way he closes it, and the wait goes on.
+      const popup = POPUPS.find((item) => has(nodes, item.title) && find(nodes, item.close));
+      if (popup) {
+        tap(find(nodes, popup.close));
+        if (!closedPopups.includes(popup.title)) closedPopups.push(popup.title);
+        await sleep(1200);
+        continue;
+      }
+      const found = test(nodes);
+      if (found) return { nodes, found };
+    }
+    await sleep(1200);
+  }
+  throw new StepFailed(`${what} did not appear in ${seconds}s. On screen: ${last ? shown(last) : '(the screen could not be read)'}`);
+}
+
+function showScreen() {
+  const nodes = readScreen();
+  console.log(nodes ? nodes.filter((node) => node.text || node.desc).map((node) => `${node.pkg.split('.').pop()} ${node.cls.split('.').pop()} (${node.x},${node.y})${node.focused ? ' [focus]' : ''} ${node.text || `desc: ${node.desc}`}`).join('\n') : 'The screen could not be read.');
+  return nodes ? 0 : 1;
+}
+
+// ---- typing ----
+const typeLatin = (text) => shell('input', 'text', text.replace(/ /g, '%s'));
+
+/** Windows clipboard, as text (base64 both ways, so Arabic survives the console). */
+function hostClipboard(value) {
+  if (process.platform !== 'win32') return null;
+  const script = value === undefined ? '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string](Get-Clipboard -Raw)))' : `Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value, 'utf8').toString('base64')}')))`;
+  const done = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 20_000 });
+  if (done.status !== 0) return null;
+  return value === undefined ? Buffer.from(done.stdout.trim(), 'base64').toString('utf8') : value;
+}
+
+/**
+ * `adb shell input text` cannot type Arabic. The emulator shares the PC's clipboard, so the name is put there and
+ * pasted; when the field does not show it, a Latin name is typed instead and the step says so.
+ */
+async function typeName(arabic, latin, notes) {
+  const field = () => readScreen()?.find((node) => node.cls.endsWith('EditText') && node.focused);
+  if (hostClipboard(arabic) !== null) {
+    await sleep(1500);
+    shell('input', 'keyevent', '279');
+    await sleep(900);
+    if (field()?.text === clean(arabic)) return arabic;
+  }
+  const typed = field()?.text ?? '';
+  if (typed) shell('input', 'keyevent', '123', ...Array(typed.length + 2).fill('67'));
+  typeLatin(latin);
+  await sleep(700);
+  notes.push(`Arabic paste failed, typed «${latin}»`);
+  return latin;
+}
+
+// ---- the API ----
+async function api(method, route, body, token) {
+  const response = await fetch(`${cfg.api}${route}`, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-app-gate': 'name,phone', 'x-app-platform': 'android', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) throw new StepFailed(`${method} ${route} → ${response.status} ${json?.error?.code ?? ''} ${json?.error?.message ?? ''}`.trim());
+  return json;
+}
+
+/** A dashboard session on the mock: its hub makes an account registered through the API an admin once verified. */
+async function adminToken(stamp, testCode) {
+  const account = { name: 'صالح الغامدي', country: 'sa', phone: `05528${stamp}`, email: `smoke.${stamp}@gmail.com`, password: `Smoke-${stamp}-${Math.random().toString(36).slice(2, 10)}`, persona: 'investor', jobTitle: 'مدير تطوير أعمال' };
+  const registered = await api('POST', '/api/auth/register', account);
+  await api('POST', '/api/auth/verify', { pendingToken: registered.pendingToken, code: testCode });
+  const signed = await api('POST', '/api/admin/auth/login', { login: account.email, password: account.password });
+  if (!signed.token) throw new StepFailed(`the dashboard sign-in asked for one more step (${Object.keys(signed).join(', ')}): start the API with «npm run smoke -- --server»`);
+  return signed.token;
+}
+
+function whatsappCode(phone, since) {
+  if (!existsSync(CODES_FILE)) return null;
+  const rows = readFileSync(CODES_FILE, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return rows.reverse().find((row) => row.at >= since && row.to.endsWith(phone.replace(/^0/, '')) && /^\d{4}$/.test(row.text))?.text ?? null;
+}
+
+// ---- the check ----
+async function runCheck() {
+  const started = Date.now();
+  const ar = JSON.parse(readFileSync(path.resolve(path.dirname(SELF), '..', 'src', 'i18n', 'strings', 'ar.json'), 'utf8'));
+  const en = JSON.parse(readFileSync(path.resolve(path.dirname(SELF), '..', 'src', 'i18n', 'strings', 'en.json'), 'utf8'));
+  const { pkg } = cfg;
+  const stamp = String(Date.now()).slice(-5);
+  const phone = `05527${stamp}`;
+  const NOT_FOUND = ['المنشور غير موجود', ar['errors.code.not_found'], ar['notFound.message']];
+  const state = { postId: '', title: `رسالة فحص ما قبل البناء ${stamp}`, token: '' };
+  const results = [];
+  let broken = false;
+  POPUPS.push({ title: ar['home.intro.title'], close: ar['home.intro.later'] });
+
+  const coldStart = () => {
+    shell('am', 'force-stop', pkg);
+    shell('am', 'start', '-n', `${pkg}/.MainActivity`);
+  };
+  const link = (route) => shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', `${cfg.scheme}://${route}`, pkg);
+  const home = (nodes) => has(nodes, ar['tabs.home'], pkg) && has(nodes, ar['tabs.account'], pkg) && !has(nodes, ar['quick.submit'], pkg);
+
+  const step = async (name, run, { needs = true } = {}) => {
+    if (broken && needs) {
+      results.push({ name, verdict: 'NOT RUN' });
+      console.log(`NOT RUN  ${name} — an earlier step failed`);
+      return;
+    }
+    try {
+      const found = await run();
+      results.push({ name, verdict: 'PASS' });
+      console.log(`PASS     ${name} — ${found}`);
+    } catch (error) {
+      if (!(error instanceof StepFailed)) throw error;
+      results.push({ name, verdict: 'FAIL' });
+      if (needs) broken = true;
+      console.log(`FAIL     ${name} — ${error.message}`);
+    }
+  };
+
+  // Before anything: is the stage set?
+  if (!adb('devices').includes('\tdevice')) return fail('No emulator answers adb. Start it first (docs/PROJECT_BRIEF.md, «M290»).');
+  if (!shell('pm', 'list', 'packages', pkg).includes(pkg)) return fail(`The debug app ${pkg} is not installed on the emulator.`);
+  if (!shell('dumpsys', 'package', pkg).includes('DEBUGGABLE')) return fail(`${pkg} on the emulator is not a debug build: it would not load this code from Metro.`);
+  const config = await fetch(`${cfg.api}/api/auth/config`).then((response) => response.json()).catch(() => null);
+  if (!config) return fail(`The local API does not answer on ${cfg.api}. Start it: npm run smoke -- --server`);
+  if (config.hubMode !== 'mock') return fail(`${cfg.api} is not the mock API (hubMode ${config.hubMode}). The check never runs against a real hub.`);
+  if (!config.quickEntry) return fail('The API was not started for the check (no number field on the gate). Start it: npm run smoke -- --server');
+  if (!(await fetch('http://localhost:8081/status').then((response) => response.text()).catch(() => '')).includes('running')) return fail('Metro does not answer on port 8081.');
+  adb('reverse', 'tcp:8081', 'tcp:8081');
+  const clipboardBefore = hostClipboard();
+
+  await step('1 cold start', async () => {
+    shell('pm', 'clear', pkg);
+    // The system's «Allow notifications?» prompt would sit over the screens being read.
+    shell('pm', 'grant', pkg, 'android.permission.POST_NOTIFICATIONS');
+    shell('am', 'start', '-n', `${pkg}/.MainActivity`);
+    const gate = (nodes) => (has(nodes, ar['quick.submit'], pkg) ? 'ar' : has(nodes, en['quick.submit'], pkg) ? 'en' : has(nodes, ar['welcome.signIn'], pkg) || has(nodes, en['welcome.signIn'], pkg) ? 'buttons' : home(nodes) ? 'home' : null);
+    let { nodes, found } = await waitFor('the gate or the home', gate, 300);
+    if (found === 'en') {
+      // A cleared app follows the emulator's language; members read Arabic, so the check does too.
+      tap(find(nodes, en['welcome.language'], pkg) ?? fail2('the language link is not on the English gate'));
+      const dialog = await waitFor('the language choice', (seen) => seen.find((node) => node.pkg === pkg && node.text === ar['lang.arabic']), 15);
+      tap(dialog.found);
+      ({ nodes, found } = await waitFor('the Arabic gate after the restart', (seen) => (gate(seen) === 'ar' ? 'ar' : null), 90));
+    }
+    if (found !== 'ar') throw new StepFailed(`the gate has no number field (${found}): ${shown(nodes, pkg)}`);
+    return `gate on screen, no crash screen: ${shown(nodes, pkg)}`;
+  });
+
+  await step('2 quick sign-up', async () => {
+    const notes = [];
+    const gate = readScreen() ?? [];
+    tap(gate.find((node) => node.pkg === pkg && node.cls.endsWith('EditText')) ?? fail2(`no number field: ${shown(gate, pkg)}`));
+    await sleep(1500);
+    // The keyboard's own first-run card eats what is typed under it.
+    const tutorial = find(readScreen() ?? [], 'Cancel');
+    if (tutorial) tap(tutorial);
+    const asked = Date.now();
+    typeLatin(phone);
+    await sleep(600);
+    shell('input', 'keyevent', '66');
+    const until = Date.now() + 25_000;
+    let code = null;
+    while (!code && Date.now() < until) {
+      await sleep(800);
+      code = whatsappCode(phone, asked);
+    }
+    if (!code) throw new StepFailed(`no code was sent for ${phone}. On screen: ${shown(readScreen() ?? [], pkg)}`);
+    // The countdown on the code screen keeps uiautomator from reading it most of the time: the form after it is the proof.
+    const codeScreen = readScreen();
+    notes.push(codeScreen && has(codeScreen, ar['phoneCode.title'], pkg) ? 'code screen read' : 'code screen not readable (its countdown), judged by the form after it');
+    const form = (nodes) => find(nodes, ar['persona.investor'], pkg);
+    typeLatin(code);
+    let chip = await waitFor('the short form', form, 20).catch(() => null);
+    if (!chip) {
+      const field = (readScreen() ?? []).find((node) => node.pkg === pkg && node.cls.endsWith('EditText'));
+      if (field) tap(field);
+      await sleep(800);
+      typeLatin(code);
+      chip = await waitFor('the short form after the code', form, 25);
+    }
+    await sleep(1800);
+    tap(form(readScreen() ?? chip.nodes) ?? chip.found);
+    await sleep(700);
+    let fields = (readScreen() ?? []).filter((node) => node.pkg === pkg && node.cls.endsWith('EditText')).sort((a, b) => a.top - b.top);
+    if (fields.length < 3) throw new StepFailed(`the short form shows ${fields.length} fields, not three: ${shown(readScreen() ?? [], pkg)}`);
+    if (!fields[0].focused) tap(fields[0]);
+    await sleep(700);
+    const typed = [await typeName('سالم', 'Salem', notes)];
+    shell('input', 'keyevent', '66');
+    await sleep(700);
+    typed.push(await typeName('القحطاني', 'Alqahtani', notes));
+    shell('input', 'keyevent', '66');
+    await sleep(700);
+    typed.push(await typeName('مدير مشاريع', 'Project Manager', notes));
+    fields = (readScreen() ?? []).filter((node) => node.pkg === pkg && node.cls.endsWith('EditText')).sort((a, b) => a.top - b.top);
+    const filled = fields.map((node) => node.text).join(' / ');
+    shell('input', 'keyevent', '66');
+    const landed = await waitFor('the membership page', (nodes) => !has(nodes, ar['quick.finish.submit'], pkg) && !has(nodes, ar['quick.submit'], pkg) && has(nodes, ar['nav.membership'], pkg), 45);
+    return `number ${phone}, code ${code}, form «${filled || typed.join(' / ')}» → membership page: ${shown(landed.nodes, pkg)}${notes.length ? ` [${notes.join('; ')}]` : ''}`;
+  });
+
+  await step('3 cold start, still signed in', async () => {
+    coldStart();
+    const { nodes } = await waitFor('the home', (seen) => home(seen), 120);
+    return `home on screen, no gate: ${shown(nodes, pkg)}`;
+  });
+
+  await step('4 management message from a cold start', async () => {
+    state.token = await adminToken(stamp, config.testCode);
+    const publish = async () => {
+      const made = await api('POST', '/api/admin/posts', { title: state.title, body: 'رسالة من فحص ما قبل البناء، موجهة إلى فئة المستثمرين.', status: 'published', audience: { type: 'persona', persona: 'investor' } }, state.token);
+      state.postId = made.post.id;
+    };
+    const opened = async (via) => {
+      const { nodes } = await waitFor(`the message «${state.title}»`, (seen) => has(seen, state.title, pkg), 90);
+      const missing = NOT_FOUND.find((word) => word && has(nodes, word, pkg));
+      if (missing) throw new StepFailed(`«${missing}» is on screen beside the title: ${shown(nodes, pkg)}`);
+      return `${via}: title on screen, no «المنشور غير موجود»: ${shown(nodes, pkg)}`;
+    };
+
+    // The real road first: a notification that reaches the emulator, tapped while the app is not running.
+    let why = '';
+    const until = Date.now() + 25_000;
+    let devices = 0;
+    while (!devices && Date.now() < until) {
+      devices = (await api('GET', '/api/admin/push/tokens', null, state.token)).total ?? 0;
+      if (!devices) await sleep(2500);
+    }
+    if (!devices) why = 'the emulator registered no push token';
+    else {
+      shell('input', 'keyevent', '3');
+      await sleep(1500);
+      await publish();
+      const arrives = Date.now() + 45_000;
+      let arrived = false;
+      while (!arrived && Date.now() < arrives) {
+        await sleep(3000);
+        arrived = shell('dumpsys', 'notification', '--noredact').includes(state.title);
+      }
+      if (!arrived) why = 'the notification never reached the emulator';
+      else {
+        // `am kill` ends the background process and leaves the notification; force-stop would remove it.
+        shell('am', 'kill', pkg);
+        await sleep(1500);
+        if (shell('pidof', pkg).trim()) why = 'Android would not end the background app without clearing its notification';
+        else {
+          shell('cmd', 'statusbar', 'expand-notifications');
+          await sleep(2000);
+          const row = find(readScreen() ?? [], state.title);
+          if (!row) {
+            shell('cmd', 'statusbar', 'collapse');
+            why = 'the notification was not found in the shade';
+          } else {
+            tap(row);
+            return await opened('REAL notification tap on a stopped app');
+          }
+        }
+      }
+    }
+    if (!state.postId) await publish();
+    shell('am', 'force-stop', pkg);
+    link(`posts/${state.postId}`);
+    return `${await opened('DEEP LINK on a stopped app')} — NOTIFICATION TAP NOT COVERED (${why})`;
+  });
+
+  // The failed screen needs only a running app, so it is tried even after an earlier failure.
+  await step(
+    '5 failed screen',
+    async () => {
+      const labels = [ar['common.retry'], ar['posts.openInbox']];
+      const both = (nodes) => (labels.every((label) => written(nodes, label, pkg)) ? labels.map((label) => `«${label}» ${written(nodes, label, pkg).w}×${written(nodes, label, pkg).h}px`).join(', ') : null);
+      link('posts/does-not-exist');
+      const odd = await waitFor(`«${labels[0]}» and «${labels[1]}» as drawn text`, both, 60);
+      // The owner's screenshot was a message the server answers «غير موجود» for: an address of the right shape.
+      link(`posts/${randomUUID()}`);
+      const gone = await waitFor(`«${NOT_FOUND[0]}» with both buttons`, (nodes) => (has(nodes, NOT_FOUND[0], pkg) ? both(nodes) : null), 60);
+      return `both buttons are written out (${odd.found}); on a missing message too: ${shown(gone.nodes, pkg)}`;
+    },
+    { needs: false },
+  );
+
+  if (clipboardBefore) hostClipboard(clipboardBefore);
+  if (closedPopups.length) console.log(`NOTE     popups closed on the way: ${closedPopups.map((title) => `«${title}»`).join(', ')}`);
+  const failed = results.filter((result) => result.verdict !== 'PASS').length;
+  console.log(`${failed ? 'SMOKE CHECK FAILED' : 'SMOKE CHECK PASSED'} — ${results.map((result) => `${result.name.split(' ')[0]}:${result.verdict}`).join('  ')} — ${Math.round((Date.now() - started) / 1000)}s`);
+  return failed ? 1 : 0;
+}
+
+function fail(message) {
+  console.log(`FAIL     setup — ${message}`);
+  return 1;
+}
+function fail2(message) {
+  throw new StepFailed(message);
+}
+
+// Last, so everything above exists: this file is either the check itself or the stand-in loaded inside the API.
+if (!IS_MAIN) {
+  if (process.env.SMOKE_WA_STANDIN === '1') installWhatsappStandIn();
+} else {
+  const mode = process.argv[2];
+  process.exit(mode === '--server' ? await runServer() : mode === '--dump' ? showScreen() : await runCheck());
+}

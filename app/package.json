@@ -55,6 +55,7 @@
     "doctor": "expo-doctor",
     "ota": "node --use-system-ca scripts/ota-all.mjs",
     "ota:check": "node --use-system-ca scripts/ota-all.mjs --check",
+    "smoke": "node scripts/smoke-check.mjs",
     "postinstall": "patch-package"
   },
   "private": true

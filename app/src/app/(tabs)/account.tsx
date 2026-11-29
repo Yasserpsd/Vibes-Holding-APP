@@ -186,6 +186,7 @@ export default function AccountScreen() {
           <MenuRow icon="calendar-outline" label={t('agenda.title')} onPress={() => router.push('/agenda' as Href)} />
           <MenuRow icon="business-outline" label={t('account.menu.hq')} onPress={() => router.push('/hq')} />
           <MenuRow icon="chatbubbles-outline" label={t('account.menu.contact')} onPress={() => router.push('/contact' as Href)} />
+          <MenuRow icon="people-circle-outline" label={t('founder.title')} onPress={() => router.push('/founder' as Href)} />
           <MenuRow icon="play-circle-outline" label={t('account.menu.videos')} onPress={() => router.push('/videos')} />
         </MenuGroup>
       </FadeInView>

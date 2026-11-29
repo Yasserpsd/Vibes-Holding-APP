@@ -52,6 +52,10 @@ export type FormDef = {
    * the page stays open to everyone, the project waits for the membership. Empty/absent = nothing.
    */
   nonMemberNotice?: string;
+  /** M291: with `once`, a new request is taken again once the earlier one is closed (done, rejected or cancelled). */
+  reopen?: boolean;
+  /** M291: a YouTube video id the form's own page plays above its buttons (the founder's page). */
+  video?: string;
   fields: FormFieldDef[];
   order: number;
 };
@@ -321,18 +325,49 @@ export const FORMS_SEED: FormsContent = {
       ],
       order: 8,
     },
+    // M291 (owner, 2026-11-29: «طلب التواصل مع المؤسس نفس فكرة الصفحة دي بالظبط… ويبقي فقط يدوس علي بوتون لان
+    // بالفعل عندي كل بياناته»; «لكل الناس اي حد عنده حساب في التطبيق»): the site's «لقاء مع المؤسس» form
+    // (vibesholding.com, read the same day) without its fields — the account already holds the name, the number
+    // and the address, so the one answer left is how to meet, and each choice is a button of the page (/founder).
+    {
+      key: 'founder-meeting',
+      title: 'لقاء مع المؤسس',
+      intro:
+        'العلاقات تبدأ بلقاء.\nلقاء ودّي مباشر مع المهندس سالم المسرحي، مؤسس Vibes Ventures، حضوريًّا في مقر Investors Club بالرياض أو عبر الإنترنت؛ نتعرّف فيه على طموحك ونبحث كيف نبني القيمة معًا.',
+      access: 'signedIn',
+      once: true,
+      reopen: true,
+      open: true,
+      closedText: 'استقبال طلبات لقاء المؤسس متوقف حاليًا. تابع إعلانات النادي أو راسل الإدارة.',
+      submitLabel: 'اطلب اللقاء',
+      successText: 'استلمنا طلبك. سيتواصل معك فريق النادي على واتساب لتحديد موعد اللقاء.',
+      video: 'Cgyc2hzwqok',
+      fields: [{ key: 'method', label: 'طريقة اللقاء', type: 'select', required: true, options: ['حضوريًّا في مقر النادي بالرياض', 'عن بُعد عبر الإنترنت'] }],
+      order: 9,
+    },
   ],
   // v7 (owner, 2026-10-26): «نشر تطبيقك على Android و iOS» replaces «على المتجرين».
   // v8 (M170, 2026-10-31): the non-member notice above the شركاء النجاح form.
   // v9 (M193, 2026-11-03): the pitch deck is an uploaded file (no link field, no yes/no question).
-  version: 10,
-  updatedAt: '2026-11-03T00:00:00.000Z',
+  // v11 (M291, 2026-11-29): «لقاء مع المؤسس» — ADDED to a stored v10 block, never written over it (see ensureFormsSeed).
+  version: 11,
+  updatedAt: '2026-11-29T00:00:00.000Z',
 };
+
+/** The seed versions whose stored block only lacks the forms added since: those are appended, the rest is kept. */
+const ADDITIVE_FROM = 10;
 
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<FormsContent>(FORMS_CONTENT_KEY);
   if (existing && (existing.version ?? 0) >= FORMS_SEED.version) return false;
+  // M291: a block the owner may have edited from the dashboard (a form closed, a wording changed) keeps every form it
+  // has; only the forms it does not know yet are added.
+  if (existing && (existing.version ?? 0) >= ADDITIVE_FROM) {
+    const added = FORMS_SEED.forms.filter((form) => !existing.forms.some((entry) => entry.key === form.key));
+    await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...existing.forms, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
+    return true;
+  }
   await kv.set(FORMS_CONTENT_KEY, FORMS_SEED);
   return true;
 }

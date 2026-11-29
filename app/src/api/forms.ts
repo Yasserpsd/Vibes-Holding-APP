@@ -33,9 +33,12 @@ export type FormDef = {
   memberNudge?: string;
   /** M170 (owner, 2026-10-31): the condition a signed-in non-member reads BEFORE the form; an older server sends none. */
   nonMemberNotice?: string;
+  /** M291: a YouTube video id the form's own page plays (the founder's page). */
+  video?: string;
   fields: FormField[];
 };
-export type MyFormSubmission = { id: string; formKey: string; createdAt: string };
+/** `open` (M291): the management has not closed it yet; an older server sends none. */
+export type MyFormSubmission = { id: string; formKey: string; createdAt: string; open?: boolean };
 
 /** The value an `agree` field sends when ticked (the server checks for exactly this). */
 export const AGREED = '1';
