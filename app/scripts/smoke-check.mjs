@@ -479,6 +479,71 @@ async function runCheck() {
     ['2'],
   );
 
+  // M292: a video plays inside its own page, never on the «المشاهدة» screen (route /watch).
+  await step(
+    '7 videos play in their page',
+    async () => {
+      const { form } = await api('GET', '/api/forms/founder-meeting');
+      if (!form.video) throw new StepFailed('the founder form carries no video');
+      const lead = form.intro.split('\n')[0].trim();
+      // «Played» is judged by Android itself: a sound player of this app in the state `started`.
+      const uid = shell('dumpsys', 'package', pkg).match(/\b(?:appId|userId|uid)=(\d+)/)?.[1] ?? '';
+      const sound = () => new RegExp(`u/pid:${uid}/\\d+[^\\n]*state:started`).test(shell('dumpsys', 'audio'));
+      // The emulator plays through the PC's speakers: the check is silent and puts the volume back.
+      const volume = shell('cmd', 'media_session', 'volume', '--stream', '3', '--get').match(/volume is (\d+)/)?.[1];
+      shell('cmd', 'media_session', 'volume', '--stream', '3', '--set', '0');
+
+      /** Taps the video box (its accessibility label is `label`) and says what then stands in its place. */
+      const playIn = async (where, label, stayed) => {
+        const box = (nodes) => nodes.find((node) => node.pkg === pkg && node.desc === clean(label) && node.w >= 500 && node.h >= 250);
+        const thumbnail = await scrollTo(`the video box of ${where}`, box, 5);
+        // The sound of a video started earlier must be over, or it would be taken for this one.
+        for (let wait = 0; wait < 15 && sound(); wait += 1) await sleep(1000);
+        if (sound()) throw new StepFailed(`${where}: a sound of the app was still playing before the tap, so «played» could not be judged`);
+        tap(thumbnail.found);
+        let verdict = '';
+        let seen = null;
+        const until = Date.now() + 45_000;
+        while (Date.now() < until) {
+          await sleep(1500);
+          if (!verdict && sound()) verdict = 'PLAYED (a sound player of the app started)';
+          const nodes = readScreen();
+          if (!nodes) continue;
+          seen = nodes;
+          const crash = crashOn(nodes);
+          if (crash) throw new StepFailed(`${where}: crash screen («${crash}»): ${shown(nodes)}`);
+          if (!stayed(nodes)) throw new StepFailed(`${where}: the tap left the page${has(nodes, ar['nav.watch'], pkg) ? ` for the «${ar['nav.watch']}» screen` : ''}: ${shown(nodes, pkg)}`);
+          if (!verdict && has(nodes, ar['watch.failed'], pkg)) verdict = `ERROR BOX IN PLACE («${ar['watch.failed']}»)`;
+          if (verdict) break;
+        }
+        if (!seen) throw new StepFailed(`${where}: the screen could not be read after the tap${verdict ? ` (${verdict})` : ''}`);
+        const player = seen.some((node) => node.pkg === pkg && node.cls === 'android.webkit.WebView');
+        if (!player && box(seen)) throw new StepFailed(`${where}: the thumbnail is still there, no player took its place: ${shown(seen, pkg)}`);
+        return `${verdict || 'A PLAYER IN PLACE, playing not confirmed (no sound in 45s)'}, the page stayed${player ? ', a web player sits in the box' : ''}`;
+      };
+
+      try {
+        shell('am', 'force-stop', pkg);
+        link('founder');
+        await waitFor(`«${lead}»`, (nodes) => written(nodes, lead, pkg), 120);
+        const onFounder = await playIn('the founder page', form.title, (nodes) => Boolean(written(nodes, lead, pkg)));
+
+        state.token ||= await adminToken(stamp, config.testCode);
+        const title = `رسالة فيديو لفحص ما قبل البناء ${stamp}`;
+        const made = await api('POST', '/api/admin/posts', { title, body: 'رسالة تحمل فيديو، من فحص ما قبل البناء.', video: `https://www.youtube.com/watch?v=${form.video}`, status: 'published', audience: { type: 'persona', persona: 'investor' } }, state.token);
+        if (!made.post.youtubeId) throw new StepFailed(`the published message carries no YouTube video: ${JSON.stringify(made.post).slice(0, 200)}`);
+        link(`posts/${made.post.id}`);
+        const inPost = (nodes) => has(nodes, ar['nav.post'], pkg) && has(nodes, title, pkg);
+        await waitFor(`the message «${title}»`, inPost, 90);
+        const onPost = await playIn(`the message «${title}»`, title, inPost);
+        return `founder page: ${onFounder}, «${lead}» still drawn · message «${title}»: ${onPost}, its title still drawn under «${ar['nav.post']}»`;
+      } finally {
+        if (volume) shell('cmd', 'media_session', 'volume', '--stream', '3', '--set', volume);
+      }
+    },
+    ['2'],
+  );
+
   if (clipboardBefore) hostClipboard(clipboardBefore);
   if (closedPopups.length) console.log(`NOTE     popups closed on the way: ${closedPopups.map((title) => `«${title}»`).join(', ')}`);
   const failed = results.filter((result) => result.verdict !== 'PASS').length;
