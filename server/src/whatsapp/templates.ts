@@ -140,7 +140,8 @@ export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
   meetup: 'club_notice_meetup',
   event: 'club_notice_event',
   opportunity: 'club_notice_opportunity',
-  update: 'club_notice_update',
+  // Filed as Utility, Meta re-classed club_notice_update as Marketing (warning icon); deleted and filed again as Marketing.
+  update: 'club_notice_important',
 };
 
 /**

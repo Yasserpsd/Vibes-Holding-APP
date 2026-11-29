@@ -1,0 +1,4 @@
+[
+  { "name": "club_notice_important", "language": "ar", "category": "MARKETING", "header": "نادي المستثمرين | تحديث مهم", "body": "مرحبًا {{1}}، صدر تحديث مهم من نادي المستثمرين. افتح التطبيق للاطّلاع على تفاصيله.", "bodyExamples": ["أحمد"] },
+  { "name": "club_notice_important", "language": "en", "category": "MARKETING", "header": "Investors Club | Important update", "body": "Hi {{1}}, there's an important update from Investors Club. Open the app to see the details.", "bodyExamples": ["Ahmed"] }
+]
