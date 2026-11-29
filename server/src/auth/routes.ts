@@ -735,7 +735,9 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
     '/api/auth/reset/request',
     guard(async (request, reply) => {
       const typed = typedIn(request, 'login');
-      if (limited('reset', 6, request, reply)) return noteRefusal('reset', request, 'rate', typed);
+      // M288: asking and confirming shared one budget of 6 per address, so a member who asked twice and mistyped a
+      // code was told «محاولات كثيرة» (three of the six resets that stopped in a week). Each has its own now.
+      if (limited('reset', 8, request, reply)) return noteRefusal('reset', request, 'rate', typed);
       const body = parse(resetRequestSchema, request.body, reply);
       if (!body) return noteRefusal('reset', request, 'invalid', typed, undefined, refusedField(resetRequestSchema, request.body));
       const sent = await watched('reset', request, typed, () => service.requestReset(body.login, request.ip, body.country, body.channel));
@@ -747,7 +749,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
     '/api/auth/reset/confirm',
     guard(async (request, reply) => {
       const typed = typedIn(request, 'login');
-      if (limited('reset', 6, request, reply)) return noteRefusal('reset', request, 'rate', typed);
+      if (limited('reset-confirm', 15, request, reply)) return noteRefusal('reset', request, 'rate', typed);
       const body = parse(resetConfirmSchema, request.body, reply);
       if (!body) return noteRefusal('reset', request, 'invalid', typed, undefined, refusedField(resetConfirmSchema, request.body));
       await watched('reset', request, typed, () => service.confirmReset(body.login, body.code, body.password, request.ip, body.country));

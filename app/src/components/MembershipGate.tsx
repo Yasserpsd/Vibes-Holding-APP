@@ -1,5 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
+
+import { markHappyMoment } from '@/components/RateUsPrompt';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 
@@ -165,6 +167,7 @@ export function MembershipGateHost() {
       // purchase is not the new account's, and the popup has already started again for it.
       if (accountRef.current !== owner) return;
       if (account?.membership.status === 'active') {
+        markHappyMoment();
         setPhase('done');
         return;
       }
@@ -323,6 +326,10 @@ export function MembershipGateHost() {
  */
 export function MembershipHomeCard() {
   const { status, me } = useAuth();
+  const router = useRouter();
+  // M288: the guest meets the same photographs and the same gold button; his tap opens the membership page, where
+  // the account comes first (the purchase belongs to an account, and only the store sells it).
+  const guest = status === 'guest';
   const signedIn = status === 'signedIn' && me !== null;
   const nonMember = signedIn && me.membership.status !== 'active';
   const { data: config } = useStoreConfig(nonMember);
@@ -345,9 +352,9 @@ export function MembershipHomeCard() {
     };
   }, [contactId, config, offer]);
 
-  if (!nonMember) return null;
+  if (!nonMember && !guest) return null;
   return (
-    <PressScale onPress={showMembershipGate} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={t('gate.activateNow')}>
+    <PressScale onPress={guest ? () => router.push('/membership') : showMembershipGate} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={t('gate.activateNow')}>
       <View style={styles.homeCard}>
         <View style={styles.homePhoto}>
           <FadingPhotos urls={photos} points={360} />

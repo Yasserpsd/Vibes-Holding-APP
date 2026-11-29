@@ -122,6 +122,9 @@ function bearerToken(request: FastifyRequest): string {
 }
 
 /** Bearer-token check shared by every signed-in endpoint (account, advisor, services, HQ). */
+/** M288: what a phone-locked account still reaches — the number's code, signing out, and this device's push entry. */
+const PHONE_LOCK_OPEN = ['/api/me/phone/', '/api/auth/', '/api/push/tokens'];
+
 export function sessionGuard(service: AuthService) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<SessionAuth | null> => {
     const token = bearerToken(request);
@@ -129,6 +132,13 @@ export function sessionGuard(service: AuthService) {
     const session = token ? await service.authenticate(token, deviceOf(request)) : null;
     if (!session) {
       void reply.code(401).send({ error: { code: 'unauthorized', message: 'سجّل الدخول أولًا' } });
+      return null;
+    }
+    // M288 `strict`: an account with an unproven number reaches its own record, the number's code and the way out.
+    const path = request.url.split('?')[0] ?? '';
+    const open = (request.method === 'GET' && path === '/api/me') || PHONE_LOCK_OPEN.some((prefix) => path.startsWith(prefix));
+    if (!open && (await service.phoneLocked(session, request.headers['x-app-gate']))) {
+      void reply.code(403).send({ error: { code: 'phone_required', message: 'وثّق رقمك على واتساب لمتابعة استخدام حسابك' } });
       return null;
     }
     return { token, session };

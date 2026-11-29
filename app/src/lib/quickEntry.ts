@@ -9,11 +9,16 @@ import { ApiError } from '@/api/client';
  */
 
 /** The code screen: `flow=code` signs an account in, `flow=signup` proves a new number before the short form. */
-export function quickStepPath(result: QuickStartResult, number: string, country: string): Href {
+export function quickStepPath(result: QuickStartResult, number: string, country: string, social?: SocialCarry): Href {
   const base = phoneStepPath(result);
   if (result.kind === 'signin') return `${base}&flow=code` as Href;
-  return `${base}&flow=signup&number=${encodeURIComponent(number)}&country=${encodeURIComponent(country)}${result.needsEmail ? '&needsEmail=1' : ''}` as Href;
+  // M289: a first Google / Apple sign-in rides the same road; its token ends the short form instead of a plain sign-up.
+  const carried = social ? `&signupToken=${encodeURIComponent(social.token)}&provider=${social.provider}&name=${encodeURIComponent(social.name)}` : '';
+  return `${base}&flow=signup&number=${encodeURIComponent(number)}&country=${encodeURIComponent(country)}${result.needsEmail && !social ? '&needsEmail=1' : ''}${carried}` as Href;
 }
+
+/** M289: the verified Google / Apple identity waiting for its number (the server holds it behind `token`). */
+export type SocialCarry = { token: string; provider: 'apple' | 'google'; name: string };
 
 /**
  * Refusals a code cannot get past, while the password still can: the account does not sign in by code yet, the day's

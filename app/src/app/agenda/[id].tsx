@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 
 import { useAgendaEvent, useRegisterAgenda, type AgendaAttendance, type AgendaEvent } from '@/api/agenda';
+import { markHappyMoment } from '@/components/RateUsPrompt';
 import { useMonthlyDeal } from '@/api/payments';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
@@ -69,6 +70,8 @@ export default function AgendaEventScreen() {
             router.navigate({ pathname: '/checkout/[id]', params: { id: answer.payment.id } });
             return;
           }
+          // M288: a seat booked with nothing left to pay is a good moment (the rating sheet asks at the next launch).
+          markHappyMoment();
           void query.refetch();
         },
         onError: (cause) => {

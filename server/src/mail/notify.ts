@@ -625,6 +625,21 @@ export class Notifier {
 
   /** M30: a member asked for his membership card printed and delivered (his own choice, no charge). */
   /** M163: the member marked his printed card as received from the app; the dashboard shows the same mark. */
+  /**
+   * M288 (owner, 2026-11-29: «يوصلني ايميل ان عميل وثق حسابه… للعملاء اللي كانت مسجلة من قبل»): an account that
+   * existed with an unproven number has just proven it on WhatsApp. A new sign-up is born proven and sends none.
+   */
+  phoneProven(member: { name: string; phone: string; email: string; contactId: number; how: 'signin' | 'app' }): void {
+    this.dispatch(`✅ عميل وثّق حسابه عبر واتساب: ${member.name || member.phone}`, [
+      member.how === 'signin'
+        ? `وثّق العميل رقم واتساب الخاص بحسابه أثناء تسجيل الدخول إلى ${APP_NAME}.`
+        : `وثّق العميل رقم واتساب الخاص بحسابه من داخل ${APP_NAME}.`,
+      '',
+      ...personLines(member),
+      `رقم الحساب: ${member.contactId}`,
+    ]);
+  }
+
   cardReceivedByMember(request: { name: string; phone: string; email: string; cardNumber: string; method?: 'pickup' | 'delivery'; replacement?: boolean }): void {
     this.dispatch(`العضو أكد استلام كارت العضوية: ${request.name}`, [
       request.method === 'pickup'

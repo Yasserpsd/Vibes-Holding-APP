@@ -177,6 +177,9 @@ export default function LoginScreen() {
             failure={failure}
             onRetry={() => void (codeFirst ? codeLogin() : submit())}
             actions={[
+              // M288: half the sign-ins that stopped in a week were a wrong password. The way past it that needs no
+              // memory comes first: the WhatsApp code to the number typed above.
+              (failure.code === 'bad_login' || failure.code === 'bad_password') && codeLoginShown ? { label: t('auth.login.withCode'), icon: 'logo-whatsapp', onPress: () => void codeLogin() } : null,
               failure.code === 'bad_login' || failure.code === 'bad_password' ? { label: t('auth.login.forgot'), icon: 'key-outline', onPress: () => router.push('/auth/reset') } : null,
               newNumber ? { label: t('quick.createWithCode'), icon: 'logo-whatsapp', onPress: () => void codeLogin() } : null,
             ]}

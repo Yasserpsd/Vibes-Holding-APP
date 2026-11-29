@@ -53,7 +53,9 @@ export function SocialButtons({ onError, fastest = false, bare = false }: { onEr
       // sign-up form opens, filled with the provider's name and e-mail, and its WhatsApp button proves the number.
       if ('phoneFirst' in signedIn) {
         const params = new URLSearchParams({ signupToken: signedIn.signupToken, provider: result.provider, name: signedIn.name, email: signedIn.email });
-        const target = `/auth/register?${params.toString()}` as Href;
+        // M289 (owner, 2026-11-29): where the quick entry works, the number alone is asked (auth/social), then its
+        // code and the short form; the long form stays the road of a server that has the quick entry off.
+        const target = `${config?.quickEntry ? '/auth/social' : '/auth/register'}?${params.toString()}` as Href;
         if (pathname === '/auth/register') router.replace(target);
         else router.push(target);
         return;

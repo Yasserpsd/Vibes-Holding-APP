@@ -18,7 +18,7 @@ import { colors, spacing, typography } from '@/theme/tokens';
  * M259: `flow=code` — this code IS the sign-in (no password came before it).
  * M272: `flow=signup` — the number has no account: the code proves it, then the short form shows here.
  */
-type Params = { stepToken?: string; via?: string; phone?: string; email?: string; seconds?: string; resendAfter?: string; flow?: string; number?: string; country?: string; needsEmail?: string };
+type Params = { stepToken?: string; via?: string; phone?: string; email?: string; seconds?: string; resendAfter?: string; flow?: string; number?: string; country?: string; needsEmail?: string; signupToken?: string; provider?: string; name?: string };
 
 /**
  * M203 (owner, 2026-11-06): after a sign-out, every new sign-in ends here, Apple and Google included. The session
@@ -92,7 +92,13 @@ export default function PhoneCodeScreen() {
       <Screen title={t('quick.finish.title')} subtitle={t('quick.finish.subtitleCategory')}>
         <Stack.Screen options={{ title: t('quick.finish.title') }} />
         <FadeInView delay={entranceDelay(0)}>
-          <QuickFinishForm proof={proof} number={params.number ?? ''} country={params.country ?? 'sa'} needsEmail={params.needsEmail === '1'} />
+          <QuickFinishForm
+            proof={proof}
+            number={params.number ?? ''}
+            country={params.country ?? 'sa'}
+            needsEmail={params.needsEmail === '1'}
+            social={params.signupToken ? { token: params.signupToken, provider: params.provider === 'apple' ? 'apple' : 'google', name: params.name ?? '' } : undefined}
+          />
         </FadeInView>
       </Screen>
     );

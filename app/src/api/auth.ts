@@ -37,6 +37,8 @@ export type Me = {
   phoneConfirmDue?: boolean;
   /** M204: the number is unproven: a new dealing (booking, payment, request) asks for it first (lib/whatsappGate). */
   phoneRequired?: boolean;
+  /** M288: the unproven number closes the whole app until its WhatsApp code (the cover in WhatsappVerify). */
+  phoneMandatory?: boolean;
   /** M204: an account from before the WhatsApp sign-up: no reminder popup opens for it. */
   legacyAccount?: boolean;
   /** M147: what the sign-in gate still needs (empty = complete); an older server sends none. */

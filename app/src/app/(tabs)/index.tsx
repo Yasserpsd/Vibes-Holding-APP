@@ -444,8 +444,10 @@ export default function HomeScreen() {
           spot when the owner filled them — each one opens its own screen; the HQ photo stays the fallback.
           Owner, the same night, on a banner standing right above the membership photo card (2026-11-25: «شيل دي يا
           غالي كفاية اللي تحتها ممتازة جدا»): a signed-in visitor who has not subscribed opens on that card alone, so
-          the two pictures never stack; a guest and a subscribed member, who have no such card, keep the banners. */}
-      {signedIn && me && me.membership.status !== 'active' ? null : <HomeSlides />}
+          the two pictures never stack; a guest and a subscribed member, who have no such card, keep the banners.
+          M288 (owner, 2026-11-29: «زرار الاشتراك… مربوط بالصور في الأول»): the guest has that card too now, so he
+          opens on it as well; only a subscribed member keeps the banners. */}
+      {status === 'guest' || (signedIn && me && me.membership.status !== 'active') ? null : <HomeSlides />}
 
       {/* M262 (owner): the member's next HQ booking, with its entry pass — only when one is ahead. */}
       <NextVisitCard />

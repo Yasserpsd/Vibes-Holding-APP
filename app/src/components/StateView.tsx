@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import type { ComponentProps } from 'react';
 import { Animated, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
@@ -15,10 +16,12 @@ type Props = {
   onRetry?: () => void;
   empty?: boolean;
   emptyText?: string;
+  /** M288: a second way out of a failed screen, under «إعادة المحاولة» (the inbox for a message that did not open). */
+  action?: { label: string; icon: ComponentProps<typeof AppButton>['icon']; onPress: () => void };
 };
 
 /** Loading, error and empty states for list and detail screens. */
-export function StateView({ loading, error, onRetry, empty, emptyText }: Props) {
+export function StateView({ loading, error, onRetry, empty, emptyText, action }: Props) {
   // Hook order must not depend on which state renders.
   const pulse = usePulse(0.55, 1, 900);
   if (loading) {
@@ -44,8 +47,16 @@ export function StateView({ loading, error, onRetry, empty, emptyText }: Props) 
           <Text style={styles.text}>{errorMessage(error)}</Text>
         </FadeInView>
         {onRetry ? (
-          <FadeInView delay={180} offset={10}>
+          // M288 (owner's screenshot, 2026-11-29: a lone arrow under «المنشور غير موجود»): the box centres its children,
+          // and a button left to its own width lost its label (the label beside an icon has no width of its own). The
+          // row is stretched, so «إعادة المحاولة» is written on it.
+          <FadeInView delay={180} offset={10} style={styles.actionRow}>
             <AppButton label={t('common.retry')} variant="outline" icon="refresh" onPress={onRetry} />
+          </FadeInView>
+        ) : null}
+        {action ? (
+          <FadeInView delay={240} offset={10} style={styles.actionRow}>
+            <AppButton label={action.label} icon={action.icon} onPress={action.onPress} />
           </FadeInView>
         ) : null}
         {/* Owner (2026-11-03): every failed screen offers the management's WhatsApp line right away. */}
@@ -83,6 +94,7 @@ const styles = themedStyles(() => ({
     paddingVertical: spacing.xxl,
     paddingHorizontal: spacing.lg,
   },
+  actionRow: { alignSelf: 'stretch', paddingHorizontal: spacing.xl },
   iconRing: {
     width: 72,
     height: 72,

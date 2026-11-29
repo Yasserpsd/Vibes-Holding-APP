@@ -13,6 +13,7 @@ import { FormField } from '@/components/FormField';
 import { PopIn } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { PhoneCodeStep } from '@/components/PhoneCodeStep';
+import { SupportLink } from '@/components/SupportLink';
 import { VerifiedBadge, badgeTierOf } from '@/components/VerifiedBadge';
 import { t } from '@/i18n';
 import { saveSetting } from '@/lib/deviceStore';
@@ -51,8 +52,13 @@ export function WhatsappVerifyHost() {
   const free = useAutoPopupFree();
   const [open, setOpen] = useState(false);
   const due = status === 'signedIn' && confirmed && me?.phoneRequired === true;
+  // M288 (owner, 2026-11-29: «واتس اب اجباري… لازم يوثق حسابه عشان يقدر يستخدمه»): where the server says so, this is
+  // no popup any more but a cover over the whole app — no «لاحقًا», no way round it but the code, the support line
+  // and signing out. It stands from the first frame of a confirmed session and on every screen.
+  const mandatory = due && me?.phoneMandatory === true;
   const quiet = QUIET_PATHS.some((path) => pathname.startsWith(path));
-  usePopupHold(open);
+  const shown = open || mandatory;
+  usePopupHold(shown);
 
   useEffect(() => {
     openManual = () => setOpen(true);
@@ -62,7 +68,7 @@ export function WhatsappVerifyHost() {
   }, []);
 
   useEffect(() => {
-    if (!due || quiet || !free || open || shownThisLaunch) return;
+    if (!due || mandatory || quiet || !free || open || shownThisLaunch) return;
     const timer = setTimeout(() => {
       if (autoPopupHeld() || autoPopupsBlocked()) return;
       shownThisLaunch = true;
@@ -71,16 +77,18 @@ export function WhatsappVerifyHost() {
       setOpen(true);
     }, DELAY_MS);
     return () => clearTimeout(timer);
-  }, [due, quiet, free, open]);
+  }, [due, mandatory, quiet, free, open]);
 
-  if (!open || status !== 'signedIn') return null;
+  if (!shown || status !== 'signedIn') return null;
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={() => setOpen(false)}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.backdrop}>
+    // The Android back button closes the popup, never the cover.
+    <Modal transparent={!mandatory} animationType="fade" visible onRequestClose={() => (mandatory ? undefined : setOpen(false))}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={mandatory ? styles.wall : styles.backdrop}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <PopIn style={styles.wrap}>
             <FormCard tone="light" style={styles.card}>
-              <Body onClose={() => setOpen(false)} />
+              {/* `onProved` keeps the sheet up for its «تم التوثيق» moment once the account stops being mandatory. */}
+              <Body mandatory={mandatory} onProved={() => setOpen(true)} onClose={() => setOpen(false)} />
             </FormCard>
           </PopIn>
         </ScrollView>
@@ -89,9 +97,9 @@ export function WhatsappVerifyHost() {
   );
 }
 
-function Body({ onClose }: { onClose: () => void }) {
+function Body({ mandatory, onProved, onClose }: { mandatory: boolean; onProved: () => void; onClose: () => void }) {
   const palette = useFormPalette() ?? formPalettes.light;
-  const { me, setMe } = useAuth();
+  const { me, setMe, signOut } = useAuth();
   const { data: config } = useAuthConfig();
   const [step, setStep] = useState<PhoneStepResult | null>(null);
   const [editing, setEditing] = useState(false);
@@ -131,6 +139,7 @@ function Body({ onClose }: { onClose: () => void }) {
     try {
       const started = await authApi.phoneStart(phone.trim(), countryCode);
       if ('saved' in started) {
+        onProved();
         setMe(started.me);
         setDone(true);
       } else {
@@ -162,7 +171,8 @@ function Body({ onClose }: { onClose: () => void }) {
       <View style={styles.ring}>
         <Ionicons name="logo-whatsapp" size={40} color={colors.whatsapp} />
       </View>
-      <Text style={[styles.title, { color: palette.ink }]}>{t('wa.popup.title')}</Text>
+      <Text style={[styles.title, { color: palette.ink }]}>{t(mandatory ? 'wa.wall.title' : 'wa.popup.title')}</Text>
+      {mandatory && !step ? <Text style={[styles.text, { color: palette.inkSoft }]}>{t('wa.wall.why')}</Text> : null}
 
       {step ? (
         <PhoneCodeStep
@@ -174,6 +184,7 @@ function Body({ onClose }: { onClose: () => void }) {
           }}
           onSubmit={async (code) => {
             const { me: updated } = await authApi.phoneConfirm(step.stepToken, code);
+            onProved();
             setMe(updated);
             setDone(true);
           }}
@@ -221,14 +232,26 @@ function Body({ onClose }: { onClose: () => void }) {
         </>
       )}
 
-      {/* «لاحقًا»: closes it for this session; it comes back on the next launch. */}
-      {done ? null : <AppButton label={t('phoneAlert.later')} variant="outline" onPress={onClose} />}
+      {/* «لاحقًا»: closes it for this session; it comes back on the next launch. The cover has none: the club's
+          WhatsApp line for a code that does not arrive, and the way out of this account. */}
+      {done ? null : mandatory ? (
+        <>
+          <SupportLink problem={t('wa.wall.supportProblem')} />
+          <Pressable onPress={() => void signOut()} accessibilityRole="button" hitSlop={12}>
+            <Text style={[styles.link, { color: palette.muted }]}>{t('account.menu.signOut')}</Text>
+          </Pressable>
+        </>
+      ) : (
+        <AppButton label={t('phoneAlert.later')} variant="outline" onPress={onClose} />
+      )}
     </>
   );
 }
 
 const styles = themedStyles(() => ({
   backdrop: { flex: 1, backgroundColor: colors.overlay },
+  // The same light sheet as the forced-update cover (UpdateGate), in both themes.
+  wall: { flex: 1, backgroundColor: formPalettes.light.bg },
   scroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   wrap: { width: '100%', maxWidth: 380 },
   card: { padding: spacing.lg, gap: spacing.sm },

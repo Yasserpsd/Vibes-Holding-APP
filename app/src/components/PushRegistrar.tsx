@@ -16,7 +16,11 @@ export function PushRegistrar() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const navigationState = useRootNavigationState();
-  const ready = Boolean(navigationState?.key);
+  // M288 (owner, 2026-11-29: «بيوصل نوتفكيشن من التطبيق افتحه… ولازم اقفل التطبيق وافتحه مرة تانية», with a screenshot
+  // of «المنشور غير موجود»): a tap that LAUNCHED the app opened its screen the moment the navigator stood, while the
+  // saved session was still being read from the device. The first request left with no session, the server answered
+  // a category message as it answers a stranger (404), and a 404 is final. The tap now waits for the session read.
+  const ready = Boolean(navigationState?.key) && status !== 'loading';
   const contactId = me?.id ?? null;
   const handled = useRef<Set<string>>(new Set());
 

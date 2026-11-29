@@ -51,10 +51,20 @@ const envSchema = z.object({
   // M259: sign-in with a WhatsApp code and no password. On wherever the WhatsApp code is on and the hub knows the
   // op (plugin 2.31.0); `off` hides it at once. The codes one account may ask for in a day are capped.
   CODE_LOGIN: z.enum(['off', 'on']).default('on'),
-  CODE_LOGIN_DAILY: z.coerce.number().int().min(1).max(20).default(3),
+  // M288 (owner, 2026-11-29: «رفع حد رموز الدخول من 3 في اليوم… نفذ فورا»): 10 a day. With the code as the main
+  // sign-in, three were gone after a mistyped code and a second phone. The hourly guard of the code store still stands.
+  CODE_LOGIN_DAILY: z.coerce.number().int().min(1).max(20).default(10),
   // M272: the hub opens a code sign-in only for a number its owner already proved on WhatsApp. `on` lets the code
   // itself be that proof (what «نسيت كلمة المرور» on WhatsApp already trusts). The owner's call; needs hub 2.34.0.
-  CODE_LOGIN_UNPROVEN: z.enum(['off', 'on']).default('off'),
+  // M288 (owner, 2026-11-29: «واتس اب اجباري… لازم نحل كل مشاكل تعثر التسجيل دي بشكل نهائي»): on by default — an
+  // unproven number was the second cause of a sign-in that stopped, and its right code is the proof the owner asks for.
+  CODE_LOGIN_UNPROVEN: z.enum(['off', 'on']).default('on'),
+  // M288: an account whose number is not proven on WhatsApp uses nothing until it is (the app's cover, drawn by the
+  // bundles that know `phoneMandatory`). `off` goes back to the M209 popup with «لاحقًا» at once. `strict` closes
+  // the account on the SERVER too, so the builds already on phones are held as well: every signed-in route but the
+  // account itself, the number's code and the sign-out answers 403 `phone_required` (bundles that can draw the code
+  // only; an older one is the forced update's business). The owner turns it on — it reaches every phone at once.
+  PHONE_PROOF_MANDATORY: z.enum(['off', 'on', 'strict']).default('on'),
   // M211: sign-up codes leave before an account exists, so a hard daily ceiling guards the paid channel.
   PHONE_PROOF_DAILY_CAP: z.coerce.number().int().min(1).default(1500),
   // M203: the store reviewers sign in with no code (docs/STORES.md promises e-mail + password, no 2FA). Comma list.

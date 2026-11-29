@@ -17,6 +17,7 @@ import { SupportLink } from '@/components/SupportLink';
 import { t, tOptional } from '@/i18n';
 import { trackRegistration } from '@/lib/adsAttribution';
 import { markIntroDue } from '@/lib/introGate';
+import type { SocialCarry } from '@/lib/quickEntry';
 import { clearSignupDraft } from '@/lib/signupDraft';
 import { cleanEmail, isEmail, nameIssue } from '@/lib/validation';
 import { themedStyles } from '@/theme/styles';
@@ -34,7 +35,15 @@ type Props = {
   country: string;
   /** The hub is older than 2.34.0 and still wants an address with every account. */
   needsEmail: boolean;
+  /** M289: a first Google / Apple sign-in — the provider gave the name and the address, its token ends the form. */
+  social?: SocialCarry;
 };
+
+/** The provider's «First Family Name» in the form's two fields. */
+function splitName(value: string): { first: string; last: string } {
+  const parts = value.trim().split(/s+/).filter(Boolean);
+  return { first: parts[0] ?? '', last: parts.slice(1).join(' ') };
+}
 
 /**
  * M272: what is left of the sign-up once the number is proven — the category, the name (two fields, M257) and the job
@@ -43,7 +52,7 @@ type Props = {
  * M277 (owner, 2026-11-25: «الفئة دي اهم شئ عندي… لازم تكون اجبارية… يختارها في ثواني»): the first build of this form
  * wrote «محايد» for everyone; the category is asked again, first on the form, one tap, and nothing is sent without it.
  */
-export function QuickFinishForm({ proof, number, country, needsEmail }: Props) {
+export function QuickFinishForm({ proof, number, country, needsEmail, social }: Props) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { signIn } = useAuth();
@@ -51,12 +60,12 @@ export function QuickFinishForm({ proof, number, country, needsEmail }: Props) {
   const personas = config?.personas?.length ? config.personas.map((item) => item.key) : PERSONAS;
   const [persona, setPersona] = useState<Persona | ''>('');
   const [personaError, setPersonaError] = useState<string | undefined>(undefined);
-  const [values, setValues] = useState<Record<Field, string>>({ first: '', last: '', job: '', email: '', invite: '' });
+  const [values, setValues] = useState<Record<Field, string>>(() => ({ ...splitName(social?.name ?? ''), job: '', email: '', invite: '' }));
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [failure, setFailure] = useState<Failure | null>(null);
   const [expired, setExpired] = useState(false);
   const [taken, setTaken] = useState(false);
-  const [askEmail, setAskEmail] = useState(needsEmail);
+  const [askEmail, setAskEmail] = useState(needsEmail && !social);
   const [showInvite, setShowInvite] = useState(false);
   const [busy, setBusy] = useState(false);
   const firstInput = useRef<TextInput | null>(null);
@@ -97,6 +106,19 @@ export function QuickFinishForm({ proof, number, country, needsEmail }: Props) {
     Keyboard.dismiss();
     setBusy(true);
     try {
+      // M289: the account of a first Google / Apple sign-in is born here, on the same proof.
+      if (social) {
+        const signed = await authApi.socialComplete(social.token, proof, { name, persona, jobTitle: values.job.trim(), inviteCode: values.invite.trim() || undefined });
+        clearSignupDraft();
+        if (signed.created) markIntroDue();
+        await signIn(signed.token, signed.me);
+        if (signed.created) trackRegistration(social.provider, signed.me);
+        void queryClient.invalidateQueries({ queryKey: ['news'] });
+        void queryClient.invalidateQueries({ queryKey: ['interests'] });
+        if (router.canDismiss()) router.dismissAll();
+        router.replace('/membership');
+        return;
+      }
       const result = await authApi.register({
         name,
         country,
@@ -119,8 +141,10 @@ export function QuickFinishForm({ proof, number, country, needsEmail }: Props) {
       trackRegistration('phone', result.me);
       void queryClient.invalidateQueries({ queryKey: ['news'] });
       void queryClient.invalidateQueries({ queryKey: ['interests'] });
+      // M288 (owner, 2026-11-29): the short sign-up ends where the long form always did — on the membership page,
+      // the one thing a new account has left to do.
       if (router.canDismiss()) router.dismissAll();
-      else router.replace('/');
+      router.replace('/membership');
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : '';
       const message = failureOf(cause).message;

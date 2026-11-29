@@ -10,7 +10,7 @@ import { MemoryKV } from './store.js';
 
 // M259 (owner, 2026-11-19: «الدخول برمز واتساب بدل كلمة المرور… اعتمد 4 رموز فقط»): a member signs in with his number
 // and a four-digit WhatsApp code. Only a number its owner already proved; nothing is sent to anyone else.
-const base = { LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', PHONE_CODE_MODE: 'on', WHATSAPP_TOKEN: 'test-token-value-000000', WHATSAPP_PHONE_ID: '11111', WHATSAPP_WABA_ID: '22222' };
+const base = { LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', PHONE_CODE_MODE: 'on', CODE_LOGIN_UNPROVEN: 'off', WHATSAPP_TOKEN: 'test-token-value-000000', WHATSAPP_PHONE_ID: '11111', WHATSAPP_WABA_ID: '22222' };
 const NEW_BUNDLE = 'name,phone,persona,contactEmail,phoneCode';
 
 class CaptureMailer implements Mailer {

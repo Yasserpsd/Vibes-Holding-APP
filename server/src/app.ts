@@ -481,6 +481,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     whatsappEnabled: () => whatsapp.enabled,
     legacy,
     onRegistered: (contact, lang) => void membershipReminder.note({ phone: contact.phone, name: contact.name, lang }),
+    onPhoneProven: (contact, how) => notifier.phoneProven({ name: contact.name ?? '', phone: contact.phone ?? '', email: contact.email ?? '', contactId: contact.id, how }),
   });
   // M46: Google/Apple ID-token verification (audiences from env; empty = that button stays hidden in the app).
   const social = new SocialVerifier({ googleAudiences: parseAudiences(config.GOOGLE_CLIENT_IDS), appleAudiences: parseAudiences(config.APPLE_APP_IDS), log: app.log, fetchImpl });

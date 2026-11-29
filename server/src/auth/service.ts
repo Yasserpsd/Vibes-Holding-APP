@@ -382,7 +382,7 @@ export function toMe(contact: HubContact): Me {
   };
 }
 
-type Deps = { hub: HubClient; sessions: SessionStore; config: Config; log: FastifyBaseLogger; otp?: AdminOtpStore; mailer?: Mailer; invites?: InvitesService; totp?: TotpStore; nameJudge?: NameJudge | null; /** M203: absent or disabled WhatsApp = no code step. */ phoneCodes?: PhoneCodeStore | null; whatsappEnabled?: () => boolean; /** M204: the accounts from before the WhatsApp sign-up. */ legacy?: LegacyAccounts; /** M260: a new account was just created with a proven number (the day-later membership reminder hangs on it). */ onRegistered?: (contact: HubContact, lang: string) => void };
+type Deps = { hub: HubClient; sessions: SessionStore; config: Config; log: FastifyBaseLogger; otp?: AdminOtpStore; mailer?: Mailer; invites?: InvitesService; totp?: TotpStore; nameJudge?: NameJudge | null; /** M203: absent or disabled WhatsApp = no code step. */ phoneCodes?: PhoneCodeStore | null; whatsappEnabled?: () => boolean; /** M204: the accounts from before the WhatsApp sign-up. */ legacy?: LegacyAccounts; /** M260: a new account was just created with a proven number (the day-later membership reminder hangs on it). */ onRegistered?: (contact: HubContact, lang: string) => void; /** M288: an account that already existed has just proven its number on WhatsApp (the management's mail). */ onPhoneProven?: (contact: HubContact, how: 'signin' | 'app') => void };
 
 export class AuthService {
   private readonly meCache = new Map<string, { me: Me; at: number }>();
@@ -1321,6 +1321,7 @@ export class AuthService {
     // M272: with CODE_LOGIN_UNPROVEN the right code on WhatsApp is the number's proof from here on.
     if (contact.phone_verified === 0 && step.via === 'whatsapp') {
       contact = requireContact(await this.deps.hub.call('profile', { uuid: step.uuid, phone_verified: 1 }));
+      this.toldProven(contact, 'signin');
     }
     return this.signIn(step.uuid, contact);
   }
@@ -1403,11 +1404,27 @@ export class AuthService {
    * M204: what the app needs beside the account, per answer. `phoneRequired` holds for old and new accounts alike: the
    * reminder may be silent, but a new dealing waits for the number (owner: «اللي تعامل جديد اجباري ياكد رقم واتس اب»).
    */
-  async accountFlags(me: Me): Promise<{ phoneConfirmDue: boolean; phoneRequired: boolean; legacyAccount: boolean }> {
+  async accountFlags(me: Me): Promise<{ phoneConfirmDue: boolean; phoneRequired: boolean; phoneMandatory: boolean; legacyAccount: boolean }> {
     const legacyAccount = Boolean(this.deps.legacy?.has(me.id));
     const open = this.phoneCodeOn && me.phoneVerified === false && !this.phoneCodeExempt(me);
     const phoneRequired = open && (await this.deps.phoneCodes?.waiver(me.id)) == null;
-    return { phoneConfirmDue: phoneRequired && !legacyAccount && Boolean(String(me.phone ?? '').trim()), phoneRequired, legacyAccount };
+    // M288: old and new accounts alike. With WhatsApp down `phoneCodeOn` is false, so nobody is locked out by an outage;
+    // the store reviewers (PHONE_CODE_EXEMPT) and a number an admin vouched for never meet the cover.
+    const phoneMandatory = phoneRequired && this.deps.config.PHONE_PROOF_MANDATORY !== 'off';
+    return { phoneConfirmDue: phoneRequired && !legacyAccount && Boolean(String(me.phone ?? '').trim()), phoneRequired, phoneMandatory, legacyAccount };
+  }
+
+  /**
+   * M288 `strict`: this session's account may do nothing but prove its number. Asked by the session guard for every
+   * signed-in route outside the short list there. A doubt (the hub does not answer) never locks anybody.
+   */
+  async phoneLocked(session: SessionRecord, gateHeader: unknown): Promise<boolean> {
+    if (this.deps.config.PHONE_PROOF_MANDATORY !== 'strict' || !this.phoneCodeOn || !canPhoneCode(gateHeader)) return false;
+    try {
+      return (await this.accountFlags(await this.me(session))).phoneRequired;
+    } catch {
+      return false;
+    }
   }
 
   private phoneCodeExempt(contact: { email: string }): boolean {
@@ -1480,6 +1497,7 @@ export class AuthService {
     if (!contact || !contact.has_account) throw new AuthError('otp_expired', 'انتهت مهلة الدخول، ابدأ من جديد', 410);
     if (step.via === 'whatsapp' && contact.phone_verified !== 1) {
       contact = requireContact(await this.deps.hub.call('profile', { uuid: step.uuid, phone_verified: 1 }));
+      this.toldProven(contact, 'signin');
     }
     const signed = await this.issueSession(step.uuid, contact, false, false);
     return { ...signed, fixPhone: step.via === 'email' };
@@ -1508,8 +1526,12 @@ export class AuthService {
     // M203: no new number = the registered one confirming itself; a code that fell to the e-mail proves nothing about it.
     if (step.newPhone === undefined) {
       if (step.via !== 'whatsapp') return this.fetchMe(session.uuid);
-      return this.remember(session.uuid, requireContact(await this.deps.hub.call('profile', { uuid: session.uuid, phone_verified: 1 })));
+      const proven = requireContact(await this.deps.hub.call('profile', { uuid: session.uuid, phone_verified: 1 }));
+      this.toldProven(proven, 'app');
+      return this.remember(session.uuid, proven);
     }
+    // M288: a proven member who only changes his number is no news; an unproven account that proves a new one is.
+    const wasProven = step.via === 'whatsapp' ? (await this.deps.hub.call('account', { uuid: session.uuid }).catch(() => null))?.contact?.phone_verified !== 0 : true;
     const result = await this.deps.hub.call('profile', {
       uuid: session.uuid,
       phone: step.newPhone,
@@ -1517,7 +1539,17 @@ export class AuthService {
       ...(step.via === 'whatsapp' ? { phone_verified: 1 } : {}),
       ...(source ? { source } : {}),
     });
+    if (!wasProven) this.toldProven(requireContact(result), 'app');
     return this.remember(session.uuid, requireContact(result));
+  }
+
+  /** M288: the management's mail about an older account that has just proven its number. It never breaks the proof. */
+  private toldProven(contact: HubContact, how: 'signin' | 'app'): void {
+    try {
+      this.deps.onPhoneProven?.(contact, how);
+    } catch (error) {
+      this.deps.log.warn({ err: error }, 'phone-proven notice failed');
+    }
   }
 
   async resendPhoneCode(stepToken: string): Promise<{ via: PhoneCodeVia; seconds: number; resendAfter: number }> {

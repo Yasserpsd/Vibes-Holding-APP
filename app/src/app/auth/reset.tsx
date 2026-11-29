@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 
@@ -157,7 +157,26 @@ export default function ResetPasswordScreen() {
       </FadeInView>
       {failure ? (
         <FadeInView offset={8}>
-          <FormFailure failure={failure} onRetry={() => void (step === 'request' ? request() : confirm())} />
+          <FormFailure
+            failure={failure}
+            onRetry={() => void (step === 'request' ? request() : confirm())}
+            actions={[
+              // M288: «لا يوجد حساب» was a dead end here. A number goes to the sign-in screen, where one tap sends its
+              // code and opens the short sign-up; an address goes to the sign-up form.
+              failure.code === 'no_account' && config?.registrationOpen !== false
+                ? {
+                    label: t(identifier.mode === 'phone' && config?.quickEntry ? 'quick.createWithCode' : 'auth.login.register'),
+                    icon: identifier.mode === 'phone' && config?.quickEntry ? ('logo-whatsapp' as const) : ('person-add-outline' as const),
+                    onPress: () =>
+                      identifier.mode === 'phone' && config?.quickEntry
+                        ? router.replace(`/auth/login?number=${encodeURIComponent(identifier.value.trim())}&country=${encodeURIComponent(identifier.country)}` as Href)
+                        : router.replace('/auth/register'),
+                  }
+                : null,
+              // A spent budget passes by itself; the code sign-in needs no password at all meanwhile.
+              failure.code === 'rate' && config?.codeLogin ? { label: t('auth.login.withCode'), icon: 'logo-whatsapp' as const, onPress: () => router.replace('/auth/login') } : null,
+            ]}
+          />
         </FadeInView>
       ) : null}
       {step === 'request' ? (

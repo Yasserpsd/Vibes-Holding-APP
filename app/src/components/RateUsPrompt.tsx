@@ -40,6 +40,8 @@ type RateState = {
   lastShownAt?: number;
   /** «قيّمت بالفعل» — the prompt is retired on this device for good. */
   rated?: boolean;
+  /** M288: the last good moment on this device (a membership activated, a seat booked). */
+  happyAt?: number;
 };
 
 async function readState(): Promise<RateState> {
@@ -80,6 +82,17 @@ async function openStoreReview(): Promise<void> {
   }
 }
 
+/**
+ * M288 (owner, 2026-11-29: «طلب تقييم المتجر بعد لحظة إيجابية»): a membership that has just been activated or a seat
+ * that has just been booked is the best moment to ask. Nothing rises over that screen: the moment is only noted, and
+ * the NEXT launch asks — even inside the week, though never twice in a day and never after «قيّمت بالفعل».
+ */
+export function markHappyMoment(): void {
+  void readState()
+    .then((state) => (state.rated ? undefined : writeState({ ...state, happyAt: Date.now() })))
+    .catch(() => undefined);
+}
+
 export function RateUsPrompt() {
   const segments = useSegments();
   const { me, confirmed } = useAuth();
@@ -110,7 +123,8 @@ export function RateUsPrompt() {
       }
       if (state.rated) return;
       if (now - state.firstLaunchAt < DAY_MS) return;
-      if (state.lastShownAt && now - state.lastShownAt < WEEK_MS) return;
+      const happy = Boolean(state.happyAt && (!state.lastShownAt || state.happyAt > state.lastShownAt));
+      if (state.lastShownAt && now - state.lastShownAt < (happy ? DAY_MS : WEEK_MS)) return;
       // M128: never a second automatic popup in the same session.
       if (!claimAutoPopup()) return;
       await writeState({ ...state, lastShownAt: now });

@@ -30,7 +30,22 @@ import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@
 export default function PostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const query = usePost(id);
+  const router = useRouter();
   const post = query.data?.post;
+  // M288: «غير موجود» answered before the server confirmed this session (a launch from a notification, a session
+  // restored mid-request) is asked once more by itself when the session stands — nobody has to restart the app.
+  const { confirmed } = useAuth();
+  const failed = query.isError;
+  const refetch = query.refetch;
+  const [askedAgain, setAskedAgain] = useState(false);
+  useEffect(() => {
+    if (!confirmed || !failed || askedAgain) return;
+    const timer = setTimeout(() => {
+      setAskedAgain(true);
+      void refetch();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [confirmed, failed, askedAgain, refetch]);
   const event = post ? eventOf(post) : null;
   // The floating «اسأل المستشار» button carries this post (or event) as the context.
   useAdvisorScreen(post ? { type: 'post', id: post.id, title: post.title, event: Boolean(event) } : null);
@@ -47,7 +62,13 @@ export default function PostScreen() {
     <View style={styles.screen}>
       <Stack.Screen options={{ title: event ? t('posts.event') : isPoll ? t('poll.badge') : t('nav.post') }} />
       {!post ? (
-        <StateView loading={query.isPending} error={query.error} onRetry={() => query.refetch()} />
+        <StateView
+          loading={query.isPending || query.isFetching}
+          error={query.error}
+          onRetry={() => query.refetch()}
+          // M288: a message that does not open is never a dead end — the inbox holds every message this account may read.
+          action={{ label: t('posts.openInbox'), icon: 'mail-outline', onPress: () => router.replace('/news') }}
+        />
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
           {post.cover ? (
