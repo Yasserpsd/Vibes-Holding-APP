@@ -13,13 +13,14 @@ import type { PushService } from '../push/service.js';
 import type { SyncService } from '../sync/service.js';
 import type { WaDelivery } from '../whatsapp/service.js';
 import { noticeTemplate } from '../whatsapp/templates.js';
-import { accountInAudience } from '../whatsapp/tell.js';
+import { accountInAudience, quietHour } from '../whatsapp/tell.js';
 import type { PostsEnglish } from './english.js';
 import type { PostsHubSync } from './hubSync.js';
 import type { PostOpens } from './opens.js';
-import { audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, InvalidVideoError, pollClosed, postInputSchema, postMediaUrls, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
+import type { PostsSchedule } from './schedule.js';
+import { AlreadyPublishedError, audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, InvalidVideoError, pollClosed, postInputSchema, postMediaUrls, schedulable, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
 
-export type PostsRoutesOptions = { /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, persona: string | null, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: string | null; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
+export type PostsRoutesOptions = { /** M293: publishes a scheduled message at its time; the sending itself is handed to it from here. */ schedule?: PostsSchedule; /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, persona: string | null, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: string | null; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
 
 const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
@@ -48,6 +49,11 @@ const HONORARY_MEMBER = { error: { code: 'honorary', message: 'هذا العضو
 const POPUP_NO_PUSH = { error: { code: 'popup', message: 'البوب أب يظهر داخل التطبيق عند فتحه، ولا يُرسل معه إشعار' } };
 
 const NOT_FOUND = { error: { code: 'not_found', message: 'المنشور غير موجود' } };
+// M293: the refusals of a schedule. The dashboard shows each sentence as it is.
+const SCHEDULE_KIND = { error: { code: 'schedule_kind', message: 'الجدولة متاحة لرسائل الإدارة والفعاليات فقط' } };
+const SCHEDULE_PAST = { error: { code: 'schedule_past', message: 'هذا الموعد قد مضى. اختر وقتًا قادمًا لجدولة الرسالة.' } };
+const SCHEDULE_NIGHT = { error: { code: 'schedule_night', message: 'لا تُرسل رسائل واتساب بين 10 مساءً و8 صباحًا بتوقيت الرياض. اختر وقتًا آخر، أو ألغِ اختيار واتساب لهذه الرسالة.' } };
+const ALREADY_PUBLISHED = { error: { code: 'already_published', message: 'نُشرت هذه الرسالة في موعدها قبل حفظ تعديلك، فلم يُحفظ. حدّث الصفحة ثم عدّلها من جديد.' } };
 
 /** What the app sees: no author, no draft fields. `audience` is only its type — the viewer labels «لك خصيصًا» / «لفئتك». */
 function publicPost(post: Post, lang: AppLang = 'ar') {
@@ -94,7 +100,7 @@ const memberSearchSchema = z.object({ q: z.string().trim().min(2).max(120) });
 const voteSchema = z.object({ optionId: z.string().trim().min(1).max(40) });
 
 /** «رسائل الإدارة»: the member's inbox feed (M29) and the dashboard's admin endpoints. */
-export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, { opens, service, auth, hub, polls, push, media, hubSync, sync, autoPush = true, english, tellMember, tellAudience, delivery, remind }) => {
+export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, { schedule, opens, service, auth, hub, polls, push, media, hubSync, sync, autoPush = true, english, tellMember, tellAudience, delivery, remind }) => {
   const requireAdmin = dashboardGuard(auth, true); // M28: moderators publish posts
   const maybeSession = optionalSession(auth);
 
@@ -417,14 +423,28 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
           return await reply.code(403).send(MODERATOR_TARGETED);
         }
         if (admin.level !== 'admin' && (isPoll(input) || isPoll(before))) return await reply.code(403).send(MODERATOR_POLL);
+        // M293: a schedule — the one this save sets, or the one an edit keeps — is for a message or an event only;
+        // a new time must lie ahead, and WhatsApp is never set to leave at night.
+        const planned = input.status === 'draft' ? (input.schedule !== undefined ? input.schedule : (before?.schedule ?? null)) : null;
+        if (planned && !schedulable(input.kind)) return await reply.code(400).send(SCHEDULE_KIND);
+        if (input.status === 'draft' && input.schedule) {
+          const at = Date.parse(input.schedule.at);
+          if (at <= Date.now()) return await reply.code(400).send(SCHEDULE_PAST);
+          if (input.schedule.whatsapp && quietHour(at)) return await reply.code(400).send(SCHEDULE_NIGHT);
+        }
         // M232: an honorary member is kept apart from the management's messages — say so instead of sending into nothing.
         const honorary = await honoraryIn(input.audience);
         if (honorary) return await reply.code(409).send(honorary);
         await checkMedia(input);
         // A copy: the stored post object is changed in place by the update.
         const previous = before ? { ...before, images: [...before.images] } : null;
-        const post = mode === 'create' ? await service.create(input, admin.me.name ?? admin.me.email ?? null) : await service.update(params.id, input);
+        // M293: whether this save is the FIRST publish is judged by the status at the very write — the scheduler may
+        // have published the message a moment ago, and it must not be announced twice.
+        let statusBefore: Post['status'] | null = previous?.status ?? null;
+        const post = mode === 'create' ? await service.create(input, admin.me.name ?? admin.me.email ?? null) : await service.update(params.id, input, new Date(), (status) => (statusBefore = status));
         if (!post) return await reply.code(404).send(NOT_FOUND);
+        const firstPublish = post.status === 'published' && statusBefore !== 'published';
+        await service.setScheduleAdmin(post.id, post.schedule?.state === 'pending' ? admin.session.uuid : null);
         if (previous) await dropUnused(previous, post);
         // One brain: the websites' feed and the assistant hear it now, the app through /api/sync. A hub failure never
         // blocks the post: it is recorded on it (`hubSync`) and tried again on the next edit.
@@ -441,19 +461,40 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
         // M42 (owner: «بمجرد ما انشر اي رسالة كل الناس يجيلها اشعار فورا»): the FIRST publish notifies
         // its audience by itself; edits never re-notify, and the manual button stays for reminders.
         // M232: a popup opens inside the app by itself and sends no notification.
-        if (post.kind !== 'popup' && post.status === 'published' && previous?.status !== 'published') announce(post, admin.session.uuid);
-        if (autoPush && post.kind !== 'popup' && post.status === 'published' && previous?.status !== 'published' && !post.notifiedAt) {
+        if (post.kind !== 'popup' && firstPublish) announce(post, admin.session.uuid);
+        if (autoPush && post.kind !== 'popup' && firstPublish && !post.notifiedAt) {
           void pushPost((await service.get(post.id)) ?? post, admin.session.uuid).catch((error: unknown) => request.log.error({ err: error, post: post.id }, 'auto post notification failed'));
         }
         return await reply.code(mode === 'create' ? 201 : 200).send({ post: (await service.get(post.id)) ?? post });
       } catch (error) {
         if (error instanceof InvalidVideoError) return reply.code(400).send({ error: { code: 'invalid', message: error.message } });
+        if (error instanceof AlreadyPublishedError) return reply.code(409).send(ALREADY_PUBLISHED);
         throw error;
       }
     });
 
   app.post('/api/admin/posts', save('create'));
   app.put('/api/admin/posts/:id', save('update'));
+
+  /**
+   * M293: a scheduled message's moment came (posts/schedule.ts already published it, once). What a first publish does
+   * from the composer happens here, with the notices the owner chose for this schedule. `uuid` is null when no admin
+   * id is left that the hub accepts: the registry cannot be read then, so a WhatsApp notice for a whole audience
+   * cannot start — it is marked on the post instead of failing in silence. Named members need no registry.
+   */
+  schedule?.use(async (post, choice, uuid) => {
+    await hubSync.saved(post, uuid ?? '');
+    await sync.bump('posts');
+    await english?.ensure(post.id).catch(() => undefined);
+    if (choice.whatsapp) {
+      if (uuid || audienceMemberIds(audienceOf(post)).length > 0) announce(post, uuid ?? '');
+      else {
+        await service.markWhatsappSkipped(post.id, true);
+        app.log.warn({ post: post.id }, 'scheduled message published without its whatsapp notice: no admin id the hub accepts');
+      }
+    }
+    if (choice.push && autoPush) await pushPost((await service.get(post.id)) ?? post, uuid ?? '');
+  });
 
   app.delete(
     '/api/admin/posts/:id',
@@ -470,6 +511,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       await dropUnused(post, null);
       if (isPoll(post)) await polls.remove(post.id);
       await opens?.forget(post.id);
+      await service.setScheduleAdmin(post.id, null);
       await hubSync.removed(post, admin.session.uuid);
       await sync.bump('posts');
       return { ok: true };
@@ -503,6 +545,8 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
         const who = audience.type === 'all' ? 'للإشعارات بعد' : audienceFilter(audience) ? 'لهذه الفئة بعد' : audience.type === 'members' ? 'لهؤلاء الأعضاء بعد' : 'لهذا العضو بعد';
         return reply.code(409).send({ error: { code: 'no_devices', message: `لا توجد أجهزة مسجلة ${who}، فلن يصل الإشعار إلى أحد` } });
       }
+      // M293: the WhatsApp notice its schedule could not start has now left with this reminder.
+      if (whatsapp === 'started' && post.whatsappSkipped) await service.markWhatsappSkipped(post.id, false);
       const outcome = devices > 0 ? await pushPost(post, admin.session.uuid, { done, titled: Boolean(post.notifiedAt) }) : { sent: 0, failed: 0, dropped: 0 };
       return { ok: outcome.sent > 0 || whatsapp === 'started', ...outcome, whatsapp, opened: done.size };
     }),

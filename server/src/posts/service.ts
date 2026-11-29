@@ -16,6 +16,10 @@ import { NOTICE_TYPES, type NoticeType } from '../whatsapp/templates.js';
  */
 export const POSTS_KEY = 'admin:posts';
 const MAX_POSTS = 500;
+/** M293: the hub id of the admin who scheduled each message. Kept beside the posts, never on them: posts travel to the dashboard. */
+export const SCHEDULE_ADMINS_KEY = 'admin:posts:scheduleAdmins';
+/** M293: a schedule the server missed by more than this is not sent: it waits for the owner. */
+export const SCHEDULE_GRACE_MS = 30 * 60_000;
 
 const httpUrl = z
   .string()
@@ -63,6 +67,17 @@ export const audienceSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+/** M293: when to publish (an exact moment with its zone) and which notices go out with it. */
+const scheduleSchema = z.object({
+  at: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/, 'موعد الجدولة غير صالح')
+    .refine((value) => !Number.isNaN(Date.parse(value)), 'موعد الجدولة غير صالح'),
+  push: z.boolean().default(true),
+  whatsapp: z.boolean().default(true),
+});
+
 export const postInputSchema = z
   .object({
     title: z.string().trim().min(1).max(140),
@@ -74,6 +89,8 @@ export const postInputSchema = z
     video: z.string().trim().max(300).nullish(),
     videoFile: z.object({ url: httpUrl, poster: httpUrl.nullish() }).nullish(),
     status: z.enum(['draft', 'published']).default('draft'),
+    /** M293: on a draft — absent = an edit keeps the schedule it has; null = cancel it; publishing ends it. */
+    schedule: scheduleSchema.nullish(),
     pinned: z.boolean().default(false),
     kind: z.enum(['post', 'event', 'poll', 'popup']).default('post'),
     event: z.object({ date: eventDate, place: z.string().trim().max(200).default(''), onlineUrl: httpUrl.nullish() }).nullish(),
@@ -108,6 +125,10 @@ export type Post = {
   updatedAt: string;
   publishedAt: string | null;
   notifiedAt: string | null;
+  /** M293: a draft waiting for its moment; `missed` = the moment passed and nothing was published or sent. */
+  schedule?: PostSchedule | null;
+  /** M293: published on schedule, but its WhatsApp notice could not start (the reminder button sends it). */
+  whatsappSkipped?: boolean;
   /** Posts stored before bridge v2 have neither key: they are plain posts. */
   kind?: PostKind;
   event?: PostEvent | null;
@@ -131,6 +152,10 @@ export type Post = {
 export type PostEnglish = { title: string; body: string; place: string | null; links?: string[]; options?: string[]; hash?: string };
 
 export type PostKind = 'post' | 'event' | 'poll' | 'popup';
+/** M293: `at` is UTC; `reason` says why a missed one was not sent — the server was late, or its WhatsApp would have left at night. */
+export type PostSchedule = { at: string; push: boolean; whatsapp: boolean; state: 'pending' | 'missed'; reason?: 'late' | 'night' };
+/** M293: only an ordinary message and an event are scheduled; a poll and a popup carry a closing date of their own. */
+export const schedulable = (kind: PostKind | undefined): boolean => (kind ?? 'post') === 'post' || kind === 'event';
 export type PostPopup = { until: string | null };
 
 /** M232: a popup past its last moment is over; a bare day lasts until that day ends in Riyadh. */
@@ -234,6 +259,8 @@ export function parseYoutubeId(value: string | null | undefined): string | null 
 }
 
 export class InvalidVideoError extends Error {}
+/** M293: the message went out (on its schedule) between the owner's look and his save. */
+export class AlreadyPublishedError extends Error {}
 
 export class PostsService {
   private chain: Promise<unknown> = Promise.resolve();
@@ -287,6 +314,10 @@ export class PostsService {
     return input.kind === 'popup' ? { until: input.popup?.until ?? null } : null;
   }
 
+  private static scheduled(input: PostInput): PostSchedule | null {
+    return input.status === 'draft' && input.schedule ? { at: new Date(input.schedule.at).toISOString(), push: input.schedule.push, whatsapp: input.schedule.whatsapp, state: 'pending' } : null;
+  }
+
   private static videoFile(input: PostInput): Post['video'] {
     return input.videoFile ? { url: input.videoFile.url, poster: input.videoFile.poster ?? null } : null;
   }
@@ -336,6 +367,7 @@ export class PostsService {
       updatedAt: stamp,
       publishedAt: input.status === 'published' ? stamp : null,
       notifiedAt: null,
+      schedule: PostsService.scheduled(input),
       kind: input.kind,
       event: PostsService.event(input),
       poll: PostsService.poll(input, null),
@@ -347,12 +379,19 @@ export class PostsService {
     return post;
   }
 
-  async update(id: string, input: PostInput, now = new Date()): Promise<Post | null> {
+  /** `seen` hears the status as it stood at the very write: the scheduler may have published the post a moment before. */
+  async update(id: string, input: PostInput, now = new Date(), seen?: (status: Post['status']) => void): Promise<Post | null> {
     const youtubeId = PostsService.video(input);
     return this.mutate((posts) => {
       const post = posts.find((entry) => entry.id === id);
       if (!post) return null;
+      // M293: a save that sets or cancels a schedule must not pull back a message that already went out.
+      if (input.status === 'draft' && input.schedule !== undefined && post.status === 'published') throw new AlreadyPublishedError();
+      seen?.(post.status);
       const stamp = now.toISOString();
+      // M293: publishing ends the schedule; an edit that says nothing about it keeps it.
+      post.schedule = input.status === 'published' ? null : input.schedule === undefined ? (post.schedule ?? null) : PostsService.scheduled(input);
+      if (input.status === 'published' && post.status !== 'published') post.whatsappSkipped = false;
       Object.assign(post, { title: input.title, body: input.body, links: input.links, cover: input.cover ?? null, images: input.images, youtubeId, video: PostsService.videoFile(input), pinned: input.pinned, kind: input.kind, event: PostsService.event(input), poll: PostsService.poll(input, post), popup: PostsService.popup(input), audience: input.audience, notice: input.notice ?? null, updatedAt: stamp });
       if (input.status === 'published' && !post.publishedAt) post.publishedAt = stamp;
       post.status = input.status;
@@ -366,6 +405,60 @@ export class PostsService {
       if (index < 0) return false;
       posts.splice(index, 1);
       return true;
+    });
+  }
+
+  /**
+   * M293: what the timer asks every minute. A schedule that is due becomes a published post in the SAME write that
+   * drops its schedule, before anything is sent — so a second tick or a restart finds nothing to send again. One tick
+   * takes one message. A schedule more than SCHEDULE_GRACE_MS late, or whose WhatsApp would now leave at night
+   * (`night`), stays unpublished and is marked missed: the owner decides.
+   */
+  async claimDue(now: Date, night: boolean): Promise<{ claimed: { post: Post; push: boolean; whatsapp: boolean } | null; missed: string[] }> {
+    const at = now.getTime();
+    const due = (post: Post) => post.status === 'draft' && post.schedule?.state === 'pending' && Date.parse(post.schedule.at) <= at;
+    // Nothing due: nothing is written.
+    if (!(await this.load()).some(due)) return { claimed: null, missed: [] };
+    return this.mutate((posts) => {
+      const missed: string[] = [];
+      const stamp = now.toISOString();
+      for (const post of posts.filter(due).sort((a, b) => (a.schedule?.at ?? '').localeCompare(b.schedule?.at ?? ''))) {
+        const schedule = post.schedule as PostSchedule;
+        const reason = at - Date.parse(schedule.at) > SCHEDULE_GRACE_MS ? ('late' as const) : schedule.whatsapp && night ? ('night' as const) : null;
+        if (reason) {
+          post.schedule = { ...schedule, state: 'missed', reason };
+          post.updatedAt = stamp;
+          missed.push(post.id);
+          continue;
+        }
+        Object.assign(post, { status: 'published', schedule: null, publishedAt: post.publishedAt ?? stamp, updatedAt: stamp, whatsappSkipped: false });
+        return { claimed: { post: structuredClone(post), push: schedule.push, whatsapp: schedule.whatsapp }, missed };
+      }
+      return { claimed: null, missed };
+    });
+  }
+
+  /** M293: who scheduled the message — the scheduler speaks to the hub with his id when the moment comes. */
+  async setScheduleAdmin(id: string, uuid: string | null): Promise<void> {
+    const run = this.chain.then(async () => {
+      const admins = { ...(await this.kv.get<Record<string, string>>(SCHEDULE_ADMINS_KEY)) };
+      if (uuid) admins[id] = uuid;
+      else if (id in admins) delete admins[id];
+      else return;
+      await this.kv.set(SCHEDULE_ADMINS_KEY, admins);
+    });
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  async scheduleAdmin(id: string): Promise<string | null> {
+    return (await this.kv.get<Record<string, string>>(SCHEDULE_ADMINS_KEY))?.[id] ?? null;
+  }
+
+  async markWhatsappSkipped(id: string, skipped: boolean): Promise<void> {
+    await this.mutate((posts) => {
+      const post = posts.find((entry) => entry.id === id);
+      if (post) post.whatsappSkipped = skipped;
     });
   }
 

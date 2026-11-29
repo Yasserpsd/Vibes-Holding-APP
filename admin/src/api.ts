@@ -50,6 +50,10 @@ export type Post = {
   updatedAt: string;
   publishedAt: string | null;
   notifiedAt: string | null;
+  /** M293: an unpublished message waiting for its time; `missed` = the time passed and nothing was published or sent. */
+  schedule?: PostSchedule | null;
+  /** M293: published on its schedule, but its WhatsApp notice could not start. */
+  whatsappSkipped?: boolean;
   /** Posts stored before bridge v2 have neither key: they are plain posts. */
   kind?: PostKind;
   event?: PostEvent | null;
@@ -71,6 +75,8 @@ export type Post = {
   enAuto?: boolean;
 };
 export type PostKind = 'post' | 'event' | 'poll' | 'popup';
+/** M293: `at` is an exact moment (UTC as stored; the composer sends Riyadh time with `+03:00`); the notices that go out with it. */
+export type PostSchedule = { at: string; push: boolean; whatsapp: boolean; state: 'pending' | 'missed'; reason?: 'late' | 'night' };
 export type PostNotice = 'message' | 'meetup' | 'event' | 'opportunity' | 'update';
 /** `date` is a day (`2026-10-05`) or an exact time (`2026-10-05T19:30:00+03:00`). */
 export type PostEvent = { date: string; place: string; onlineUrl: string | null };
@@ -89,7 +95,7 @@ export type PostMember = { contactId: number; name: string };
 export const MAX_AUDIENCE_MEMBERS = 50;
 export type PostHubSync = { state: 'ok' | 'failed' | 'unsupported'; at: string; error: string | null; published: boolean };
 /** `video` is the YouTube link or id, `videoFile` the uploaded video; a post may carry both. */
-export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null };
+export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null; /** M293: on a draft — absent = keep the schedule it has, null = cancel it. */ schedule?: { at: string; push: boolean; whatsapp: boolean } | null };
 
 /** M30: a member's request for his printed membership card, delivered to his door at no charge. */
 /** M7/M109a: an HQ visit or office/meeting-room booking as the dashboard reviews it. */

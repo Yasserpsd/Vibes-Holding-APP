@@ -258,6 +258,16 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
   const [resultsVisible, setResultsVisible] = useState(post?.poll?.resultsVisible ?? true);
   // M232: a popup's last day; empty = it shows until it is unpublished.
   const [popupDay, setPopupDay] = useState(() => eventFields(post?.popup?.until ? { date: post.popup.until, place: '', onlineUrl: null } : null).day);
+  // M293: «نشر الآن» or «جدولة» — a day and a Riyadh hour, and the notices that go out with the publish.
+  const savedSchedule = post && post.status !== 'published' ? (post.schedule ?? null) : null;
+  const [timing, setTiming] = useState<'now' | 'later'>(savedSchedule ? 'later' : 'now');
+  const [scheduleDay, setScheduleDay] = useState(() => eventFields(savedSchedule ? { date: savedSchedule.at, place: '', onlineUrl: null } : null).day);
+  const [scheduleTime, setScheduleTime] = useState(() => eventFields(savedSchedule ? { date: savedSchedule.at, place: '', onlineUrl: null } : null).time);
+  const [schedulePush, setSchedulePush] = useState(savedSchedule?.push ?? true);
+  const [scheduleWhatsapp, setScheduleWhatsapp] = useState(savedSchedule?.whatsapp ?? true);
+  // A poll and a popup carry a closing date of their own and are published by hand.
+  const canSchedule = post?.status !== 'published' && (kind === 'post' || kind === 'event');
+  const later = canSchedule && timing === 'later';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<UploadConfig>(DEFAULT_UPLOAD_CONFIG);
@@ -421,8 +431,14 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
       return next;
     });
 
-  async function save(event: FormEvent, status: PostInput['status']) {
+  /** M293: `schedule` saves the message unpublished with its time; `unschedule` cancels that time (a plain draft). */
+  async function save(event: FormEvent, action: 'publish' | 'draft' | 'schedule' | 'unschedule') {
     event.preventDefault();
+    const status: PostInput['status'] = action === 'publish' ? 'published' : 'draft';
+    if (action === 'schedule' && (!scheduleDay || !scheduleTime)) {
+      setError('اختر يوم النشر وساعته.');
+      return;
+    }
     if (uploading) {
       setError('انتظر حتى يكتمل رفع الملفات ثم احفظ.');
       return;
@@ -460,6 +476,9 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
     const eventInput: PostEvent | null = kind === 'event' ? { date: eventTime ? `${eventDay}T${eventTime}:00+03:00` : eventDay, place: place.trim(), onlineUrl: onlineUrl.trim() || null } : null;
     const pollInput: PostPollInput | null = kind === 'poll' ? { options: cleanOptions, closesAt: pollDay ? (pollTime ? `${pollDay}T${pollTime}:00+03:00` : pollDay) : null, resultsVisible } : null;
     const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice };
+    // The hour is Riyadh time. A plain draft save says nothing about a schedule, so an edit keeps the one the message has.
+    if (action === 'schedule') input.schedule = { at: `${scheduleDay}T${scheduleTime}:00+03:00`, push: schedulePush, whatsapp: scheduleWhatsapp };
+    if (action === 'unschedule') input.schedule = null;
     setBusy(true);
     setError(null);
     try {
@@ -508,7 +527,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
         <button className="link" type="button" onClick={() => onClose(null)}>رجوع بدون حفظ</button>
       </header>
       <div className="page editor-layout">
-        <form className="card editor" onSubmit={(event) => void save(event, post?.status ?? 'draft')}>
+        <form className="card editor" onSubmit={(event) => void save(event, post?.status === 'published' ? 'publish' : later ? 'schedule' : 'draft')}>
           <fieldset>
             <legend>نوع الأداة</legend>
             <div className="chips" role="group" aria-label="نوع الأداة">
@@ -832,16 +851,60 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
             تثبيت في أعلى الرسائل
           </label>
 
+          {/* M293 (owner, 2026-11-29): the message is written now and goes out at the time he picks. */}
+          {canSchedule ? (
+            <fieldset>
+              <legend>موعد النشر</legend>
+              <div className="chips" role="group" aria-label="موعد النشر">
+                <button type="button" className={later ? 'chip' : 'chip on'} aria-pressed={!later} onClick={() => setTiming('now')}>نشر الآن</button>
+                <button type="button" className={later ? 'chip on' : 'chip'} aria-pressed={later} onClick={() => setTiming('later')}>جدولة</button>
+              </div>
+              {savedSchedule?.state === 'missed' ? <p className="error" role="alert">فات موعد هذه الرسالة دون أن تُنشر، ولم يُرسل أي إشعار. اختر موعدًا جديدًا، أو انشرها الآن.</p> : null}
+              {later ? (
+                <>
+                  <div className="pair even">
+                    <label>
+                      يوم النشر
+                      <input type="date" dir="ltr" value={scheduleDay} min={new Date(Date.now() + RIYADH_OFFSET_MS).toISOString().slice(0, 10)} onChange={(e) => setScheduleDay(e.target.value)} />
+                    </label>
+                    <label>
+                      الساعة بتوقيت الرياض
+                      <input type="time" dir="ltr" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} />
+                    </label>
+                  </div>
+                  <label className="check">
+                    <input type="checkbox" checked={schedulePush} onChange={(e) => setSchedulePush(e.target.checked)} />
+                    إشعار على التطبيق عند النشر
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={scheduleWhatsapp} onChange={(e) => setScheduleWhatsapp(e.target.checked)} />
+                    رسالة واتساب عند النشر
+                  </label>
+                  <p className="muted hint">لا تظهر الرسالة في التطبيق قبل موعدها. عند الموعد تُنشر وتُرسل إشعاراتها مرة واحدة.</p>
+                  {scheduleWhatsapp ? <p className="muted hint">رسائل واتساب لا تُرسل بين 10 مساءً و8 صباحًا بتوقيت الرياض.</p> : null}
+                </>
+              ) : null}
+            </fieldset>
+          ) : null}
+
           {error ? <p className="error" role="alert">{error}</p> : null}
           {uploading ? <p className="muted" role="status">جارٍ رفع الملفات… يتاح الحفظ بعد اكتمال الرفع.</p> : null}
           <div className="actions">
-            <button className="primary" type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'published')}>
-              {post?.status === 'published' ? 'حفظ التعديلات' : 'نشر'}
-            </button>
-            {post?.status !== 'published' ? (
-              <button type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'draft')}>حفظ كمسودة</button>
+            {later ? (
+              <button className="primary" type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'schedule')}>
+                {savedSchedule ? 'حفظ الجدولة' : 'جدولة النشر'}
+              </button>
             ) : (
+              <button className="primary" type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'publish')}>
+                {post?.status === 'published' ? 'حفظ التعديلات' : 'نشر'}
+              </button>
+            )}
+            {post?.status === 'published' ? (
               <button type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'draft')}>إلغاء النشر (مسودة)</button>
+            ) : savedSchedule ? (
+              <button type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'unschedule')}>إلغاء الجدولة (مسودة)</button>
+            ) : (
+              <button type="button" disabled={busy || uploading} onClick={(event) => void save(event, 'draft')}>حفظ كمسودة</button>
             )}
           </div>
         </form>

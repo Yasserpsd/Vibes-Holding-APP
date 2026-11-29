@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { api, type Post, type PostAudience, type PostKind, type PostFollow, type PostFollowRow, type PostWhatsapp, type PostWhatsappRow } from '../api';
+import { api, type Post, type PostAudience, type PostKind, type PostFollow, type PostFollowRow, type PostSchedule, type PostWhatsapp, type PostWhatsappRow } from '../api';
 import { formatDateTime, formatEventDate, formatNumber } from '../format';
 import { paidLabel, personaLabel, PostEditor } from '../PostEditor';
 import { Async, messageOf, Pill, SectionHead, sessionOver, useLoad, useShell } from '../ui';
@@ -48,6 +48,25 @@ function AudiencePill({ post }: { post: Post }) {
   const [first] = audience.members;
   if (audience.members.length === 1 && first) return <Pill tone="gold">لعضو: {first.name || `#${first.contactId}`}</Pill>;
   return <span title={audience.members.map((member) => member.name || `#${member.contactId}`).join('، ')}><Pill tone="gold">لأعضاء محددين: {audience.members.length}</Pill></span>;
+}
+
+/** M293: the notices the owner chose to go out with a scheduled publish. */
+function scheduleNotices(schedule: PostSchedule): string {
+  if (schedule.push && schedule.whatsapp) return 'إشعار التطبيق ورسالة واتساب';
+  if (schedule.push) return 'إشعار التطبيق فقط';
+  return schedule.whatsapp ? 'رسالة واتساب فقط' : 'بدون إشعار';
+}
+
+/** M293: a scheduled message's time on its card (Riyadh time), or the notice that its time passed with nothing sent. */
+function ScheduleLine({ post }: { post: Post }) {
+  const schedule = post.status === 'published' ? null : post.schedule;
+  if (!schedule) return null;
+  if (schedule.state === 'missed') return <p className="error">{`فات موعدها (${formatDateTime(schedule.at)}) ولم تُنشر، ولم يُرسل أي إشعار. اضغط «تعديل» لاختيار موعد جديد أو لنشرها الآن.`}</p>;
+  return (
+    <p className="event-line">
+      {`🕓 موعد النشر: ${formatDateTime(schedule.at)} بتوقيت الرياض`} · <span>{scheduleNotices(schedule)}</span>
+    </p>
+  );
 }
 
 /** How the hand-over to the hub went: the websites' feed and the assistant hear a published post through it. */
@@ -493,7 +512,7 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
           setEditing(null);
           if (!post) return;
           setSaved((current) => [post, ...current.filter((entry) => entry.id !== post.id)]);
-          notify('ok', post.kind === 'event' ? 'تم حفظ الفعالية.' : post.kind === 'poll' ? 'تم حفظ الاستفتاء.' : post.kind === 'popup' ? 'تم حفظ البوب أب.' : 'تم حفظ رسالة الإدارة.');
+          notify('ok', post.status !== 'published' && post.schedule?.state === 'pending' ? 'تمت جدولة النشر، وتخرج الرسالة في موعدها.' : post.kind === 'event' ? 'تم حفظ الفعالية.' : post.kind === 'poll' ? 'تم حفظ الاستفتاء.' : post.kind === 'popup' ? 'تم حفظ البوب أب.' : 'تم حفظ رسالة الإدارة.');
           state.reload();
         }}
       />
@@ -535,9 +554,15 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
                     {post.kind === 'popup' ? <Pill tone="gold">بوب أب</Pill> : null}
                     {(post.kind ?? 'post') === 'post' ? <Pill tone="muted">رسالة الإدارة</Pill> : null}
                     <AudiencePill post={post} />
-                    <span className={post.status === 'published' ? 'badge on' : 'badge'}>{post.status === 'published' ? 'منشور' : 'مسودة'}</span>
+                    {/* M293: a scheduled message is not published yet; one whose time passed unsent says so. */}
+                    {post.status !== 'published' && post.schedule ? (
+                      post.schedule.state === 'missed' ? <Pill tone="danger">فات موعدها</Pill> : <Pill tone="blue">مجدولة</Pill>
+                    ) : (
+                      <span className={post.status === 'published' ? 'badge on' : 'badge'}>{post.status === 'published' ? 'منشور' : 'مسودة'}</span>
+                    )}
                   </span>
                 </div>
+                <ScheduleLine post={post} />
                 {post.kind === 'event' && post.event ? <p className="event-line">{formatEventDate(post.event.date)}{post.event.place ? ` · ${post.event.place}` : ''}{post.event.onlineUrl ? ' · حضور عن بُعد' : ''}</p> : null}
                 <p className="muted">
                   {post.status === 'published' ? `نُشر: ${formatDateTime(post.publishedAt)}` : `آخر تعديل: ${formatDateTime(post.updatedAt)}`}
@@ -548,6 +573,7 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
                 </p>
                 <BodyText post={post} />
                 <HubSync post={post} />
+                {post.status === 'published' && post.whatsappSkipped ? <Pill tone="danger">لم تُرسل رسالة واتساب عند النشر المجدول · أرسلها بزر التذكير</Pill> : null}
                 <Tracking post={post} isAdmin={isAdmin}>{isAdmin ? <WhatsappDelivery post={post} /> : null}</Tracking>
                 {/* M278: the reminder leads, «تعديل» beside it, and «حذف» waits behind «⋯». */}
                 <div className="card-actions">

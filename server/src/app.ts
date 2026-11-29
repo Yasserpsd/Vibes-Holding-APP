@@ -117,6 +117,7 @@ import { ProfilesService } from './profiles/service.js';
 import { PostsHubSync } from './posts/hubSync.js';
 import { PostOpens } from './posts/opens.js';
 import { postsRoutes } from './posts/routes.js';
+import { PostsSchedule } from './posts/schedule.js';
 import { PostsService, postMediaUrls } from './posts/service.js';
 import { companionRoutes } from './companion/routes.js';
 import { CompanionService } from './companion/service.js';
@@ -191,7 +192,7 @@ function routedPath(url: string): string {
   }
 }
 
-export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; companion: CompanionService; marketAlerts: MarketAlertsService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; projectsEnglish: ProjectsEnglish };
+export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; companion: CompanionService; marketAlerts: MarketAlertsService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; projectsEnglish: ProjectsEnglish };
 
 const MEGABYTE = 1024 * 1024;
 
@@ -373,6 +374,11 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M180: every admin message in English (title, body, links, poll options), whichever way it was written.
   const postsEnglish = new PostsEnglish({ service: posts, translator, log: app.log });
   const polls = new PollsService(kv);
+  // M293: a scheduled management message goes out at its time — asked once a minute; once, no backlog, no WhatsApp at night.
+  const postsSchedule = new PostsSchedule({ service: posts, hub: hubClient, kv, log: app.log });
+  const scheduleTimer = setInterval(() => void postsSchedule.run().catch((error: unknown) => app.log.error({ err: error }, 'scheduled messages run failed')), 60_000);
+  scheduleTimer.unref();
+  app.addHook('onClose', async () => clearInterval(scheduleTimer));
   const postOpens = new PostOpens(kv, async () => (await posts.listAll()).map((post) => post.id));
   const markets = new MarketsService({ log: app.log, fetchImpl });
   const advisor = new AdvisorService({ hub: hubClient, projects, news, kv, log: app.log, posts, videos, markets, ratingOf: (id) => ratings.summary(id) });
@@ -846,7 +852,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     const found = await hubClient.call('member_status', { contact_id: contactId });
     return found.contact?.id === contactId && isHonorary(found.contact);
   });
-  await app.register(postsRoutes, { opens: postOpens, service: posts, auth, hub: hubClient, polls, push, media, hubSync: postsHub, sync, autoPush, english: postsEnglish, tellMember: (contactId, ref, template) => void tellMember({ hub: hubClient, push, whatsapp }, contactId, 'admin_message', [], ref, template), tellAudience: (uuid, partners, persona, ref, paid, template) => void tellAudience({ hub: hubClient, push, whatsapp, log: app.log }, { uuid, partners, persona, paid: paid ?? null, ref, template }), delivery: (postId) => whatsapp.deliveryOf('admin_message', `post:${postId}`), remind: (input) => {
+  await app.register(postsRoutes, { schedule: postsSchedule, opens: postOpens, service: posts, auth, hub: hubClient, polls, push, media, hubSync: postsHub, sync, autoPush, english: postsEnglish, tellMember: (contactId, ref, template) => void tellMember({ hub: hubClient, push, whatsapp }, contactId, 'admin_message', [], ref, template), tellAudience: (uuid, partners, persona, ref, paid, template) => void tellAudience({ hub: hubClient, push, whatsapp, log: app.log }, { uuid, partners, persona, paid: paid ?? null, ref, template }), delivery: (postId) => whatsapp.deliveryOf('admin_message', `post:${postId}`), remind: (input) => {
     // M269: the reminder's WhatsApp half — never at night, never twice a day to one number (remindAudience).
     if (!whatsapp.enabled) return 'off';
     if (quietHour(Date.now())) return 'night';
@@ -893,5 +899,5 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     });
   });
 
-  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, companion, marketAlerts, englishSweep, postsEnglish, projectsEnglish };
+  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, companion, marketAlerts, englishSweep, postsEnglish, postsSchedule, projectsEnglish };
 }
