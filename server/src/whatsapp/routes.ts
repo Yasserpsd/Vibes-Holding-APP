@@ -46,6 +46,8 @@ export const templateSchema = z
     name: z.string().trim().regex(/^club_[a-z0-9_]{1,60}$/, 'اسم القالب يبدأ بـ club_'),
     language: z.string().trim().regex(/^[a-z]{2}(_[A-Z]{2})?$/, 'رمز اللغة غير صحيح'),
     category: z.enum(['UTILITY', 'MARKETING']).default('UTILITY'),
+    /** M287: a fixed text header; Meta allows 60 characters, and the sender fills no header variable. */
+    header: z.string().trim().min(1).max(60).refine((text) => variablesOf(text) === 0, 'العنوان بدون متغيرات').optional(),
     body: z.string().trim().min(10).max(1024),
     bodyExamples: z.array(z.string().trim().min(1).max(200)).max(10).default([]),
     footer: z.string().trim().min(1).max(60).optional(),

@@ -65,3 +65,17 @@ test('M204: the admin body wants club_ names, one sample per variable and an exp
   assert.equal(templateSchema.safeParse({ ...invoice, bodyExamples: ['10001'], confirm: true }).success, false);
   assert.equal(templateSchema.safeParse({ ...invoice, urlButton: { text: 'عرض', url: invoice.urlButton.url }, confirm: true }).success, false);
 });
+
+test('M287: a fixed text header is filed above the body; a header with a variable or over 60 characters is refused', async () => {
+  const { service, calls } = build();
+  const notice = { name: 'club_notice_meetup', language: 'ar', category: 'MARKETING' as const, header: 'نادي المستثمرين | ملتقى جديد', body: 'مرحبًا {{1}}، ملتقى جديد ينتظرك في نادي المستثمرين.', bodyExamples: ['أحمد'] };
+  await service.createTemplate(notice);
+  const post = calls.find((call) => call.method === 'POST');
+  assert.deepEqual(post?.body?.components, [
+    { type: 'HEADER', format: 'TEXT', text: notice.header },
+    { type: 'BODY', text: notice.body, example: { body_text: [notice.bodyExamples] } },
+  ]);
+  assert.equal(templateSchema.safeParse({ ...notice, confirm: true }).success, true);
+  assert.equal(templateSchema.safeParse({ ...notice, header: 'مرحبًا {{1}}', confirm: true }).success, false);
+  assert.equal(templateSchema.safeParse({ ...notice, header: 'ا'.repeat(61), confirm: true }).success, false);
+});

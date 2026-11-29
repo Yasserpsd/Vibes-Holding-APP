@@ -55,6 +55,8 @@ export type Post = {
   event?: PostEvent | null;
   /** M29: posts stored before it have no key and are for everyone. */
   audience?: PostAudience;
+  /** M287: what the WhatsApp notice says this is; absent = by the kind (an event invites, the rest is a message). */
+  notice?: PostNotice | null;
   /** M31: the poll behind a `kind: 'poll'` post, and its live counts as the admin list attaches them. */
   poll?: PostPoll | null;
   pollResults?: PollResults | null;
@@ -69,6 +71,7 @@ export type Post = {
   enAuto?: boolean;
 };
 export type PostKind = 'post' | 'event' | 'poll' | 'popup';
+export type PostNotice = 'message' | 'meetup' | 'event' | 'opportunity' | 'update';
 /** `date` is a day (`2026-10-05`) or an exact time (`2026-10-05T19:30:00+03:00`). */
 export type PostEvent = { date: string; place: string; onlineUrl: string | null };
 /** M31: a poll's stored shape, its editor input (existing options keep their id so votes survive), and its counts. */
@@ -86,7 +89,7 @@ export type PostMember = { contactId: number; name: string };
 export const MAX_AUDIENCE_MEMBERS = 50;
 export type PostHubSync = { state: 'ok' | 'failed' | 'unsupported'; at: string; error: string | null; published: boolean };
 /** `video` is the YouTube link or id, `videoFile` the uploaded video; a post may carry both. */
-export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience };
+export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null };
 
 /** M30: a member's request for his printed membership card, delivered to his door at no charge. */
 /** M7/M109a: an HQ visit or office/meeting-room booking as the dashboard reviews it. */

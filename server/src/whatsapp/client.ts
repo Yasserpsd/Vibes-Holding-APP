@@ -107,6 +107,8 @@ export class WhatsappClient {
    */
   async createTemplate(input: NewTemplate): Promise<{ id: string; status: string; category: string | null }> {
     const components: Record<string, unknown>[] = [
+      // M287: a fixed text header (no variable) above the body; the sender needs nothing for it.
+      ...(input.header ? [{ type: 'HEADER', format: 'TEXT', text: input.header }] : []),
       { type: 'BODY', text: input.body, ...(input.bodyExamples.length ? { example: { body_text: [input.bodyExamples] } } : {}) },
     ];
     if (input.footer) components.push({ type: 'FOOTER', text: input.footer });
@@ -129,6 +131,7 @@ export type NewTemplate = {
   name: string;
   language: string;
   category: 'UTILITY' | 'MARKETING';
+  header?: string;
   body: string;
   bodyExamples: string[];
   footer?: string;

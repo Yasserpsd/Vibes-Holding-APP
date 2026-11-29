@@ -12,13 +12,14 @@ import type { PollsService, PollView } from '../polls/service.js';
 import type { PushService } from '../push/service.js';
 import type { SyncService } from '../sync/service.js';
 import type { WaDelivery } from '../whatsapp/service.js';
+import { noticeTemplate } from '../whatsapp/templates.js';
 import { accountInAudience } from '../whatsapp/tell.js';
 import type { PostsEnglish } from './english.js';
 import type { PostsHubSync } from './hubSync.js';
 import type { PostOpens } from './opens.js';
 import { audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, InvalidVideoError, pollClosed, postInputSchema, postMediaUrls, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
 
-export type PostsRoutesOptions = { /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, persona: string | null, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: string | null; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string }) => 'started' | 'night' | 'off' };
+export type PostsRoutesOptions = { /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, persona: string | null, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: string | null; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
 
 const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
@@ -147,9 +148,11 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
     const audience = audienceOf(post);
     // M238: every member of a chosen list hears it like the one member of a personal message.
     const named = audienceMemberIds(audience);
+    // M287: the notice says what kind of news it is (the dashboard's choice; an event invites by itself).
+    const template = noticeTemplate(post);
     // M251: each member has his own ref — one shared ref let the first send answer «already sent» for the rest of the list.
-    if (named.length) for (const contactId of named) tellMember?.(contactId, `post:${post.id}:${contactId}`);
-    else tellAudience?.(uuid, audienceFilter(audience)?.partners ?? false, audienceFilter(audience)?.persona ?? null, `post:${post.id}`, audienceFilter(audience)?.paid ?? null);
+    if (named.length) for (const contactId of named) tellMember?.(contactId, `post:${post.id}:${contactId}`, template);
+    else tellAudience?.(uuid, audienceFilter(audience)?.partners ?? false, audienceFilter(audience)?.persona ?? null, `post:${post.id}`, audienceFilter(audience)?.paid ?? null, template);
   };
 
   /**
@@ -493,7 +496,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       const done = await doneWith(post);
       const audience = audienceOf(post);
       const devices = await audienceDevices(post, admin.session.uuid, true);
-      const whatsapp = remind ? remind({ uuid: admin.session.uuid, partners: audienceFilter(audience)?.partners ?? false, persona: audienceFilter(audience)?.persona ?? null, paid: audienceFilter(audience)?.paid ?? null, members: audienceMemberIds(audience), done, ref: `post:${post.id}` }) : 'off';
+      const whatsapp = remind ? remind({ uuid: admin.session.uuid, partners: audienceFilter(audience)?.partners ?? false, persona: audienceFilter(audience)?.persona ?? null, paid: audienceFilter(audience)?.paid ?? null, members: audienceMemberIds(audience), done, ref: `post:${post.id}`, template: noticeTemplate(post) }) : 'off';
       // M29: the notification goes exactly where the message goes. No registered device in the
       // audience means nobody would receive it: say so instead of reporting a sent notification.
       if (devices === 0 && whatsapp !== 'started') {

@@ -7,7 +7,7 @@ import { riyadhDay } from '../riyadh.js';
 import type { KV } from '../store.js';
 import type { NewTemplate, WaTemplate, WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
-import { amountText, firstName, nameFor, NOTICE_KINDS, pickTemplate, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
+import { amountText, firstName, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
 
 /** What every send answers. `error` explains a fallback too (channel `email`/`none` + why WhatsApp was not used). */
 export type WaResult = { channel: 'whatsapp' | 'email' | 'none'; messageId?: string; error?: string };
@@ -69,7 +69,7 @@ const TEMPLATE_TTL_MS = 10 * 60_000;
 /** Delivery states only move forward; `failed` can land at any time. */
 const STATUS_ORDER: Record<string, number> = { accepted: 0, sent: 1, delivered: 2, read: 3 };
 
-export type SendInput = { phone: string | null | undefined; lang?: string | null; email?: string | null; ref?: string | null };
+export type SendInput = { phone: string | null | undefined; lang?: string | null; email?: string | null; ref?: string | null; /** M287: a template tried first, when Meta approved it in this language. */ template?: string | null };
 export type WelcomeInput = SendInput & { name?: string | null };
 export type ReceiptInput = SendInput & { amount: number; service: string; invoiceNo: number | string };
 export type AffiliateLinkInput = SendInput & { name: string; code: string; link: string };
@@ -233,10 +233,11 @@ export class WhatsappService {
   }
 
   /** M251: the kind's newer template when Meta approved it in this language, else the kind's own. */
-  private async pickFor(kind: WaKind, lang: WaLang): Promise<WaTemplate | null> {
-    const preferred = PREFERRED_TEMPLATES[kind];
-    if (preferred) {
-      const first = pickTemplate(await this.templatesOf(kind, false, preferred).catch(() => []), lang);
+  private async pickFor(kind: WaKind, lang: WaLang, chosen?: string | null): Promise<WaTemplate | null> {
+    // M287: the caller's own choice first, then the kind's newer template, then the kind's own.
+    for (const name of [chosen, PREFERRED_TEMPLATES[kind]]) {
+      if (!name) continue;
+      const first = pickTemplate(await this.templatesOf(kind, false, name).catch(() => []), lang);
       if (first?.status === 'APPROVED') return first;
     }
     return pickTemplate(await this.templatesOf(kind), lang);
@@ -299,8 +300,11 @@ export class WhatsappService {
   async templateOverview(): Promise<{ name: string; language: string; status: string; category: string | null; body: string }[]> {
     const rows: { name: string; language: string; status: string; category: string | null; body: string }[] = [];
     for (const kind of WA_KINDS) {
-      const preferred = PREFERRED_TEMPLATES[kind];
-      for (const template of [...(await this.templatesOf(kind, true)), ...(preferred ? await this.templatesOf(kind, true, preferred) : [])]) {
+      // M287: the management message also shows its five typed notices.
+      const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? Object.values(NOTICE_TEMPLATES) : [])].filter((name): name is string => Boolean(name));
+      const listed = [...(await this.templatesOf(kind, true))];
+      for (const name of extra) listed.push(...(await this.templatesOf(kind, true, name)));
+      for (const template of listed) {
         const body = template.components.find((component) => component.type.toUpperCase() === 'BODY')?.text ?? '';
         rows.push({ name: template.name, language: template.language, status: template.status, category: template.category ?? null, body });
       }
@@ -323,7 +327,7 @@ export class WhatsappService {
       let template: WaTemplate | null | undefined = null;
       if (this.enabled && phone) {
         try {
-          template = await this.pickFor(kind, lang);
+          template = await this.pickFor(kind, lang, input.template);
         } catch (error) {
           this.deps.log.warn({ err: error, kind }, 'whatsapp template lookup failed');
           template = undefined;

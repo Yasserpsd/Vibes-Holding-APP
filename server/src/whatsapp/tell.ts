@@ -25,13 +25,13 @@ async function nameIn(deps: TellDeps, contactId: number, name: string | null | u
  * M235: one WhatsApp notice to an account known only by its id. The number and the name are the hub's (rule 2); the
  * language is the one his app runs in now, else the one he registered with. Never throws and never holds up the caller.
  */
-export async function tellMember(deps: TellDeps, contactId: number, kind: NoticeKind, values: (string | number | null | undefined)[] = [], ref?: string): Promise<void> {
+export async function tellMember(deps: TellDeps, contactId: number, kind: NoticeKind, values: (string | number | null | undefined)[] = [], ref?: string, /** M287 */ template?: string | null): Promise<void> {
   try {
     if (!deps.whatsapp?.enabled) return;
     const { contact } = await deps.hub.call('member_status', { contact_id: contactId });
     if (!contact || contact.id !== contactId || !String(contact.phone ?? '').trim()) return;
     const lang = (await deps.push.langOf(contactId).catch(() => null)) ?? contact.lang ?? null;
-    await deps.whatsapp.sendNotice(kind, { phone: contact.phone, lang, name: await nameIn(deps, contactId, contact.name, lang), ref }, values);
+    await deps.whatsapp.sendNotice(kind, { phone: contact.phone, lang, name: await nameIn(deps, contactId, contact.name, lang), ref, template }, values);
   } catch {
     // The message in the app and its notification already went out.
   }
@@ -60,7 +60,7 @@ export const BROADCAST_CAP = 1500;
  * unverified sign-up or a lead. Each account hears it once (`ref`), in the language its app runs in (Arabic when it has
  * no device here). Meta bills every one of these messages. Runs in the background and never throws.
  */
-export async function tellAudience(deps: TellDeps & { log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void } }, input: { uuid: string; persona: string | null; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; ref: string }): Promise<{ sent: number; skipped: number }> {
+export async function tellAudience(deps: TellDeps & { log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void } }, input: { uuid: string; persona: string | null; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; ref: string; /** M287: the notice's own template */ template?: string | null }): Promise<{ sent: number; skipped: number }> {
   const out = { sent: 0, skipped: 0 };
   try {
     if (!deps.whatsapp?.enabled) return out;
@@ -79,7 +79,7 @@ export async function tellAudience(deps: TellDeps & { log?: { info: (data: objec
         // registered with, when the hub's row carries it — the same rule tellMember follows for one account.
         const stored = (account as { lang?: unknown }).lang;
         const lang = (await deps.push.langOf(account.id).catch(() => null)) ?? (stored === 'en' || stored === 'ar' ? stored : null);
-        const result = await deps.whatsapp.sendNotice('admin_message', { phone, lang, name: await nameIn(deps, account.id, account.name, lang), ref: `${input.ref}:${account.id}` });
+        const result = await deps.whatsapp.sendNotice('admin_message', { phone, lang, name: await nameIn(deps, account.id, account.name, lang), ref: `${input.ref}:${account.id}`, template: input.template });
         if (result.channel === 'whatsapp' && result.error !== 'already_sent') out.sent += 1;
         else out.skipped += 1;
       }
@@ -102,7 +102,7 @@ export type RemindDeps = Omit<TellDeps, 'whatsapp'> & {
   whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'toldToday'>;
   log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void };
 };
-export type RemindInput = { uuid: string; persona: string | null; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number };
+export type RemindInput = { uuid: string; persona: string | null; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number; /** M287 */ template?: string | null };
 
 /**
  * M269 (owner, 2026-11-23): the dashboard's «إرسال تذكير» — WhatsApp says again that a management message waits, only
@@ -130,7 +130,7 @@ export async function remindAudience(deps: RemindDeps, input: RemindInput): Prom
       told.phones.add(phone);
       const stored = account.lang;
       const lang = (await deps.push.langOf(account.id).catch(() => null)) ?? (stored === 'en' || stored === 'ar' ? stored : null);
-      const result = await whatsapp.sendNotice('admin_message', { phone: raw, lang, name: await nameIn(deps, account.id, account.name, lang), ref: `${input.ref}:${account.id}:r${day}` });
+      const result = await whatsapp.sendNotice('admin_message', { phone: raw, lang, name: await nameIn(deps, account.id, account.name, lang), ref: `${input.ref}:${account.id}:r${day}`, template: input.template });
       if (result.channel === 'whatsapp' && result.error !== 'already_sent') out.sent += 1;
       else out.skipped += 1;
     };

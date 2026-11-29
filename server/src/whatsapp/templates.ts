@@ -128,6 +128,26 @@ export function amountText(amount: number, currency: string | null | undefined, 
  */
 export const PREFERRED_TEMPLATES: Partial<Record<WaKind, string>> = { admin_message: 'club_account_notice' };
 
+/**
+ * M287 (owner, 2026-11-29): the dashboard picks what the WhatsApp notice of a management message says — a message,
+ * a meetup, an event, a partnership opportunity or an important update (scripts/m287-wa-templates.json). Until Meta
+ * approves the chosen one in the member's language, the notice goes out as before (club_account_notice).
+ */
+export const NOTICE_TYPES = ['message', 'meetup', 'event', 'opportunity', 'update'] as const;
+export type NoticeType = (typeof NOTICE_TYPES)[number];
+export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
+  message: 'club_notice_message',
+  meetup: 'club_notice_meetup',
+  event: 'club_notice_event',
+  opportunity: 'club_notice_opportunity',
+  update: 'club_notice_update',
+};
+
+/** The template a post's notice asks for: the chosen type, else an event invites and anything else is a message. */
+export function noticeTemplate(post: { kind?: string | null; notice?: NoticeType | null }): string {
+  return NOTICE_TEMPLATES[post.notice ?? (post.kind === 'event' ? 'event' : 'message')];
+}
+
 /** The template of that language: an exact code first, then a regional one (en_US for en), APPROVED before the rest. */
 export function pickTemplate(templates: WaTemplate[], lang: WaLang): WaTemplate | null {
   const matches = templates.filter((template) => template.language === lang || template.language.startsWith(`${lang}_`));

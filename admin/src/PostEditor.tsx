@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostPaid, type PostPersona, type PostPollInput, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
+import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, type PostNotice, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostPaid, type PostPersona, type PostPollInput, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
 import { formatNumber } from './format';
 import { capturePoster, DEFAULT_UPLOAD_CONFIG, fileProblem, megabytes, typedFile, typeNames } from './media';
 
@@ -67,6 +67,14 @@ function AudienceReach({ audience }: { audience: PostAudience }) {
 type Pending = { id: number; name: string; kind: UploadKind | 'cover'; progress: number; error: string | null };
 
 const MAX_IMAGES = 10;
+/** M287: the WhatsApp notice types, in the owner's order; their words are Meta templates (server/scripts/m287-wa-templates.json). */
+const NOTICE_CHIPS: [PostNotice, string][] = [
+  ['message', 'رسالة من الإدارة'],
+  ['meetup', 'ملتقى'],
+  ['event', 'مؤتمر أو فعالية'],
+  ['opportunity', 'فرصة أو مشروع جديد'],
+  ['update', 'تحديث مهم'],
+];
 const POSTER_UPLOAD_TIMEOUT_MS = 30_000;
 const isHttp = (value: string) => /^https?:\/\/\S+$/i.test(value.trim());
 const RIYADH_OFFSET_MS = 3 * 3_600_000;
@@ -225,6 +233,8 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
   // The server stores the YouTube id and accepts a bare id back, so an edit starts from it.
   const [video, setVideo] = useState(post?.youtubeId ?? '');
   const [pinned, setPinned] = useState(post?.pinned ?? false);
+  // M287: what the WhatsApp notice calls the message; null = by the kind (an event invites, the rest is a message).
+  const [notice, setNotice] = useState<PostNotice | null>(post?.notice ?? null);
   // M29: who reads the message — everyone, one category, or one member. Only admins retarget.
   const [audience, setAudience] = useState<PostAudience>(() => {
     const saved = post?.audience ?? { type: 'all' };
@@ -449,7 +459,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
     // The hour is Riyadh time, where the club's events happen; a day alone stays a day.
     const eventInput: PostEvent | null = kind === 'event' ? { date: eventTime ? `${eventDay}T${eventTime}:00+03:00` : eventDay, place: place.trim(), onlineUrl: onlineUrl.trim() || null } : null;
     const pollInput: PostPollInput | null = kind === 'poll' ? { options: cleanOptions, closesAt: pollDay ? (pollTime ? `${pollDay}T${pollTime}:00+03:00` : pollDay) : null, resultsVisible } : null;
-    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience };
+    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice };
     setBusy(true);
     setError(null);
     try {
@@ -574,6 +584,19 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
                 </label>
                 <p className="muted hint">عند النشر تظهر الفعالية في التطبيق وفي مواقع النادي، ويعرفها المستشار في اللحظة نفسها.</p>
               </>
+            ) : null}
+            {kind !== 'popup' ? (
+              <div className="chips" role="group" aria-label="نوع رسالة الواتس اب">
+                <span className="muted">رسالة الواتس اب:</span>
+                {NOTICE_CHIPS.map(([value, label]) => {
+                  const on = (notice ?? (kind === 'event' ? 'event' : 'message')) === value;
+                  return (
+                    <button key={value} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => setNotice(value)}>
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             ) : null}
           </fieldset>
 

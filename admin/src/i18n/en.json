@@ -1863,5 +1863,11 @@
  "لم يُعرف حساب العضو صاحب الشراء، فتحتاج تفعيلًا يدويًا": "The buyer's account could not be identified, so it needs manual activation",
  "تعذّر تفعيل العضوية تلقائيًا، فتحتاج تفعيلًا يدويًا": "The membership could not be activated automatically, so it needs manual activation",
  "حدث من المتجر لا يغيّر حالة العضوية": "A store event that does not change the membership",
- "شراء فعلي من المتجر": "Real purchases from the store"
+ "شراء فعلي من المتجر": "Real purchases from the store",
+ "ملتقى": "Meetup",
+ "مؤتمر أو فعالية": "Conference or event",
+ "فرصة أو مشروع جديد": "Opportunity or new project",
+ "تحديث مهم": "Important update",
+ "نوع رسالة الواتس اب": "WhatsApp message type",
+ "رسالة الواتس اب:": "WhatsApp message:"
 }
