@@ -143,6 +143,12 @@ export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
   update: 'club_notice_update',
 };
 
+/**
+ * M287: templates used only while Meta files them as UTILITY. The plain management message is the one most messages
+ * use; as MARKETING Meta drops part of its sends (131049, M251), so the approved Utility club_account_notice carries it.
+ */
+export const UTILITY_ONLY: ReadonlySet<string> = new Set([NOTICE_TEMPLATES.message]);
+
 /** The template a post's notice asks for: the chosen type, else an event invites and anything else is a message. */
 export function noticeTemplate(post: { kind?: string | null; notice?: NoticeType | null }): string {
   return NOTICE_TEMPLATES[post.notice ?? (post.kind === 'event' ? 'event' : 'message')];

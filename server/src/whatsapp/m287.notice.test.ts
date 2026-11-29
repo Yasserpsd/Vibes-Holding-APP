@@ -12,12 +12,13 @@ const silentLog = { info: () => undefined, warn: () => undefined, error: () => u
 /** Meta as the sender sees it: club_account_notice approved in ar + en, the meetup notice approved in Arabic only. */
 function build(): { service: WhatsappService; sent: string[] } {
   const sent: string[] = [];
-  const approved: Record<string, Record<string, string>> = { club_account_notice: { ar: 'APPROVED', en: 'APPROVED' }, club_notice_meetup: { ar: 'APPROVED', en: 'PENDING' } };
+  // «STATUS:CATEGORY»; the plain message is Utility in Arabic and was re-classed as Marketing in English.
+  const approved: Record<string, Record<string, string>> = { club_account_notice: { ar: 'APPROVED:UTILITY', en: 'APPROVED:UTILITY' }, club_notice_meetup: { ar: 'APPROVED:MARKETING', en: 'PENDING:MARKETING' }, club_notice_message: { ar: 'APPROVED:UTILITY', en: 'APPROVED:MARKETING' } };
   const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
     const text = String(url);
     if (text.includes('/message_templates')) {
       const name = new URL(text).searchParams.get('name') ?? '';
-      const data: WaTemplate[] = Object.entries(approved[name] ?? {}).map(([language, status]) => ({ name, language, status, category: 'UTILITY', components: [{ type: 'HEADER', format: 'TEXT', text: 'نادي المستثمرين' }, { type: 'BODY', text: 'مرحبًا {{1}}، رسالة.' }] }));
+      const data: WaTemplate[] = Object.entries(approved[name] ?? {}).map(([language, state]) => ({ name, language, status: state.split(':')[0] ?? '', category: state.split(':')[1] ?? '', components: [{ type: 'HEADER', format: 'TEXT', text: 'نادي المستثمرين' }, { type: 'BODY', text: 'مرحبًا {{1}}، رسالة.' }] }));
       return new Response(JSON.stringify({ data }), { status: 200 });
     }
     sent.push((JSON.parse(String(init?.body ?? '{}')) as { template: { name: string } }).template.name);
@@ -44,4 +45,11 @@ test('M287: the chosen notice goes out where Meta approved it; elsewhere the old
   const missing = await service.sendNotice('admin_message', { phone: '0558328703', lang: 'ar', name: 'سلطان العتيبي', ref: 'm287:none', template: 'club_notice_update' });
   assert.deepEqual([ar.channel, en.channel, missing.channel], ['whatsapp', 'whatsapp', 'whatsapp']);
   assert.deepEqual(sent, ['club_notice_meetup', 'club_account_notice', 'club_account_notice']);
+});
+
+test('M287: the plain management message uses its new template only while Meta keeps it Utility', async () => {
+  const { service, sent } = build();
+  await service.sendNotice('admin_message', { phone: '0558328704', lang: 'ar', name: 'سلطان العتيبي', ref: 'm287:msg-ar', template: 'club_notice_message' });
+  await service.sendNotice('admin_message', { phone: '0558328705', lang: 'en', name: 'Lana Carter', ref: 'm287:msg-en', template: 'club_notice_message' });
+  assert.deepEqual(sent, ['club_notice_message', 'club_account_notice']);
 });

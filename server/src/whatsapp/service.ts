@@ -7,7 +7,7 @@ import { riyadhDay } from '../riyadh.js';
 import type { KV } from '../store.js';
 import type { NewTemplate, WaTemplate, WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
-import { amountText, firstName, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
+import { amountText, firstName, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, UTILITY_ONLY, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
 
 /** What every send answers. `error` explains a fallback too (channel `email`/`none` + why WhatsApp was not used). */
 export type WaResult = { channel: 'whatsapp' | 'email' | 'none'; messageId?: string; error?: string };
@@ -238,6 +238,8 @@ export class WhatsappService {
     for (const name of [chosen, PREFERRED_TEMPLATES[kind]]) {
       if (!name) continue;
       const first = pickTemplate(await this.templatesOf(kind, false, name).catch(() => []), lang);
+      // M287: a Utility-only template that Meta re-classed as Marketing is passed over.
+      if (UTILITY_ONLY.has(name) && (first?.category ?? '').toUpperCase() !== 'UTILITY') continue;
       if (first?.status === 'APPROVED') return first;
     }
     return pickTemplate(await this.templatesOf(kind), lang);
