@@ -95,8 +95,6 @@ const PHOTO_SETS: { key: string; label: string; group: string; slots: number; bi
   // Owner, the same hour («عايز كله يكون كده… كل الصفحات»): the photograph every titled page opens on.
   { key: 'page.photo', label: 'صورة أعلى الصفحات', group: 'أعلى الصفحات (كل صفحة تفتح على صورة منها)', slots: 12, bilingual: false },
   { key: 'auth.photo', label: 'صورة شاشات الدخول', group: 'شاشات الدخول (أعلى شاشة البداية وتسجيل الدخول)', slots: 6, bilingual: false },
-  // M291 (owner, 2026-11-29: «وحط صورة المهندس سالم في الصفحة دي»): the founder's own photograph on his page.
-  { key: 'founder.photo', label: 'صورة المؤسس', group: 'لقاء مع المؤسس (الصورة أعلى الصفحة)', slots: 2, bilingual: false },
 ];
 
 export type HomeSlide = { url: string; route: string };

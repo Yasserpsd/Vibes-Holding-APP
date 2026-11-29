@@ -9,6 +9,7 @@ import { eventOf, pollsApi, usePost, type Poll, type PostEvent } from '@/api/pos
 import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen, useAskAdvisorClearance } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
+import { InlineVideo } from '@/components/InlineVideo';
 import { GlassCard, GoldHairline } from '@/components/lux';
 import { entranceDelay, FadeInView, GrowBar, PopIn, PressScale } from '@/components/motion';
 import { Notice } from '@/components/Notice';
@@ -21,7 +22,6 @@ import { markParagraphs, textStart } from '@/i18n/direction';
 import { formatEventDate, formatRelativeTime } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
-import { playVideo } from '@/lib/player';
 import { markPostRead } from '@/lib/readPosts';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
@@ -111,13 +111,14 @@ export default function PostScreen() {
           ) : null}
           {post.youtubeId ? (
             <FadeInView delay={entranceDelay(5)}>
-              <VideoTile url={`https://www.youtube.com/watch?v=${post.youtubeId}`} poster={`https://img.youtube.com/vi/${post.youtubeId}/hqdefault.jpg`} posterFit="cover" label={t('posts.playYoutube')} title={post.title} />
+              <InlineVideo url={`https://www.youtube.com/watch?v=${post.youtubeId}`} title={post.title} />
             </FadeInView>
           ) : null}
-          {/* M19: the uploaded video plays in the in-app player (expo-video); old binaries keep the in-app browser. */}
+          {/* M19: the uploaded video plays in expo-video. M292 (owner, 2026-11-29): both videos play HERE, in the message —
+              the tile that opened the «مشاهدة» screen is gone. */}
           {post.video?.url ? (
             <FadeInView delay={entranceDelay(5)}>
-              <VideoTile url={post.video.url} poster={post.video.poster || null} posterFit="contain" label={t('posts.playVideo')} title={post.title} />
+              <InlineVideo url={post.video.url} poster={post.video.poster || null} title={post.title} />
             </FadeInView>
           ) : null}
           {(post.cover ? post.images.slice(1) : post.images).map((uri, index) => (
@@ -261,19 +262,6 @@ function EventCard({ event }: { event: PostEvent }) {
       ) : null}
       {onlineUrl ? <AppButton label={t('posts.onlineLink')} icon="videocam-outline" onPress={() => void openLink(onlineUrl)} /> : null}
     </GlassCard>
-  );
-}
-
-/** A video as a tappable tile: its poster (a plain dark tile without one) under a glowing play mark; plays in-app (M19). */
-function VideoTile({ url, poster, posterFit, label, title }: { url: string; poster: string | null; posterFit: 'cover' | 'contain'; label: string; title?: string }) {
-  const router = useRouter();
-  return (
-    <PressScale accessibilityLabel={label} onPress={() => playVideo(router, { url, title: title ?? label, poster })} glow glowRadius={radii.lg} style={styles.video}>
-      {poster ? <Image source={{ uri: sized(poster, 400) }} style={styles.videoImage} resizeMode={posterFit} /> : <View style={styles.videoImage} />}
-      <View style={styles.play}>
-        <Ionicons name="play" size={28} color={colors.goldInk} />
-      </View>
-    </PressScale>
   );
 }
 

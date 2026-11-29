@@ -237,7 +237,7 @@ async function runCheck() {
   const NOT_FOUND = ['المنشور غير موجود', ar['errors.code.not_found'], ar['notFound.message']];
   const state = { postId: '', title: `رسالة فحص ما قبل البناء ${stamp}`, token: '' };
   const results = [];
-  let broken = false;
+  const passed = new Set();
   POPUPS.push({ title: ar['home.intro.title'], close: ar['home.intro.later'] });
 
   const coldStart = () => {
@@ -247,23 +247,40 @@ async function runCheck() {
   const link = (route) => shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', `${cfg.scheme}://${route}`, pkg);
   const home = (nodes) => has(nodes, ar['tabs.home'], pkg) && has(nodes, ar['tabs.account'], pkg) && !has(nodes, ar['quick.submit'], pkg);
 
-  const step = async (name, run, { needs = true } = {}) => {
-    if (broken && needs) {
+  /** `needs`: the numbers of the steps this one stands on; it is NOT RUN unless each of them passed. */
+  const step = async (name, run, needs = []) => {
+    const number = name.split(' ')[0];
+    const missing = needs.find((need) => !passed.has(need));
+    if (missing) {
       results.push({ name, verdict: 'NOT RUN' });
-      console.log(`NOT RUN  ${name} — an earlier step failed`);
+      console.log(`NOT RUN  ${name} — step ${missing} did not pass`);
       return;
     }
     try {
       const found = await run();
+      passed.add(number);
       results.push({ name, verdict: 'PASS' });
       console.log(`PASS     ${name} — ${found}`);
     } catch (error) {
       if (!(error instanceof StepFailed)) throw error;
       results.push({ name, verdict: 'FAIL' });
-      if (needs) broken = true;
       console.log(`FAIL     ${name} — ${error.message}`);
     }
   };
+  /** Scrolls the page up to `swipes` times until `test(nodes)` gives something (a list draws only what is in view). */
+  const scrollTo = async (what, test, swipes = 8) => {
+    let last = [];
+    for (let turn = 0; turn <= swipes; turn += 1) {
+      const { nodes } = await waitFor('a readable screen', (seen) => seen, 20);
+      last = nodes;
+      const found = test(nodes);
+      if (found) return { nodes, found };
+      shell('input', 'swipe', '540', '1500', '540', '800', '350');
+      await sleep(900);
+    }
+    throw new StepFailed(`${what} was not found after ${swipes} swipes. On screen: ${shown(last, pkg)}`);
+  };
+  const size = (node) => `${node.w}×${node.h}px`;
 
   // Before anything: is the stage set?
   if (!adb('devices').includes('\tdevice')) return fail('No emulator answers adb. Start it first (docs/PROJECT_BRIEF.md, «M290»).');
@@ -346,13 +363,15 @@ async function runCheck() {
     shell('input', 'keyevent', '66');
     const landed = await waitFor('the membership page', (nodes) => !has(nodes, ar['quick.finish.submit'], pkg) && !has(nodes, ar['quick.submit'], pkg) && has(nodes, ar['nav.membership'], pkg), 45);
     return `number ${phone}, code ${code}, form «${filled || typed.join(' / ')}» → membership page: ${shown(landed.nodes, pkg)}${notes.length ? ` [${notes.join('; ')}]` : ''}`;
-  });
+  }, ['1']);
 
   await step('3 cold start, still signed in', async () => {
     coldStart();
     const { nodes } = await waitFor('the home', (seen) => home(seen), 120);
-    return `home on screen, no gate: ${shown(nodes, pkg)}`;
-  });
+    // M291: the home's door to «لقاء مع المؤسس» sits under the membership cards.
+    const card = await scrollTo(`the home card «${ar['founder.title']}»`, (seen) => written(seen, ar['founder.title'], pkg), 10);
+    return `home on screen, no gate: ${shown(nodes, pkg).slice(0, 200)} … and after scrolling the card «${ar['founder.title']}» ${size(card.found)}`;
+  }, ['2']);
 
   await step('4 management message from a cold start', async () => {
     state.token = await adminToken(stamp, config.testCode);
@@ -410,7 +429,7 @@ async function runCheck() {
     shell('am', 'force-stop', pkg);
     link(`posts/${state.postId}`);
     return `${await opened('DEEP LINK on a stopped app')} — NOTIFICATION TAP NOT COVERED (${why})`;
-  });
+  }, ['3']);
 
   // The failed screen needs only a running app, so it is tried even after an earlier failure.
   await step(
@@ -425,7 +444,39 @@ async function runCheck() {
       const gone = await waitFor(`«${NOT_FOUND[0]}» with both buttons`, (nodes) => (has(nodes, NOT_FOUND[0], pkg) ? both(nodes) : null), 60);
       return `both buttons are written out (${odd.found}); on a missing message too: ${shown(gone.nodes, pkg)}`;
     },
-    { needs: false },
+    [],
+  );
+
+  // M291: «لقاء مع المؤسس» — one tap on a way to meet IS the request. Stands on the account of step 2 alone.
+  await step(
+    '6 meeting with the founder',
+    async () => {
+      // The page's words are the server's (the `founder-meeting` form): what the API says is what must be drawn.
+      const { form } = await api('GET', '/api/forms/founder-meeting');
+      const lead = form.intro.split('\n')[0].trim();
+      const ways = form.fields.find((field) => field.key === 'method')?.options ?? [];
+      if (ways.length !== 2) throw new StepFailed(`the form offers ${ways.length} ways to meet, not two`);
+      const noWays = (nodes) => !ways.some((way) => has(nodes, way, pkg));
+      link('founder');
+      const top = await waitFor(`«${form.title}» and «${lead}» as drawn text`, (nodes) => (written(nodes, form.title, pkg) && written(nodes, lead, pkg) ? `«${form.title}» ${size(written(nodes, form.title, pkg))}, «${lead}» ${size(written(nodes, lead, pkg))}` : null), 60);
+      const drawn = (nodes) => (ways.every((way) => written(nodes, way, pkg)) ? ways.map((way) => `«${way}» ${size(written(nodes, way, pkg))}`).join(', ') : null);
+      const buttons = await scrollTo(`both buttons («${ways.join('» / «')}») as drawn text`, drawn, 5);
+      tap(written(buttons.nodes, ways[1], pkg));
+      const thanks = form.successText.split('.')[0];
+      await waitFor(`«${thanks}» without the two buttons`, (nodes) => has(nodes, thanks, pkg) && noWays(nodes), 40);
+      // The request as the management sees it.
+      state.token ||= await adminToken(stamp, config.testCode);
+      const requests = (await api('GET', '/api/admin/forms', null, state.token)).submissions.filter((entry) => entry.formKey === 'founder-meeting');
+      const row = requests.find((entry) => String(entry.phone).replace(/\D/g, '').endsWith(phone.replace(/^0/, '')) && JSON.stringify(entry.answers).includes(ways[1]));
+      if (!row) throw new StepFailed(`the dashboard lists no founder-meeting request of ${phone} with «${ways[1]}»: ${JSON.stringify(requests.map((entry) => [entry.name, entry.phone, entry.answers])).slice(0, 300)}`);
+      // A second visit, from a stopped app.
+      shell('am', 'force-stop', pkg);
+      link('founder');
+      await waitFor(`«${lead}» after the restart`, (nodes) => written(nodes, lead, pkg), 120);
+      const again = await scrollTo(`«${ar['founder.waiting']}» without the two buttons`, (nodes) => has(nodes, ar['founder.waiting'], pkg) && noWays(nodes), 6);
+      return `page drawn (${top.found}; ${buttons.found}); tap «${ways[1]}» → «${thanks}», no buttons; dashboard row of ${row.name} ${row.phone}: ${JSON.stringify(row.answers)}; after a restart: ${shown(again.nodes, pkg).slice(0, 260)}`;
+    },
+    ['2'],
   );
 
   if (clipboardBefore) hostClipboard(clipboardBefore);
