@@ -84,10 +84,11 @@ export const directoryApi = {
 };
 
 /** The list, searched by name or category (M308: a card shows nothing else, so nothing else is searched). */
-export function useDirectory(q: string, enabled: boolean) {
+// M309: `persona` narrows it to one category ('' = all); the server puts paid members first.
+export function useDirectory(q: string, persona: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['directory', 'list', q],
-    queryFn: () => apiGet<DirectoryList>('/api/directory', { q }),
+    queryKey: ['directory', 'list', q, persona],
+    queryFn: () => apiGet<DirectoryList>('/api/directory', persona ? { q, persona } : { q }),
     enabled,
     staleTime: 30_000,
     placeholderData: (previous) => previous,

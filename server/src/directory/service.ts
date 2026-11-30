@@ -73,6 +73,11 @@ type Profile = {
   memberUntil: number | null;
   /** M308: he hid his own card. The record stays (his text returns with one tap); nobody sees it or can ask him. */
   paused?: boolean;
+  /**
+   * M309: a paid (annual) membership; a given one (honorary, partner) is not. Paid members lead every list. Copied at
+   * join and at every sync, so a card stored before M309 counts as unpaid until its member opens the directory.
+   */
+  paid?: boolean;
   joinedAt: string;
   updatedAt: string;
 };
@@ -287,7 +292,10 @@ function contactOf(me: Me, share: ShareChoice): SharedContact {
 }
 
 const sharedNames = (contact: SharedContact | null): string[] => [...(contact?.whatsapp ? ['whatsapp'] : []), ...(contact?.email ? ['email'] : [])];
-const hasContact = (contact: SharedContact | null): boolean => Boolean(contact?.whatsapp || contact?.email);
+/** M309: «اللي دافع يظهر ديمًا في البداية» — the annual membership is the paid one; honorary and partner are given. */
+const paidOf = (me: Me): boolean => me.membership.kind === 'annual';
+
+const hasContact =(contact: SharedContact | null): boolean => Boolean(contact?.whatsapp || contact?.email);
 
 export class DirectoryService {
   private chain: Promise<unknown> = Promise.resolve();
@@ -353,7 +361,7 @@ export class DirectoryService {
     const mine = state.profiles.find((profile) => profile.contactId === me.id);
     if (!mine) return;
     const until = memberUntilOf(me, now);
-    const same = mine.name === me.name && mine.persona === me.persona && mine.jobTitle === me.jobTitle && (mine.memberUntil === null) === (until === null) && Math.abs((mine.memberUntil ?? 0) - (until ?? 0)) < DAY_MS;
+    const same = mine.name === me.name && mine.persona === me.persona && mine.jobTitle === me.jobTitle && (mine.paid === true) === paidOf(me) && (mine.memberUntil === null) === (until === null) && Math.abs((mine.memberUntil ?? 0) - (until ?? 0)) < DAY_MS;
     if (same) return;
     await this.mutate((fresh) => {
       const profile = fresh.profiles.find((entry) => entry.contactId === me.id);
@@ -362,6 +370,7 @@ export class DirectoryService {
       profile.persona = me.persona;
       profile.jobTitle = me.jobTitle;
       profile.memberUntil = until;
+      profile.paid = paidOf(me);
     });
   }
 
@@ -381,7 +390,8 @@ export class DirectoryService {
         const text = fold([profile.name, personaShort(profile.persona, 'ar'), personaShort(profile.persona, 'en')].join(' '));
         return words.every((word) => text.includes(word));
       })
-      .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt))
+      // M309: paid members first, then the newest within each part.
+      .sort((a, b) => Number(b.paid === true) - Number(a.paid === true) || b.joinedAt.localeCompare(a.joinedAt))
       .slice(0, LIST_MAX)
       .map((profile) => this.card(profile, lang));
   }
@@ -425,6 +435,7 @@ export class DirectoryService {
       profile.persona = me.persona;
       profile.jobTitle = me.jobTitle;
       profile.memberUntil = memberUntilOf(me, now);
+      profile.paid = paidOf(me);
       profile.updatedAt = stamp;
       if (!existing) state.profiles.push(profile);
     });

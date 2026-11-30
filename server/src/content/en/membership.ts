@@ -13,6 +13,7 @@ const GROUPS_EN: Translation<MembershipGroup>[] = [
       { text: 'Your gateway to the Saudi market, wherever you are: whether you are in Riyadh, Tokyo, Geneva, New York, Dubai or Cairo, your membership places you inside an established Saudi business community, before you arrive and after' },
       { text: 'Missed a session? Full recordings of the lectures and workshops are yours, no conditions, for your whole membership year — watch them whenever you like' },
       { text: 'A stage for your venture before people interested in partnership opportunities: days dedicated to entrepreneurs, and priority booking of your slot at the “5 minutes” meetup to present your venture live' },
+      { text: 'The members directory in the app: browse the club’s members and show only investors, entrepreneurs or neutral members in one tap; annual members appear first, you request an introduction with whoever you choose, and your number passes only once the introduction is accepted' },
     ],
   },
   {

@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { useDirectory } from '@/api/directory';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
+import { Chip } from '@/components/Chip';
 import { MemberCard } from '@/components/directory/DirectoryParts';
 import { FormField } from '@/components/FormField';
 import { GlassCard } from '@/components/lux';
@@ -22,6 +23,14 @@ import { colors, fonts, spacing, typography } from '@/theme/tokens';
 
 const TEASER: StringKey[] = ['directory.teaser.point1', 'directory.teaser.point2', 'directory.teaser.point3'];
 
+/** M309: one category at a time; '' = all. The keys are the account's persona keys. */
+const FILTERS: { key: string; label: StringKey }[] = [
+  { key: '', label: 'directory.filter.all' },
+  { key: 'investor', label: 'directory.filter.investor' },
+  { key: 'entrepreneur', label: 'directory.filter.entrepreneur' },
+  { key: 'neutral', label: 'directory.filter.neutral' },
+];
+
 /**
  * M295 «دليل الأعضاء»: the members who chose to appear, with a search. A guest or an account without an active
  * membership sees the teaser only — the server sends them no member at all.
@@ -32,7 +41,8 @@ export default function DirectoryScreen() {
   const { status } = useAuth();
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
-  const list = useDirectory(q, status !== 'loading');
+  const [persona, setPersona] = useState('');
+  const list = useDirectory(q, persona, status !== 'loading');
   const data = list.data;
 
   if (!data) {
@@ -63,7 +73,7 @@ export default function DirectoryScreen() {
     );
   }
 
-  const searching = Boolean(q);
+  const searching = Boolean(q || persona);
   return (
     <Screen title={t('directory.title')} subtitle={t('directory.subtitle')}>
       <View style={styles.top}>
@@ -87,6 +97,12 @@ export default function DirectoryScreen() {
 
       <FormField label={t('directory.search')} value={text} onChangeText={setText} autoCorrect={false} returnKeyType="search" />
 
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+        {FILTERS.map((item) => (
+          <Chip key={item.key || 'all'} label={t(item.label)} selected={persona === item.key} dimmed={Boolean(persona) && persona !== item.key} onPress={() => setPersona(item.key)} />
+        ))}
+      </ScrollView>
+
       {data.members.length === 0 ? (
         <Text style={styles.empty}>{t(searching ? 'directory.emptySearch' : 'directory.empty')}</Text>
       ) : (
@@ -107,5 +123,6 @@ const styles = themedStyles(() => ({
   pointText: { ...typography.body, color: colors.textPrimary, textAlign: textStart, flex: 1 },
   top: { flexDirection: 'row', gap: spacing.sm },
   topButton: { flex: 1 },
+  filters: { gap: spacing.xs, paddingVertical: spacing.xs },
   empty: { ...typography.body, color: colors.textMuted, textAlign: textStart },
 }));
