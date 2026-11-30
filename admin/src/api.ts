@@ -149,8 +149,8 @@ export type PersonaChangeRequest = {
 
 /** M295: the members directory as the dashboard reads it — names of the chosen details, never the details. */
 export type DirectoryAdmin = {
-  members: { contactId: number; name: string; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
-  requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null }[];
+  members: { contactId: number; name: string; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; paused?: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
+  requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null; review?: 'waiting' | 'approved' | 'rejected'; reviewedAt?: string | null; reviewedBy?: string | null }[];
   dailyLimit: number;
 };
 
@@ -733,6 +733,8 @@ export const api = {
   // M295: the members directory and its introduction requests.
   directory: () => call<DirectoryAdmin>('GET', '/api/admin/directory'),
   directoryHide: (contactId: number, hidden: boolean) => call<DirectoryAdmin>('POST', `/api/admin/directory/members/${contactId}/hidden`, { hidden }),
+  // M308: the team's gate — an approved request reaches the listed member, a rejected one is closed in silence.
+  directoryReview: (id: string, approve: boolean) => call<DirectoryAdmin>('POST', `/api/admin/directory/requests/${id}/${approve ? 'approve' : 'reject'}`),
   directoryIntroduced: (id: string) => call<DirectoryAdmin>('POST', `/api/admin/directory/requests/${id}/introduced`),
   memberRequests: () => call<{ requests: LedgerEntry[] }>('GET', '/api/admin/requests'),
   memberRequestStatus: (id: string, status: RequestStatus, note = '') => call<{ request: LedgerEntry }>('POST', `/api/admin/requests/${id}/status`, { status, note }),

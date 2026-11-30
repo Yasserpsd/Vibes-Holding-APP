@@ -24,8 +24,7 @@ import { ClubTourStrip } from '@/components/ClubTourStrip';
 import { WorkshopAdPopup } from '@/components/WorkshopAd';
 import { GlassCard, GoldGradient, GoldHairline } from '@/components/lux';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
-import { FounderHomeCard } from '@/components/FounderHomeCard';
-import { DirectoryHomeCard } from '@/components/DirectoryHomeCard';
+import { HomeDoorTiles } from '@/components/HomeDoorTiles';
 import { HomeSearchButton } from '@/components/HomeSearchButton';
 import { MembershipBenefitsBlock } from '@/components/MembershipBenefitsBlock';
 import { MembershipHomeCard } from '@/components/MembershipGate';
@@ -467,10 +466,9 @@ export default function HomeScreen() {
       {/* M261 (owner): the membership's benefits, out in the open — a card per group, the page one tap away. */}
       <MembershipBenefitsBlock />
 
-      {/* M291 (owner, 2026-11-29): the door to «لقاء مع المؤسس», for every visitor. */}
-      <FounderHomeCard />
-      {/* M295: the door to «دليل الأعضاء»; a guest or a non-member lands on its teaser. */}
-      <DirectoryHomeCard />
+      {/* M291 + M295, redrawn by M308 (owner, 2026-11-30): two picture tiles side by side — «لقاء مع المؤسس» for
+          every visitor, «دليل الأعضاء» for a member with an active membership only (anyone else gets no door to it). */}
+      <HomeDoorTiles />
 
       {/* M176 (owner): the news moved a little lower and became a moving carousel with the live price strip. */}
       {order.slice(0, 2).map((key) => sections[key]?.() ?? null)}

@@ -381,7 +381,10 @@ async function runCheck() {
     const { nodes } = await waitFor('the home', (seen) => home(seen), 120);
     // M291: the home's door to «لقاء مع المؤسس» sits under the membership cards.
     const card = await scrollTo(`the home card «${ar['founder.title']}»`, (seen) => written(seen, ar['founder.title'], pkg), 10);
-    return `home on screen, no gate: ${shown(nodes, pkg).slice(0, 200)} … and after scrolling the card «${ar['founder.title']}» ${size(card.found)}`;
+    // M308: the directory is for members with an active membership. This account has none yet, so its home shows
+    // the founder's tile alone — a member's home draws «دليل الأعضاء» beside it (step 8 looks for it there).
+    if (has(card.nodes, ar['directory.title'], pkg)) throw new StepFailed(`a non-member's home shows a door to «${ar['directory.title']}»: ${shown(card.nodes, pkg)}`);
+    return `home on screen, no gate: ${shown(nodes, pkg).slice(0, 200)} … and after scrolling the card «${ar['founder.title']}» ${size(card.found)}, with no door to «${ar['directory.title']}» for this non-member`;
   }, ['2']);
 
   await step('4 management message from a cold start', async () => {
@@ -609,12 +612,23 @@ async function runCheck() {
     })());
 
   // M295 + M295b: «بطاقتي» → the list → a card → «طلب تعارف» → the accept dialog → both sides → the QR link.
+  // M308: the member's home draws the directory tile; every request waits for the team, and the check approves
+  // each one through the dashboard API before its member can see it. A card is the name and the category until
+  // the introduction is accepted: the other member's job must not be drawn before it and must be drawn after.
   await step(
     '8 members directory and introduction',
     async () => {
       const { helper } = await memberStage();
       const D = (key) => ar[`directory.${key}`];
       const notes = [];
+      /** The dashboard's row of a request that waits for the team's decision. */
+      const teamRow = async (what, test) => {
+        const row = ((await api('GET', '/api/admin/directory', null, state.token)).requests ?? []).find((entry) => entry.review === 'waiting' && test(entry));
+        if (!row) throw new StepFailed(`the dashboard lists no request waiting for the team: ${what}`);
+        return row;
+      };
+      // The member's home: the two picture tiles side by side, «دليل الأعضاء» beside «لقاء مع المؤسس».
+      const tile = await scrollTo(`the home tile «${D('title')}» beside «${ar['founder.title']}»`, (nodes) => (written(nodes, ar['founder.title'], pkg) ? written(nodes, D('title'), pkg) : null), 10);
       link('directory/me');
       const form = await waitFor(`the form of «${D('me.title')}»`, (nodes) => (has(nodes, D('me.headline'), pkg) ? fieldsOn(nodes)[0] : null), 90);
       tap(form.found);
@@ -632,9 +646,17 @@ async function runCheck() {
       link('directory');
       const row = await waitFor(`«${helper.name}» in the list`, (nodes) => written(nodes, helper.name, pkg), 60);
       tap(row.found);
-      const ask = await waitFor(`his card with «${D('ask.numberNote')}» and «${D('card.ask')}»`, (nodes) => (written(nodes, D('ask.numberNote'), pkg) && has(nodes, helper.jobTitle, pkg) ? written(nodes, D('card.ask'), pkg) : null), 40);
+      const ask = await waitFor(`his card with «${D('ask.numberNote')}» and «${D('card.ask')}»`, (nodes) => (written(nodes, D('ask.numberNote'), pkg) && written(nodes, helper.name, pkg) ? written(nodes, D('card.ask'), pkg) : null), 40);
+      // M308: before an accepted introduction the card is the name and the category — never the job.
+      if (has(ask.nodes, helper.jobTitle, pkg)) throw new StepFailed(`the card of «${helper.name}» shows his job «${helper.jobTitle}» before any introduction: ${shown(ask.nodes, pkg)}`);
       tap(ask.found);
       await waitFor(`«${D('ask.done')}»`, (nodes) => has(nodes, D('ask.done'), pkg), 30);
+
+      // M308: the request waits for the team. Until the dashboard approves it the listed member has nothing.
+      const early = (await api('GET', '/api/directory/requests', null, helper.token)).incoming;
+      if (early.length) throw new StepFailed(`the request reached the other member before the team approved it: ${JSON.stringify(early).slice(0, 200)}`);
+      const first = await teamRow(`the one sent from the app to «${helper.name}»`, (entry) => entry.toName === helper.name);
+      await api('POST', `/api/admin/directory/requests/${first.id}/approve`, {}, state.token);
 
       // The helper declines without a word and then asks himself: the declined request must still read «بانتظار الرد».
       const sent = (await api('GET', '/api/directory/requests', null, helper.token)).incoming.find((request) => request.state === 'pending');
@@ -644,6 +666,14 @@ async function runCheck() {
       await api('POST', '/api/directory/requests', { to: sent.member.id, note: word, share: { email: false } }, helper.token);
       link('directory/requests');
       const waiting = (nodes) => nodes.filter((node) => node.pkg === pkg && node.text === clean(D('requests.pending'))).length;
+      // M308: while the helper's request waits for the team, this member's page shows nothing of it.
+      await waitFor(`«${D('requests.title')}» with the own request alone, before the team approves «${word}»`, (nodes) => waiting(nodes) >= 1 && !has(nodes, word, pkg) && !written(nodes, D('requests.accept'), pkg), 60);
+      const opened = Date.now();
+      const second = await teamRow(`the one «${helper.name}» sent with «${word}»`, (entry) => entry.fromName === helper.name && entry.note === word);
+      await api('POST', `/api/admin/directory/requests/${second.id}/approve`, {}, state.token);
+      // The page keeps its copy for 15 seconds: it is opened again once that copy is old.
+      await sleep(Math.max(0, 16_500 - (Date.now() - opened)));
+      link('directory/requests');
       const inbox = await waitFor(`his request «${word}» with «${D('requests.accept')}», and the declined one still «${D('requests.pending')}»`, (nodes) => (has(nodes, word, pkg) && waiting(nodes) >= 2 ? written(nodes, D('requests.accept'), pkg) : null), 60);
       tap(inbox.found);
       const passes = D('requests.acceptPasses').replace('{name}', helper.name).replace('{what}', D('share.yourWhatsapp'));
@@ -656,8 +686,8 @@ async function runCheck() {
       if (his.contact.email) throw new StepFailed('an e-mail passed though nobody ticked it');
 
       link(`directory/card/${helper.cardToken}`);
-      await waitFor(`his card by its QR link with «${D('card.accepted')}»`, (nodes) => (written(nodes, helper.name, pkg) && has(nodes, D('card.accepted'), pkg) ? written(nodes, D('requests.whatsapp'), pkg) : null), 40);
-      return `«بطاقتي»: line «${line}», «${D('me.numberNote')}» ${size(note)} in sight above «${D('me.save')}», saved → QR ${size(qr.found)} · list → «${helper.name}» → «${D('card.ask')}» → «${D('ask.done')}» · silent decline: still «${D('requests.pending')}» · dialog «${passes}» → «${D('requests.accepted')}» + «${D('requests.whatsapp')}» ${size(after.found)}; the helper received ${his.contact.whatsapp} and no e-mail · QR link → «${D('card.accepted')}»${notes.length ? ` [${notes.join('; ')}]` : ''}`;
+      await waitFor(`his card by its QR link with «${D('card.accepted')}», his job «${helper.jobTitle}» and «${D('requests.whatsapp')}»`, (nodes) => (written(nodes, helper.name, pkg) && has(nodes, D('card.accepted'), pkg) && has(nodes, helper.jobTitle, pkg) ? written(nodes, D('requests.whatsapp'), pkg) : null), 40);
+      return `home tile «${D('title')}» ${size(tile.found)} · «بطاقتي»: line «${line}», «${D('me.numberNote')}» ${size(note)} in sight above «${D('me.save')}», saved → QR ${size(qr.found)} · list → «${helper.name}» → «${D('card.ask')}» → «${D('ask.done')}» · team gate: nothing reached the member until the dashboard approved, both ways · silent decline: still «${D('requests.pending')}» · dialog «${passes}» → «${D('requests.accepted')}» + «${D('requests.whatsapp')}» ${size(after.found)}; the helper received ${his.contact.whatsapp} and no e-mail · name and category only before the introduction, the job «${helper.jobTitle}» after it · QR link → «${D('card.accepted')}»${notes.length ? ` [${notes.join('; ')}]` : ''}`;
     },
     ['2'],
   );

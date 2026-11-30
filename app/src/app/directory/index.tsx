@@ -1,13 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useDirectory } from '@/api/directory';
-import { useInterests } from '@/api/interests';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
-import { Chip } from '@/components/Chip';
 import { MemberCard } from '@/components/directory/DirectoryParts';
 import { FormField } from '@/components/FormField';
 import { GlassCard } from '@/components/lux';
@@ -27,15 +25,14 @@ const TEASER: StringKey[] = ['directory.teaser.point1', 'directory.teaser.point2
 /**
  * M295 «دليل الأعضاء»: the members who chose to appear, with a search. A guest or an account without an active
  * membership sees the teaser only — the server sends them no member at all.
+ * M308: a card here is the name and the category only, so the search is by those and the interest chips are gone.
  */
 export default function DirectoryScreen() {
   const router = useRouter();
   const { status } = useAuth();
   const [text, setText] = useState('');
-  const [interest, setInterest] = useState('');
   const q = useDebounced(text.trim());
-  const list = useDirectory({ q, interest }, status !== 'loading');
-  const interests = useInterests();
+  const list = useDirectory(q, status !== 'loading');
   const data = list.data;
 
   if (!data) {
@@ -66,7 +63,7 @@ export default function DirectoryScreen() {
     );
   }
 
-  const searching = Boolean(q || interest);
+  const searching = Boolean(q);
   return (
     <Screen title={t('directory.title')} subtitle={t('directory.subtitle')}>
       <View style={styles.top}>
@@ -80,19 +77,15 @@ export default function DirectoryScreen() {
         />
       </View>
 
-      {data.me.hidden ? <Notice tone="warning" text={t('directory.hidden')} /> : !data.me.listed ? <Notice tone="info" text={t('directory.notListed')} /> : null}
+      {data.me.hidden ? (
+        <Notice tone="warning" text={t('directory.hidden')} />
+      ) : !data.me.listed ? (
+        <Notice tone="info" text={t('directory.notListed')} />
+      ) : data.me.visible === false ? (
+        <Notice tone="info" text={t('directory.selfHidden')} />
+      ) : null}
 
       <FormField label={t('directory.search')} value={text} onChangeText={setText} autoCorrect={false} returnKeyType="search" />
-      {interests.data ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-          <Chip label={t('directory.allInterests')} selected={!interest} onPress={() => setInterest('')} />
-          {interests.data.interests
-            .filter((item) => item.key !== 'other')
-            .map((item) => (
-              <Chip key={item.key} label={item.label} selected={interest === item.key} dimmed={Boolean(interest) && interest !== item.key} onPress={() => setInterest(interest === item.key ? '' : item.key)} />
-            ))}
-        </ScrollView>
-      ) : null}
 
       {data.members.length === 0 ? (
         <Text style={styles.empty}>{t(searching ? 'directory.emptySearch' : 'directory.empty')}</Text>
@@ -114,6 +107,5 @@ const styles = themedStyles(() => ({
   pointText: { ...typography.body, color: colors.textPrimary, textAlign: textStart, flex: 1 },
   top: { flexDirection: 'row', gap: spacing.sm },
   topButton: { flex: 1 },
-  filters: { gap: spacing.xs, paddingVertical: spacing.xs },
   empty: { ...typography.body, color: colors.textMuted, textAlign: textStart },
 }));

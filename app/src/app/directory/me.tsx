@@ -1,6 +1,7 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, Switch, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { directoryApi, useDirectoryRefresh, useMyDirectory, type MyDirectory, type ShareChoice } from '@/api/directory';
@@ -28,6 +29,9 @@ const MAX_INTERESTS = 3;
 /**
  * M295: the member's own place in the directory. Off until he saves the short form; once in, the same page shows
  * his card as others read it, the QR for meetups, and the way out.
+ * M308 (owner, 2026-11-30: «ظهور في قائمة الأعضاء وإخفاء وضيف عندها شرح كافي… يقدر يخفي بروفايله ميظهرش ابدا»): a
+ * show / hide switch at the top of the page with its full explanation always in sight. Hiding keeps the card's
+ * text for a later return; deleting the card stays a separate button at the foot.
  */
 export default function MyDirectoryScreen() {
   const router = useRouter();
@@ -70,6 +74,9 @@ function MyCard({ data }: { data: MyDirectory }) {
   const [error, setError] = useState<string | null>(null);
   const [headlineError, setHeadlineError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The switch shows the member's tap at once and settles on what the server answers.
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const shown = data.listed && data.visible;
 
   const act = async (work: () => Promise<unknown>, message: string) => {
     setBusy(true);
@@ -83,6 +90,7 @@ function MyCard({ data }: { data: MyDirectory }) {
       setError(errorMessage(failure));
     } finally {
       setBusy(false);
+      setAsked(null);
     }
   };
 
@@ -92,7 +100,18 @@ function MyCard({ data }: { data: MyDirectory }) {
       return;
     }
     setHeadlineError(null);
-    void act(() => directoryApi.join({ headline: headline.trim(), interests: picked, share }), t('directory.me.saved'));
+    // Saving a card he hid keeps it hidden: only the switch shows it again.
+    void act(() => directoryApi.join({ headline: headline.trim(), interests: picked, share }), t(data.listed && !data.visible ? 'directory.me.savedHidden' : 'directory.me.saved'));
+  };
+
+  const setVisible = (next: boolean) => {
+    // No card yet: switching on is saving the form below (the same act as its button).
+    if (!data.listed) {
+      if (next) save();
+      return;
+    }
+    setAsked(next);
+    void act(() => directoryApi.setVisible(next), t(next ? 'directory.visible.shown' : 'directory.visible.hiddenDone'));
   };
 
   const toggle = (key: string) => setPicked((current) => (current.includes(key) ? current.filter((item) => item !== key) : current.length >= MAX_INTERESTS ? current : [...current, key]));
@@ -133,7 +152,27 @@ function MyCard({ data }: { data: MyDirectory }) {
       {done ? <Notice tone="success" text={done} /> : null}
       {error ? <Notice tone="warning" text={error} /> : null}
 
-      {data.listed && data.card ? (
+      <GlassCard golden={shown} radius={radii.lg} style={styles.switchCard}>
+        <View style={styles.switchRow}>
+          <Ionicons name={shown ? 'eye-outline' : 'eye-off-outline'} size={22} color={shown ? colors.gold : colors.textMuted} />
+          <View style={styles.switchTexts}>
+            <Text style={styles.switchTitle}>{t('directory.visible.title')}</Text>
+            <Text style={[styles.switchState, shown && styles.switchStateOn]}>{t(shown ? 'directory.visible.on' : data.listed ? 'directory.visible.off' : 'directory.visible.none')}</Text>
+          </View>
+          <Switch
+            value={asked ?? shown}
+            disabled={busy}
+            onValueChange={setVisible}
+            trackColor={{ false: colors.border, true: colors.goldDark }}
+            thumbColor={(asked ?? shown) ? colors.gold : colors.textMuted}
+            accessibilityLabel={t('directory.visible.title')}
+          />
+        </View>
+        <Text style={styles.switchText}>{t('directory.visible.explain')}</Text>
+      </GlassCard>
+
+      {/* The QR opens nothing while the card is hidden, so it is not offered then. */}
+      {shown && data.card ? (
         <FadeInView offset={12}>
           <GlassCard golden radius={radii.xl} style={styles.qrCard}>
             <Text style={styles.qrTitle}>{t('directory.qr.title')}</Text>
@@ -149,7 +188,10 @@ function MyCard({ data }: { data: MyDirectory }) {
         </FadeInView>
       ) : null}
 
+      {/* M308: what every member reads (the name and the category), then what the introduced member reads. */}
       <Text style={styles.section}>{t('directory.me.preview')}</Text>
+      <MemberCard card={{ ...preview, jobTitle: '', headline: '', interests: [] }} />
+      <Text style={styles.section}>{t('directory.me.previewFull')}</Text>
       <MemberCard card={preview} large />
 
       <FormField label={t('directory.me.headline')} hint={t('directory.me.headlineHint')} required value={headline} onChangeText={setHeadline} maxLength={HEADLINE_MAX} multiline error={headlineError} />
@@ -173,12 +215,19 @@ function MyCard({ data }: { data: MyDirectory }) {
       <Notice tone="info" text={t(data.numberPasses ? 'directory.me.numberNote' : 'directory.me.numberMissing')} />
 
       <AppButton label={t(data.listed ? 'directory.me.update' : 'directory.me.save')} icon="checkmark-circle-outline" loading={busy} onPress={save} />
-      {data.listed ? <AppButton label={t('directory.me.leave')} variant="outline" icon="exit-outline" disabled={busy} onPress={confirmLeave} /> : null}
+      {data.listed ? <AppButton label={t('directory.me.leave')} variant="outline" icon="trash-outline" disabled={busy} onPress={confirmLeave} /> : null}
     </Screen>
   );
 }
 
 const styles = themedStyles(() => ({
+  switchCard: { gap: spacing.sm, padding: spacing.md },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  switchTexts: { flex: 1, gap: 2 },
+  switchTitle: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 25, color: colors.textPrimary, textAlign: textStart },
+  switchState: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
+  switchStateOn: { color: colors.goldLightText },
+  switchText: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
   qrCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.md },
   qrTitle: { ...typography.caption, color: colors.goldLightText, textAlign: 'center' },
   qrName: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 30, color: colors.textPrimary, textAlign: 'center' },

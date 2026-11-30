@@ -22,6 +22,7 @@ const idSchema = z.object({ id: z.string().uuid() });
 const tokenSchema = z.object({ token: z.string().trim().max(64) });
 const contactSchema = z.object({ contactId: z.coerce.number().int().positive() });
 const hideSchema = z.object({ hidden: z.boolean() });
+const visibleSchema = z.object({ visible: z.boolean() });
 
 const UNAVAILABLE = { error: { code: 'card_unavailable', message: 'هذه البطاقة غير متاحة في دليل الأعضاء' } };
 const NOT_FOUND = { error: { code: 'not_found', message: 'الطلب غير موجود' } };
@@ -62,7 +63,7 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       await service.sync(me);
       const lang = langOf(request);
       const mine = await service.mine(me, lang, Date.now(), false);
-      return { locked: false, members: await service.browse(me, filters.success ? filters.data : {}, lang), me: { listed: mine.listed, hidden: mine.hidden, incoming: mine.incoming, daily: mine.daily } };
+      return { locked: false, members: await service.browse(me, filters.success ? filters.data : {}, lang), me: { listed: mine.listed, visible: mine.visible, hidden: mine.hidden, incoming: mine.incoming, daily: mine.daily } };
     }),
   );
 
@@ -87,6 +88,23 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       if (!input) return;
       const me = await auth.me(current.session, true);
       await service.join(me, input);
+      return service.mine(me, langOf(request));
+    }),
+  );
+
+  // M308: his own show / hide switch. The card's text stays; hidden, it is in no answer and nobody can ask him.
+  app.put(
+    '/api/directory/me/visible',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const input = parse(visibleSchema, request.body, reply);
+      if (!input) return;
+      const me = await auth.me(current.session);
+      // Showing again is the same door as joining: an active membership.
+      if (input.visible && !service.canBrowse(me)) return reply.code(403).send({ error: { code: 'membership_required', message: 'دليل الأعضاء متاح لأصحاب العضوية الفعّالة' } });
+      if (!(await service.setVisible(me.id, input.visible))) return reply.code(404).send(UNAVAILABLE);
+      await service.sync(me);
       return service.mine(me, langOf(request));
     }),
   );
@@ -201,6 +219,23 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       return service.adminList();
     }),
   );
+
+  // M308: the team's gate. Approved → the request reaches the listed member; rejected → closed in silence.
+  for (const action of ['approve', 'reject'] as const) {
+    app.post(
+      `/api/admin/directory/requests/:id/${action}`,
+      guard(async (request, reply) => {
+        const admin = await requireAdmin(request, reply);
+        if (!admin) return;
+        const params = parse(idSchema, request.params, reply);
+        if (!params) return;
+        const done = await service.review(params.id, action === 'approve', admin.me.name || admin.me.email);
+        if (done === null) return reply.code(404).send(NOT_FOUND);
+        if (!done) return reply.code(409).send({ error: { code: 'already_decided', message: 'سبق البتّ في هذا الطلب' } });
+        return service.adminList();
+      }),
+    );
+  }
 
   app.post(
     '/api/admin/directory/requests/:id/introduced',

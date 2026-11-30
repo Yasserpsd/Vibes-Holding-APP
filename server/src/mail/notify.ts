@@ -675,13 +675,16 @@ export class Notifier {
    * M295b (owner, 2026-11-30: «عايز إيميل مع كل طلب جديد كمان»): a member sent an introduction request from the
    * members directory. One mail per request, when it is sent: who asked and whom (name, membership number, category
    * and job of each), his note and the time. Like the acceptance mail it carries no phone and no e-mail of either.
+   * M308 (owner: «اقدر ارفض او اقبل طلب التواصل ده»): the request now WAITS for the team, so the mail asks for its
+   * decision and says what each choice does.
    */
   introductionRequested(mail: { id: string; at: string; from: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }; to: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }; note: string }): void {
     const side = (label: string, person: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }): string[] =>
       [`${label}: ${person.name || '—'}`, person.cardNumber ? `رقم العضوية: ${person.cardNumber}` : '', [person.personaLabel, person.jobTitle].filter(Boolean).join(' · ')].filter(Boolean);
-    this.dispatch(`طلب تعارف جديد: ${mail.from.name} ← ${mail.to.name}`, [
+    this.dispatch(`طلب تعارف جديد بانتظار قراركم: ${mail.from.name} ← ${mail.to.name}`, [
       `أرسل عضو طلب تعارف إلى عضو آخر من دليل الأعضاء في ${APP_NAME}.`,
-      'الطلب بانتظار رد العضو، ولا يصل أيًّا منهما رقم الآخر قبل القبول.',
+      'الطلب بانتظار قراركم، ولم يصل العضو بعد. عند قبولكم يصله الطلب وإشعاره، ثم يقبل أو يعتذر بنفسه. عند رفضكم يُغلق الطلب دون إشعار أيٍّ منهما.',
+      'لا يصل أيًّا منهما رقم الآخر قبل قبول العضو نفسه.',
       '',
       ...side('صاحب الطلب', mail.from),
       '',
@@ -691,7 +694,7 @@ export class Notifier {
       '',
       `وقت الطلب: ${riyadhDateTime(mail.at)} (الرياض)`,
       `رقم الطلب: ${mail.id}`,
-      'المتابعة في لوحة الإدارة: قسم «دليل الأعضاء». يصلكم بريد آخر عند قبول الطلب.',
+      'القبول أو الرفض من لوحة الإدارة: قسم «دليل الأعضاء». يصلكم بريد آخر عند قبول العضو للطلب.',
     ]);
   }
 

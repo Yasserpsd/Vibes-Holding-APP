@@ -186,7 +186,8 @@ export default function AccountScreen() {
           <MenuRow icon="business-outline" label={t('account.menu.hq')} onPress={() => router.push('/hq')} />
           <MenuRow icon="chatbubbles-outline" label={t('account.menu.contact')} onPress={() => router.push('/contact' as Href)} />
           <MenuRow icon="people-circle-outline" label={t('founder.title')} onPress={() => router.push('/founder' as Href)} />
-          <MenuRow icon="people-outline" label={t('directory.title')} onPress={() => router.push('/directory' as Href)} />
+          {/* M308 (owner: «خليه فقط للأعضاء المشتركين»): no door to the directory without an active membership. */}
+          {me?.membership.status === 'active' ? <MenuRow icon="people-outline" label={t('directory.title')} onPress={() => router.push('/directory' as Href)} /> : null}
           <MenuRow icon="play-circle-outline" label={t('account.menu.videos')} onPress={() => router.push('/videos')} />
         </MenuGroup>
       </FadeInView>

@@ -73,6 +73,18 @@ const BANNER_SLOTS: { key: string; label: string }[] = [
 ];
 
 /**
+ * M308 (owner, 2026-11-30: «صورة وتحت بوتون… والاثنين يكونوا جنب بعض»): the two picture tiles of the home — the
+ * founder's portrait over «لقاء مع المؤسس» and a club photograph over «دليل الأعضاء». Served with the screen
+ * banners (`images`), one picture for both languages (a photograph carries no lettering). An empty slot keeps
+ * the tile: the app draws its golden emblem there instead.
+ */
+const TILE_SLOTS: { key: string; label: string }[] = [
+  { key: 'home.tile.founder', label: 'صورة مربع «لقاء مع المؤسس» (صورة طولية للوجه)' },
+  { key: 'home.tile.directory', label: 'صورة مربع «دليل الأعضاء» (صورة طولية)' },
+];
+const TILE_GROUP = 'مربعات الرئيسية (لقاء مع المؤسس ودليل الأعضاء)';
+
+/**
  * M270: the home's moving banners. A banner is a finished advertisement that opens a screen, so each slot is
  * named by the screen it opens — the owner drops a picture in «يفتح العضوية» and the tap is already right,
  * with no link to type. The app plays the filled slots round-robin (the first of each door, then the second…).
@@ -148,6 +160,7 @@ export async function imageSlots(kv: KV): Promise<ImageSlot[]> {
       add(key, index === 1 ? service.title : `${service.title} — صورة ${index}`, 'الخدمات (بانر متحرك أعلى صفحة الخدمة)', true);
     }
   }
+  for (const tile of TILE_SLOTS) add(tile.key, tile.label, TILE_GROUP, false);
   for (const banner of BANNER_SLOTS) add(banner.key, banner.label, 'بانرات الشاشات (تظهر فقط عند رفع صورة)', true);
   add(OPPORTUNITY_SLOT.key, OPPORTUNITY_SLOT.label, OPPORTUNITY_SLOT.group, false);
   return slots;
@@ -175,6 +188,10 @@ export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages
   for (const banner of BANNER_SLOTS) {
     const url = seen[banner.key];
     if (url) images[banner.key] = url;
+  }
+  for (const tile of TILE_SLOTS) {
+    const url = seen[tile.key];
+    if (url) images[tile.key] = url;
   }
   const slides: HomeSlide[] = [];
   const rounds = Math.max(...SLIDE_DOORS.map((door) => door.slots));

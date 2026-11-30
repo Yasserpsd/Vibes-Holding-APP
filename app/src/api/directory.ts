@@ -7,6 +7,11 @@ import { apiGet, apiRequest } from './client';
 // this app only after an acceptance. M295b (owner, 2026-11-30): at an acceptance each side receives the other's
 // WhatsApp number by itself; the e-mail only when its owner ticked it.
 
+/**
+ * M308 (owner, 2026-11-30: «يظهر في دليل الأعضاء الأسم و الفئة فقط»): in the directory a card is the name and the
+ * category. The server sends `jobTitle`, `headline` and `interests` EMPTY until the two members are introduced
+ * (the club's team approved, then the listed member accepted); the app draws whatever it is given.
+ */
 export type DirectoryCard = {
   /** The card's own random id: not an account number, and it opens nothing but this card. */
   id: string;
@@ -27,7 +32,7 @@ export type DirectoryLock = { locked: true; reason: 'guest' | 'membership' };
 
 export type DirectoryList =
   | (DirectoryLock & { members: [] })
-  | { locked: false; members: DirectoryCard[]; me: { listed: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
+  | { locked: false; members: DirectoryCard[]; me: { listed: boolean; visible?: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
 
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
 export type CardView = { card: DirectoryCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean };
@@ -37,7 +42,10 @@ export type ScannedAnswer = DirectoryLock | { locked: false; self: true } | ({ l
 
 export type MyDirectory = {
   eligible: boolean;
+  /** He has a saved card — shown, or hidden by his own switch. */
   listed: boolean;
+  /** M308: his own show / hide switch. Hidden, the card is shown to nobody and nobody can ask him; its text is kept. */
+  visible: boolean;
   /** The club's team stopped the card from showing. */
   hidden: boolean;
   account: { name: string; persona: string; personaLabel: string; jobTitle: string };
@@ -66,16 +74,20 @@ export type JoinInput = { headline: string; interests: string[]; share: ShareCho
 
 export const directoryApi = {
   join: (input: JoinInput) => apiRequest<MyDirectory>('PUT', '/api/directory/me', { body: input }),
+  /** M308: show or hide the saved card. */
+  setVisible: (visible: boolean) => apiRequest<MyDirectory>('PUT', '/api/directory/me/visible', { body: { visible } }),
+  /** Deletes the card and its QR for good (hiding keeps them). */
   leave: () => apiRequest<MyDirectory>('DELETE', '/api/directory/me'),
   renewCode: () => apiRequest<MyDirectory>('POST', '/api/directory/me/token'),
   ask: (to: string, note: string, share: ShareChoice) => apiRequest<{ ok: true }>('POST', '/api/directory/requests', { body: { to, note, share } }),
   decide: (id: string, accept: boolean) => apiRequest<IntroRequests>('POST', `/api/directory/requests/${encodeURIComponent(id)}/${accept ? 'accept' : 'decline'}`),
 };
 
-export function useDirectory(filters: { q: string; interest: string }, enabled: boolean) {
+/** The list, searched by name or category (M308: a card shows nothing else, so nothing else is searched). */
+export function useDirectory(q: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['directory', 'list', filters.q, filters.interest],
-    queryFn: () => apiGet<DirectoryList>('/api/directory', { q: filters.q, interest: filters.interest }),
+    queryKey: ['directory', 'list', q],
+    queryFn: () => apiGet<DirectoryList>('/api/directory', { q }),
     enabled,
     staleTime: 30_000,
     placeholderData: (previous) => previous,

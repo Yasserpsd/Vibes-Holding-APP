@@ -290,6 +290,9 @@ export const SENTENCES_EN: Record<string, string> = {
   'سبق أن أرسلت طلب تعارف إلى هذا العضو': 'You have already sent this member an introduction request.',
   'التعارف بينكما قائم بالفعل': 'You two are already introduced.',
   'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»': 'This member has sent you an introduction request. You can answer it from "Introduction requests".',
+  // M308: the team's gate on introduction requests (dashboard routes).
+  'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب': 'This member is no longer shown in the members directory, so the request cannot reach them. You can reject the request.',
+  'سبق البتّ في هذا الطلب': 'This request has already been decided.',
   // M306: the member's own gold alert (markets/gold.ts).
   'اكتب السعر الذي تريد التنبيه عنده': 'Enter the price you want to be alerted at.',
   'اختر نسبة بين 0.5% و20%': 'Choose a percentage between 0.5% and 20%.',

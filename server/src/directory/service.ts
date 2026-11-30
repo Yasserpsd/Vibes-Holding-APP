@@ -25,6 +25,21 @@ import type { KV } from '../store.js';
  *    only when its owner ticked it (off by default). The management is told of every acceptance all the same.
  *  - A decline is silent: the requester keeps reading «بانتظار الرد», and a second request is refused with the same
  *    sentence a waiting one gets.
+ *  - M308 (owner, 2026-11-30: «خليها تظهر عندي في داشبورد برده بحيث اقدر ارفض او اقبل طلب التواصل ده»): the team is a
+ *    gate BEFORE the listed member, never instead of him. A new request waits in the dashboard; approved → it
+ *    reaches the member (his notification is sent at that moment) and he accepts or declines himself; rejected →
+ *    closed in silence like a decline, and it never reaches him. The requester reads «بانتظار الرد» throughout.
+ *    The daily limit counts a request when it is SENT, whatever the team decides. A request stored before this
+ *    gate carries no `review` and had already reached its member: it reads as approved.
+ *  - M308, the same evening (owner: «عايز يظهر في دليل الأعضاء الأسم و الفئة فقط الباقي عشان يظهر لازم… احنا وبعدين
+ *    الشخص التاني يقبل عشان تظهر البيانات ويكون واتس اب كليكابال»): a card in the directory is the NAME and the
+ *    CATEGORY, nothing else. The job, the member's own line and his interests are sent only to the member he is
+ *    introduced to — after the team approved and the listed member accepted — together with the number. So the
+ *    search reads names and categories only, and the list is no longer filtered by interest: a hit on a hidden
+ *    word would tell what the card does not show.
+ *  - M308 (owner: «ظهور في قائمة الأعضاء وإخفاء… يقدر يخفي بروفايله ميظهرش ابدا»): the member's own switch. A card he
+ *    hid (`paused`) is in no list, no search and no QR answer, and nobody can send him a request; its text is
+ *    KEPT so that showing it again is one tap. Deleting the card is a separate act (`leave`).
  * Every answer that leaves this file is built by the functions below from named fields — a stored record is never
  * sent as it is.
  */
@@ -56,6 +71,8 @@ type Profile = {
   jobTitle: string;
   /** When the membership he joined with ends (ms); null = no end date (honorary). A lapsed member is not shown. */
   memberUntil: number | null;
+  /** M308: he hid his own card. The record stays (his text returns with one tap); nobody sees it or can ask him. */
+  paused?: boolean;
   joinedAt: string;
   updatedAt: string;
 };
@@ -63,6 +80,8 @@ type Profile = {
 type HiddenMark = { contactId: number; by: string; at: string };
 
 export type IntroState = 'pending' | 'accepted' | 'declined';
+/** M308: the team's decision on a request, taken before it reaches the listed member. */
+export type IntroReview = 'waiting' | 'approved' | 'rejected';
 
 type IntroRequest = {
   id: string;
@@ -87,7 +106,16 @@ type IntroRequest = {
   /** The dashboard's mark: the team made the introduction itself. */
   introducedAt: string | null;
   introducedBy: string | null;
+  /** M308: absent on a request stored before the team's gate — that one had already reached its member (approved). */
+  review?: IntroReview;
+  reviewedAt?: string | null;
+  reviewedBy?: string | null;
 };
+
+/** M308: where a request stands with the team. */
+const reviewOf = (request: IntroRequest): IntroReview => request.review ?? 'approved';
+/** M308: the team let the request through, so the listed member sees it and answers it himself. */
+const reached = (request: IntroRequest): boolean => reviewOf(request) === 'approved';
 
 type State = { profiles: Profile[]; hidden: HiddenMark[]; requests: IntroRequest[] };
 
@@ -122,7 +150,10 @@ export type RequestView = {
 export type MyDirectory = {
   /** An active membership is the door to the directory, to listing and to sending requests. */
   eligible: boolean;
+  /** He has a saved card (shown, or hidden by himself). */
   listed: boolean;
+  /** M308: his own switch — the saved card is shown to the members. False while he has no card or hid it. */
+  visible: boolean;
   /** The team stopped his card from showing. */
   hidden: boolean;
   account: { name: string; persona: string; personaLabel: string; jobTitle: string };
@@ -149,6 +180,8 @@ export type AdminDirectory = {
     joinedAt: string;
     visible: boolean;
     lapsed: boolean;
+    /** M308: the member hid his own card. */
+    paused: boolean;
     hidden: boolean;
     hiddenBy: string | null;
     hiddenAt: string | null;
@@ -169,6 +202,10 @@ export type AdminDirectory = {
     toShared: string[];
     introducedAt: string | null;
     introducedBy: string | null;
+    /** M308: the team's own decision, before the member's. */
+    review: IntroReview;
+    reviewedAt: string | null;
+    reviewedBy: string | null;
   }[];
   dailyLimit: number;
 };
@@ -287,19 +324,23 @@ export class DirectoryService {
   }
 
   private shown(state: State, profile: Profile, now: number): boolean {
-    if (state.hidden.some((mark) => mark.contactId === profile.contactId)) return false;
+    if (profile.paused || state.hidden.some((mark) => mark.contactId === profile.contactId)) return false;
     return profile.memberUntil === null || profile.memberUntil > now;
   }
 
-  private card(profile: Profile, lang: AppLang): PublicCard {
+  /**
+   * M308: `full` only for the member he is introduced to. Everyone else reads the name and the category; the other
+   * fields are sent empty (the app draws what it is given, on every build).
+   */
+  private card(profile: Profile, lang: AppLang, full = false): PublicCard {
     return {
       id: profile.pid,
       name: profile.name,
       persona: profile.persona,
       personaLabel: personaShort(profile.persona, lang),
-      jobTitle: profile.jobTitle,
-      headline: profile.headline,
-      interests: profile.interests.map((key) => ({ key, label: interestLabel(key, lang) })),
+      jobTitle: full ? profile.jobTitle : '',
+      headline: full ? profile.headline : '',
+      interests: full ? profile.interests.map((key) => ({ key, label: interestLabel(key, lang) })) : [],
     };
   }
 
@@ -324,17 +365,20 @@ export class DirectoryService {
     });
   }
 
-  /** The listed members as another member reads them. `viewer` is never in his own list. */
+  /**
+   * The listed members as another member reads them: name and category (M308). `viewer` is never in his own list.
+   * `interest` is accepted and ignored — an older build may still send it, and it must not sift the list by a field
+   * the card no longer shows.
+   */
   async browse(viewer: Me, filters: { q?: string; interest?: string; persona?: string }, lang: AppLang, now = Date.now()): Promise<PublicCard[]> {
     const state = await this.load();
     const words = fold(filters.q ?? '').split(' ').filter(Boolean);
     return state.profiles
       .filter((profile) => profile.contactId !== viewer.id && this.shown(state, profile, now))
       .filter((profile) => !filters.persona || profile.persona === filters.persona)
-      .filter((profile) => !filters.interest || profile.interests.includes(filters.interest as InterestKey))
       .filter((profile) => {
         if (!words.length) return true;
-        const text = fold([profile.name, profile.jobTitle, profile.headline, personaShort(profile.persona, 'ar'), personaShort(profile.persona, 'en'), ...profile.interests.flatMap((key) => [interestLabel(key, 'ar'), interestLabel(key, 'en')])].join(' '));
+        const text = fold([profile.name, personaShort(profile.persona, 'ar'), personaShort(profile.persona, 'en')].join(' '));
         return words.every((word) => text.includes(word));
       })
       .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt))
@@ -355,12 +399,13 @@ export class DirectoryService {
     return {
       eligible: this.canBrowse(me),
       listed: Boolean(profile),
+      visible: Boolean(profile) && !profile?.paused,
       hidden: state.hidden.some((mark) => mark.contactId === me.id),
       account: { name: me.name, persona: me.persona, personaLabel: personaShort(me.persona, lang), jobTitle: me.jobTitle },
       numberPasses: Boolean(passableNumber(me)),
       profile: profile ? { headline: profile.headline, interests: profile.interests, share: { email: profile.share.email === true } } : null,
       card: profile ? { id: profile.pid, url, qr: withQr ? await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 480 }) : '' } : null,
-      incoming: state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending').length,
+      incoming: state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending' && reached(entry)).length,
       daily: { limit: this.dailyLimit, left: Math.max(0, this.dailyLimit - this.sentToday(state, me.id, now)) },
     };
   }
@@ -385,6 +430,21 @@ export class DirectoryService {
     });
   }
 
+  /**
+   * M308: his own show / hide switch. Hiding keeps the card's text and its QR token, and takes him out of every
+   * list, search and QR answer with this write; showing brings the same card back. False = he has no card to switch.
+   */
+  async setVisible(contactId: number, visible: boolean, now = Date.now()): Promise<boolean> {
+    return this.mutate((state) => {
+      const profile = state.profiles.find((entry) => entry.contactId === contactId);
+      if (!profile) return false;
+      if (visible) delete profile.paused;
+      else profile.paused = true;
+      profile.updatedAt = new Date(now).toISOString();
+      return true;
+    });
+  }
+
   /** He leaves: the record is deleted, so the card, the search and the QR all end with this write. */
   async leave(contactId: number): Promise<void> {
     await this.mutate((state) => {
@@ -403,17 +463,20 @@ export class DirectoryService {
   }
 
   private view(state: State, viewer: Me, profile: Profile, lang: AppLang): CardView {
+    // M308: the whole card (job, line, interests) goes only with an accepted introduction, in either direction.
     const card = this.card(profile, lang);
+    const whole = (): PublicCard => this.card(profile, lang, true);
     const sent = state.requests.find((entry) => entry.fromId === viewer.id && entry.toId === profile.contactId);
     // An introduction accepted the other way is what the card tells: a request of his own that was declined in
     // silence (it reads «بانتظار الرد» for good) must not hide the member he was introduced to since.
     const introduced = sent?.state !== 'accepted' && state.requests.some((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state === 'accepted');
     if (sent && !introduced) {
       const accepted = sent.state === 'accepted';
-      return { card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact) };
+      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact) };
     }
-    const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined');
-    if (received?.state === 'accepted') return { card, relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact) };
+    // M308: a request the team has not let through is not his to see — the card reads as if nobody asked.
+    const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined' && reached(entry));
+    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact) };
     if (received) return { card, relation: 'incoming', requestId: received.id, contact: null, viaManagement: false };
     return { card, relation: 'none', requestId: null, contact: null, viaManagement: false };
   }
@@ -444,7 +507,9 @@ export class DirectoryService {
       if (!target || target.contactId === me.id || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذه البطاقة غير متاحة في دليل الأعضاء', 404);
       // One sentence for a waiting request, a declined one and an accepted one: a decline stays silent.
       if (state.requests.some((entry) => entry.fromId === me.id && entry.toId === target.contactId)) throw new RequestError('already_requested', 'سبق أن أرسلت طلب تعارف إلى هذا العضو', 409);
-      const reverse = state.requests.find((entry) => entry.fromId === target.contactId && entry.toId === me.id && entry.state !== 'declined');
+      // M308: a request of the other member that still waits for the team is unknown to this one, so it must not
+      // answer for him here; the two requests then cross and the team sees both.
+      const reverse = state.requests.find((entry) => entry.fromId === target.contactId && entry.toId === me.id && entry.state !== 'declined' && reached(entry));
       if (reverse) throw new RequestError('incoming_request', reverse.state === 'accepted' ? 'التعارف بينكما قائم بالفعل' : 'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»', 409);
       if (this.sentToday(state, me.id, now) >= this.dailyLimit) throw new RequestError('daily_limit', `بلغت الحد اليومي لطلبات التعارف وهو ${this.dailyLimit}. يمكنك إرسال طلبات جديدة غدًا`, 429);
       const request: IntroRequest = {
@@ -467,6 +532,9 @@ export class DirectoryService {
         decidedAt: null,
         introducedAt: null,
         introducedBy: null,
+        review: 'waiting',
+        reviewedAt: null,
+        reviewedBy: null,
       };
       state.requests.push(request);
       // The listed member's membership number is the same derived number his card shows (category letter + contact id).
@@ -477,16 +545,52 @@ export class DirectoryService {
         to: { name: request.toName, cardNumber: membershipNumber({ id: target.contactId, persona: target.persona }), personaLabel: personaShort(request.toPersona, 'ar'), jobTitle: request.toJobTitle },
         note: request.note,
       };
-      return { toId: target.contactId, name: me.name, mail };
+      return { mail };
     });
     // M295b (owner: «عايز إيميل مع كل طلب جديد كمان»): one mail to the team per request that was really sent — a
     // refused one (a repeat, the daily limit, a card that is gone) threw above and reaches neither line.
+    // M308: that mail now asks for the team's decision, and the listed member is told nothing until it approves.
     this.deps.notifier?.introductionRequested(outcome.mail);
-    this.tell(outcome.toId, (lang) =>
-      lang === 'en'
-        ? { title: 'A new introduction request', body: `${outcome.name} would like to be introduced to you. Open the request to accept or decline.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' }
-        : { title: 'طلب تعارف جديد', body: `يرغب ${outcome.name} في التعارف معك. افتح الطلب للقبول أو الاعتذار.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' },
-    );
+  }
+
+  /**
+   * M308: the team's decision on a waiting request. Approved → it reaches the listed member now, with the
+   * notification he used to get when it was sent. Rejected → closed like a silent decline: what was kept of the
+   * requester is wiped, nobody is told, and the requester goes on reading «بانتظار الرد».
+   * `null` = no such request; `false` = it was already decided (by the team, or it is older than the gate).
+   * An approval is refused while the listed member is not shown any more (he hid or deleted his card, his
+   * membership ended, the team hid him): a request must not reach somebody who is out of the directory.
+   */
+  async review(id: string, approve: boolean, admin: string, now = Date.now()): Promise<boolean | null> {
+    const outcome = await this.mutate((state) => {
+      const request = state.requests.find((entry) => entry.id === id);
+      if (!request) return null;
+      if (reviewOf(request) !== 'waiting' || request.state !== 'pending') return { changed: false as const };
+      if (approve) {
+        const target = state.profiles.find((entry) => entry.contactId === request.toId);
+        if (!target || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب', 409);
+      }
+      const stamp = new Date(now).toISOString();
+      request.review = approve ? 'approved' : 'rejected';
+      request.reviewedAt = stamp;
+      request.reviewedBy = admin;
+      if (!approve) {
+        request.state = 'declined';
+        request.decidedAt = stamp;
+        request.fromContact = {};
+      }
+      return { changed: true as const, approved: approve, toId: request.toId, name: request.fromName };
+    });
+    if (!outcome) return null;
+    if (!outcome.changed) return false;
+    if (outcome.approved) {
+      this.tell(outcome.toId, (lang) =>
+        lang === 'en'
+          ? { title: 'A new introduction request', body: `${outcome.name} would like to be introduced to you. Open the request to accept or decline.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' }
+          : { title: 'طلب تعارف جديد', body: `يرغب ${outcome.name} في التعارف معك. افتح الطلب للقبول أو الاعتذار.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' },
+      );
+    }
+    return true;
   }
 
   private tell(contactId: number, messageOf: (lang: AppLang) => PushMessage): void {
@@ -502,7 +606,8 @@ export class DirectoryService {
     };
     const newest = (a: IntroRequest, b: IntroRequest) => b.createdAt.localeCompare(a.createdAt);
     const incoming = state.requests
-      .filter((entry) => entry.toId === me.id && entry.state !== 'declined')
+      // M308: only what the team let through.
+      .filter((entry) => entry.toId === me.id && entry.state !== 'declined' && reached(entry))
       .sort(newest)
       .map((entry): RequestView => {
         const accepted = entry.state === 'accepted';
@@ -510,7 +615,8 @@ export class DirectoryService {
           id: entry.id,
           direction: 'incoming',
           state: accepted ? 'accepted' : 'pending',
-          member: { id: profileOf(entry.fromId)?.pid ?? null, name: entry.fromName, persona: entry.fromPersona, personaLabel: personaShort(entry.fromPersona, lang), jobTitle: entry.fromJobTitle },
+          // M308: the requester's job, like every field beyond the name and the category, is read after the acceptance.
+          member: { id: profileOf(entry.fromId)?.pid ?? null, name: entry.fromName, persona: entry.fromPersona, personaLabel: personaShort(entry.fromPersona, lang), jobTitle: accepted ? entry.fromJobTitle : '' },
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
@@ -529,7 +635,7 @@ export class DirectoryService {
           direction: 'outgoing',
           // A decline is silent: it reads exactly like a request still waiting, with no date of decision.
           state: accepted ? 'accepted' : 'pending',
-          member: { id: profileOf(entry.toId)?.pid ?? null, name: entry.toName, persona: entry.toPersona, personaLabel: personaShort(entry.toPersona, lang), jobTitle: entry.toJobTitle },
+          member: { id: profileOf(entry.toId)?.pid ?? null, name: entry.toName, persona: entry.toPersona, personaLabel: personaShort(entry.toPersona, lang), jobTitle: accepted ? entry.toJobTitle : '' },
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
@@ -547,7 +653,8 @@ export class DirectoryService {
    */
   async decide(me: Me, id: string, accept: boolean, now = Date.now()): Promise<boolean> {
     const result = await this.mutate((state) => {
-      const request = state.requests.find((entry) => entry.id === id && entry.toId === me.id);
+      // M308: a request still with the team (or rejected by it) does not exist for him.
+      const request = state.requests.find((entry) => entry.id === id && entry.toId === me.id && reached(entry));
       if (!request) return null;
       if (request.state !== 'pending') return { request, changed: false };
       const share = state.profiles.find((entry) => entry.contactId === me.id)?.share ?? { email: false };
@@ -597,8 +704,9 @@ export class DirectoryService {
             interests: profile.interests.map((key) => interestLabel(key, 'ar')),
             share: { email: profile.share.email === true },
             joinedAt: profile.joinedAt,
-            visible: !mark && !lapsed,
+            visible: !mark && !lapsed && !profile.paused,
             lapsed,
+            paused: profile.paused === true,
             hidden: Boolean(mark),
             hiddenBy: mark?.by ?? null,
             hiddenAt: mark?.at ?? null,
@@ -622,6 +730,9 @@ export class DirectoryService {
           toShared: sharedNames(entry.toContact),
           introducedAt: entry.introducedAt,
           introducedBy: entry.introducedBy,
+          review: reviewOf(entry),
+          reviewedAt: entry.reviewedAt ?? null,
+          reviewedBy: entry.reviewedBy ?? null,
         })),
       dailyLimit: this.dailyLimit,
     };
