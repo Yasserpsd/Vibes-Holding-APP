@@ -93,6 +93,22 @@ export function markHappyMoment(): void {
     .catch(() => undefined);
 }
 
+/**
+ * M301 (owner, 2026-11-29: «سؤال واحد بعد الحضور… الراضي يروح لتقييم المتجر»): an attendee who has just answered that
+ * the event was great is shown this same sheet on the spot, over the event page. Never after «قيّمت بالفعل», and only
+ * where the sheet may rise at all (a production binary, a confirmed session).
+ */
+let openSheet: (() => void) | null = null;
+export function askStoreRating(): void {
+  void readState()
+    .then((state) => {
+      if (state.rated || !openSheet) return;
+      void writeState({ ...state, lastShownAt: Date.now() });
+      openSheet();
+    })
+    .catch(() => undefined);
+}
+
 export function RateUsPrompt() {
   const segments = useSegments();
   const { me, confirmed } = useAuth();
@@ -136,6 +152,16 @@ export function RateUsPrompt() {
       clearTimeout(timer);
     };
   }, [eligible]);
+
+  // M301: the sheet can be asked for by name (a happy answer after an event), wherever the member is.
+  const mayOpen = (env.isProduction || __DEV__) && me !== null && confirmed;
+  useEffect(() => {
+    if (!mayOpen) return;
+    openSheet = () => setVisible(true);
+    return () => {
+      openSheet = null;
+    };
+  }, [mayOpen]);
 
   const later = () => setVisible(false);
   const rateNow = () => {

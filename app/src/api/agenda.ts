@@ -51,7 +51,15 @@ export type AgendaEvent = {
   recordings?: { title: string; image?: string }[];
   /** M192: the slides' titles (the PDFs come only through the members-only endpoint). */
   files?: { title: string }[];
+  /** M301: may I invite a guest, and the request I already made; an older server sends none. */
+  guest?: AgendaGuestView;
+  /** M301: `ask` while the one question after attending waits for my answer. */
+  feedback?: 'ask' | null;
 };
+
+/** M301: `pending` = under review, `waiting` = approved and waiting for a seat, `approved` = seated (I hold the guest ticket). */
+export type AgendaGuestState = 'pending' | 'waiting' | 'approved' | 'declined' | 'cancelled';
+export type AgendaGuestView = { canInvite: boolean; mine: { id: string; name: string; state: AgendaGuestState } | null };
 
 /** M294: `waiting` = my number among those still waiting; `offered` = a seat is held for me until `holdUntil`. */
 export type AgendaWaitlist = { id: string; place: number; state: 'waiting' | 'offered'; holdUntil: string | null };
@@ -71,6 +79,8 @@ export type AgendaTicket = {
   code: string;
   qr: string;
   state: 'upcoming' | 'active' | 'expired';
+  /** M301: on a guest ticket, the member who invited the guest. */
+  guestOf?: string;
 };
 
 // The fees, `mine`, `mustPay`, the ticket and the recordings differ per account (and per membership status), so every
@@ -133,12 +143,44 @@ export function useAgendaDiscount() {
   });
 }
 
-/** M107: the confirmed attendee's ticket (QR). */
-export function useAgendaTicket(eventId: string | undefined, enabled: boolean) {
+/** M301 «دعوة ضيف»: ask to bring one guest on my confirmed in-person booking, or take the request back. */
+export function useAgendaGuest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { eventId: string; action: 'invite'; name: string; phone: string } | { eventId: string; action: 'withdraw' }): Promise<{ guest?: AgendaGuestView; ok?: true }> => {
+      const url = `/api/agenda/${encodeURIComponent(input.eventId)}/guest`;
+      return input.action === 'invite' ? apiRequest('POST', url, { body: { name: input.name, phone: input.phone } }) : apiRequest('DELETE', url);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['agenda'] });
+    },
+  });
+}
+
+/** M301 «سؤال واحد بعد الحضور»: my one answer; an unhappy answer may carry (or be followed once by) a short note for the management. */
+export function useAgendaFeedback() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { eventId: string; happy: boolean; text?: string }) =>
+      apiRequest<{ answer: { happy: boolean; text: string | null } }>('POST', `/api/agenda/${encodeURIComponent(input.eventId)}/feedback`, {
+        body: { happy: input.happy, ...(input.text ? { text: input.text } : {}) },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['agenda'] });
+    },
+  });
+}
+
+/** M301: the door check of an event ticket (app admin accounts): the member's own ticket or a guest ticket. */
+export type AgendaVerifyResult = { valid: boolean; text: string; attendee: { name: string; phone: string; attendance: AgendaAttendance; eventTitle: string; guestOf?: string } | null };
+export const verifyAgendaTicket = (code: string) => apiRequest<AgendaVerifyResult>('POST', '/api/admin/agenda/verify', { body: { code } });
+
+/** M107: the confirmed attendee's ticket (QR). M301: `guest` asks for the guest ticket I hold beside my own. */
+export function useAgendaTicket(eventId: string | undefined, enabled: boolean, guest = false) {
   const account = useAccountKey();
   return useQuery({
-    queryKey: ['agenda', 'ticket', eventId, account],
-    queryFn: () => apiGet<{ ticket: AgendaTicket }>(`/api/agenda/${encodeURIComponent(eventId ?? '')}/ticket`),
+    queryKey: ['agenda', guest ? 'guest-ticket' : 'ticket', eventId, account],
+    queryFn: () => apiGet<{ ticket: AgendaTicket }>(`/api/agenda/${encodeURIComponent(eventId ?? '')}/${guest ? 'guest-ticket' : 'ticket'}`),
     enabled: Boolean(eventId) && enabled,
     staleTime: 60_000,
   });

@@ -1,9 +1,18 @@
 import { useMemo, useRef, useState } from 'react';
 
 import { api, uploadFile, type ImageSlot } from '../api';
-import { Async, SectionHead, messageOf, sessionOver, useLoad, useShell } from '../ui';
+import { formatNumber } from '../format';
+import { Async, Chips, SectionHead, messageOf, sessionOver, useLoad, useShell } from '../ui';
 
 type SlotLang = 'ar' | 'en';
+/** M304: the periods of the taps beside each home banner — the same three the «الإحصائيات» page offers. */
+type TapsRange = '30' | '90' | '180';
+const TAPS_RANGES: { value: TapsRange; label: string }[] = [
+  { value: '30', label: '30 يومًا' },
+  { value: '90', label: '90 يومًا' },
+  { value: '180', label: '180 يومًا' },
+];
+const HOME_SLIDE = 'home.slide.';
 
 /**
  * M81 «صور التطبيق»: the owner's real photos, employed in context — each slot names where the photo
@@ -16,6 +25,9 @@ type SlotLang = 'ar' | 'en';
 export function Images() {
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.contentImages(), []);
+  // M304: how many times each home banner was tapped in the app. A failed count never hides the editor.
+  const [tapsRange, setTapsRange] = useState<TapsRange>('30');
+  const taps = useLoad(() => api.bannerTaps(Number(tapsRange)), [tapsRange, state.data]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const fileRefs = useRef(new Map<string, HTMLInputElement>());
 
@@ -115,6 +127,12 @@ export function Images() {
             {groups.map(([group, slots]) => (
               <section className="card" key={group}>
                 <h3>{group}</h3>
+                {slots.some((slot) => slot.key.startsWith(HOME_SLIDE)) ? (
+                  <>
+                    <p className="muted hint">النقرات: عدد مرات الضغط على البنر في التطبيق خلال الفترة، من النسخة الجديدة من التطبيق فصاعدًا. البنر الذي تُستبدل صورته يبدأ عدّه من جديد.</p>
+                    <Chips label="فترة النقرات" options={TAPS_RANGES} value={tapsRange} onChange={setTapsRange} />
+                  </>
+                ) : null}
                 <ul className="list">
                   {slots.map((slot) => (
                     <li key={slot.key} className="value-row">
@@ -122,6 +140,7 @@ export function Images() {
                         <div className="row">
                           <strong>{slot.label}</strong>
                           <bdi dir="ltr" className="muted hint">{slot.key}</bdi>
+                          {slot.key.startsWith(HOME_SLIDE) && (slot.url || slot.urlEn) && taps.data ? <span className="pill gold num">{`النقرات: ${formatNumber(taps.data.taps[slot.key] ?? 0)}`}</span> : null}
                         </div>
                         {picture(slot, 'ar')}
                         {slot.bilingual ? picture(slot, 'en') : null}

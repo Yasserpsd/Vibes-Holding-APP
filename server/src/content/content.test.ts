@@ -168,7 +168,8 @@ test('the moving banners, the photo sets and the English pictures reach each app
 
   // Round-robin: the first banner of each door, then the second ones; every banner opens its door's screen.
   const arabic = (await get('/api/images')).json();
-  assert.deepEqual(arabic.slides, [
+  // M304: each banner also carries its id for the tap counter (slot + a mark of its picture) — checked in m304.funnel.test.ts.
+  assert.deepEqual(arabic.slides.map((slide: { url: string; route: string }) => ({ url: slide.url, route: slide.route })), [
     { url: media('seat'), route: '/membership' },
     { url: media('start'), route: '/service/success-partners' },
     { url: media('anywhere'), route: '/membership' },

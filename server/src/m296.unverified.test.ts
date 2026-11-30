@@ -33,8 +33,8 @@ const fetchStub: typeof fetch = async (input, init) => {
   if (!url.startsWith('https://graph.facebook.com/')) return json({});
   if (url.includes('/message_templates')) {
     const name = new URL(url).searchParams.get('name') ?? '';
-    if (name === 'club_notice_message') return json({ data: [] });
-    return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: name === 'club_login_code' ? 'AUTHENTICATION' : name === 'club_admin_message' ? 'MARKETING' : 'UTILITY', components: [{ type: 'BODY', text: '{{1}}' }] })) });
+    if (name === 'club_notice_message' || (name === 'club_verify_number' && verifyTemplate === 'absent')) return json({ data: [] });
+    return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: name === 'club_verify_number' ? verifyTemplate : name === 'club_login_code' ? 'AUTHENTICATION' : name === 'club_admin_message' ? 'MARKETING' : 'UTILITY', components: [{ type: 'BODY', text: '{{1}}' }] })) });
   }
   const message = JSON.parse(String(init?.body ?? '{}')) as { to: string; template: { name: string; language: { code: string }; components?: { type: string; parameters: { text: string }[] }[] } };
   const refusal = refused.get(message.to);
@@ -51,6 +51,9 @@ let adminToken = '';
 
 // Riyadh midnight of tomorrow: every case names its day and its hour from here.
 const DAY0 = riyadhDayStart(riyadhDay(Date.now() + DAY_MS));
+// M296b: how Meta holds «club_verify_number» — absent (production until it is approved), Utility, or re-classed as Marketing.
+let verifyTemplate: 'absent' | 'UTILITY' | 'MARKETING' = 'absent';
+
 const clock = (day: number, time: string) => {
   const [hours, minutes] = time.split(':').map(Number) as [number, number];
   mock.timers.setTime(DAY0 + day * DAY_MS + hours * 3_600_000 + minutes * 60_000);
@@ -326,4 +329,21 @@ test('m296: a scheduled reminder follows the same rules at its moment; other kin
   const inApp = await send('POST', '/api/admin/app/messages', { title: 'من التطبيق', body: 'نص', audience: { type: 'unverified' } }, adminToken);
   assert.equal(inApp.statusCode, 400, inApp.body);
   assert.equal(inApp.json().error.code, 'unverified_dashboard');
+});
+
+test('m296b: once Meta approves «club_verify_number» as Utility the reminder says it outright; re-classed as Marketing it rides the account notice again', async () => {
+  clock(20, '10:00');
+  verifyTemplate = 'UTILITY';
+  const before = noticesTo(unprovenB.wa).length;
+  assert.equal((await press(firstPost)).statusCode, 200);
+  await runOf(firstPost);
+  assert.equal(noticesTo(unprovenB.wa).length, before + 1);
+  assert.equal(noticesTo(unprovenB.wa).at(-1)?.template, 'club_verify_number');
+
+  clock(30, '10:00');
+  verifyTemplate = 'MARKETING';
+  assert.equal((await press(firstPost)).statusCode, 200);
+  await runOf(firstPost);
+  assert.equal(noticesTo(unprovenB.wa).length, before + 2);
+  assert.equal(noticesTo(unprovenB.wa).at(-1)?.template, 'club_account_notice');
 });

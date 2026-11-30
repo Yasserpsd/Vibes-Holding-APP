@@ -148,7 +148,14 @@ export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
  * M287: templates used only while Meta files them as UTILITY. The plain management message is the one most messages
  * use; as MARKETING Meta drops part of its sends (131049, M251), so the approved Utility club_account_notice carries it.
  */
-export const UTILITY_ONLY: ReadonlySet<string> = new Set([NOTICE_TEMPLATES.message]);
+export const UTILITY_ONLY: ReadonlySet<string> = new Set([NOTICE_TEMPLATES.message, 'club_verify_number']);
+
+/**
+ * M296b (owner, 2026-11-30: «نفذ»): the reminder to unverified accounts says what it wants — «يحتاج حسابك إلى توثيق رقم
+ * جوالك» — on its own template (scripts/m296-wa-templates.json, filed as UTILITY). Until Meta approves it in the
+ * member's language, or if Meta re-classes it as Marketing, the notice rides club_account_notice as before.
+ */
+export const VERIFY_TEMPLATE = 'club_verify_number';
 
 /** The template a post's notice asks for: the chosen type, else an event invites and anything else is a message. */
 export function noticeTemplate(post: { kind?: string | null; notice?: NoticeType | null }): string {

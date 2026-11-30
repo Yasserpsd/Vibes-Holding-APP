@@ -18,6 +18,18 @@ const MEMBERS_ONLY = { error: { code: 'members_only', message: 'تسجيلات �
 const registerSchema = z.object({ attendance: z.enum(['hq', 'online']), discountCode: z.string().trim().max(30).optional() });
 const discountSchema = z.object({ code: z.string().trim().min(1).max(30) });
 const verifySchema = z.object({ code: z.string().trim().min(6).max(120) });
+/** M301: the guest's name and mobile (digits, an optional leading +, spaces allowed while typing). */
+const guestSchema = z.object({
+  name: z.string().trim().min(3, 'اكتب اسم الضيف').max(80),
+  phone: z
+    .string()
+    .trim()
+    .max(24)
+    .transform((value) => value.replace(/[\s-]/gu, ''))
+    .pipe(z.string().regex(/^\+?\d{8,15}$/u, 'اكتب رقم جوال الضيف بالأرقام')),
+});
+const guestDecisionSchema = z.object({ approve: z.boolean() });
+const feedbackSchema = z.object({ happy: z.boolean(), text: z.string().trim().max(500).optional() });
 
 const eventSchema = z.object({
   title: z.string().trim().min(3, 'اكتب اسم الفعالية').max(140),
@@ -261,6 +273,60 @@ export const agendaRoutes: FastifyPluginAsync<AgendaRoutesOptions> = async (app,
     }),
   );
 
+  // M301 «دعوة ضيف»: the member asks to bring one guest on his confirmed in-person booking, takes the request back, and holds the guest ticket once the team approved.
+  app.post(
+    '/api/agenda/:id/guest',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      const input = parse(guestSchema, request.body, reply);
+      if (!input) return;
+      const me = await auth.me(current.session);
+      return reply.code(201).send({ guest: await service.requestGuest(me, params.id, input) });
+    }),
+  );
+
+  app.delete(
+    '/api/agenda/:id/guest',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      await service.withdrawGuest(current.session.contactId, params.id);
+      return { ok: true };
+    }),
+  );
+
+  app.get(
+    '/api/agenda/:id/guest-ticket',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      reply.header('cache-control', 'no-store');
+      return { ticket: await service.guestTicket(current.session.contactId, params.id) };
+    }),
+  );
+
+  // M301 «سؤال واحد بعد الحضور»: the attendee's one answer (and the optional words of an unhappy one).
+  app.post(
+    '/api/agenda/:id/feedback',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      const input = parse(feedbackSchema, request.body, reply);
+      if (!input) return;
+      const me = await auth.me(current.session);
+      return { answer: await service.answerFeedback(me, params.id, input.happy, input.text) };
+    }),
+  );
+
   // M107: the door scan (app admin accounts, like the HQ pass scanner).
   app.post(
     '/api/admin/agenda/verify',
@@ -369,6 +435,20 @@ export const agendaRoutes: FastifyPluginAsync<AgendaRoutesOptions> = async (app,
       if (!params) return;
       if (!(await service.adminRemoveWaiting(params.id, params.rowId))) return reply.code(404).send({ error: { code: 'not_found', message: 'هذا الاسم ليس في قائمة الانتظار' } });
       return { ok: true };
+    }),
+  );
+
+  // M301: the team answers a guest request (an approval seats the guest under the waiting-list rules; a decline also takes back an approval).
+  app.post(
+    '/api/admin/agenda/:id/guests/:rowId/decision',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(rowSchema, request.params, reply);
+      if (!params) return;
+      const body = parse(guestDecisionSchema, request.body, reply);
+      if (!body) return;
+      return { guest: await service.decideGuest(params.id, params.rowId, body.approve) };
     }),
   );
 

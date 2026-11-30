@@ -24,12 +24,13 @@ const STATE: Record<AgendaTicket['state'], { text: StringKey; color: string; ico
 
 /** M107: the confirmed attendance as a ticket — the event, the holder, and the QR scanned at the door. */
 export default function AgendaTicketScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // M301: `guest=1` shows the guest ticket the member holds beside his own.
+  const { id, guest } = useLocalSearchParams<{ id: string; guest?: string }>();
   const router = useRouter();
   const { status } = useAuth();
   // A ticket opened from a notification on a cold start mounts before the saved session is restored:
   // the request waits for it instead of failing once with no token.
-  const { data, isLoading, error, refetch } = useAgendaTicket(typeof id === 'string' ? id : undefined, status === 'signedIn');
+  const { data, isLoading, error, refetch } = useAgendaTicket(typeof id === 'string' ? id : undefined, status === 'signedIn', guest === '1');
   // The gold head is measured once laid out, so the metal sheen knows how far to travel.
   const [headSize, setHeadSize] = useState<{ width: number; height: number } | null>(null);
 
@@ -62,7 +63,7 @@ export default function AgendaTicketScreen() {
             </View>
             <View style={styles.headText}>
               <Text style={styles.club}>{t('common.clubName')}</Text>
-              <Text style={styles.kind}>{t('ticket.kind')}</Text>
+              <Text style={styles.kind}>{t(ticket.guestOf ? 'ticket.guestKind' : 'ticket.kind')}</Text>
             </View>
             {headSize ? <Sheen width={headSize.width} height={headSize.height} /> : null}
           </View>
@@ -78,6 +79,7 @@ export default function AgendaTicketScreen() {
               <Cell label={t('ticket.holder')} value={ticket.name} />
               <Cell label={t('ticket.attendance')} value={ticket.attendance === 'hq' ? t('agenda.attHq') : t('agenda.attOnline')} />
             </View>
+            {ticket.guestOf ? <Text style={styles.note}>{`${t('ticket.guestOf')}: ${ticket.guestOf}`}</Text> : null}
             {ticket.event.place && ticket.attendance === 'hq' ? <Text style={styles.note}>{`${t('agenda.place')}: ${ticket.event.place}`}</Text> : null}
           </View>
 

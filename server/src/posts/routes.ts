@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { adminGuard, dashboardGuard, guard, optionalSession, parse } from '../auth/guard.js';
-import { PERSONAS, type AuthService } from '../auth/service.js';
+import { PERSONAS, type AuthService, type Me } from '../auth/service.js';
 import { firstName } from '../companion/tips.js';
 import { isActiveMember } from '../content/services.js';
 import { hubCall, type HubClient } from '../hub/types.js';
@@ -12,7 +12,7 @@ import type { PollsService, PollView } from '../polls/service.js';
 import type { PushService } from '../push/service.js';
 import type { SyncService } from '../sync/service.js';
 import type { WaDelivery } from '../whatsapp/service.js';
-import { NOTICE_TEMPLATES, noticeTemplate } from '../whatsapp/templates.js';
+import { VERIFY_TEMPLATE, noticeTemplate } from '../whatsapp/templates.js';
 import { accountInAudience, quietHour } from '../whatsapp/tell.js';
 import type { UnverifiedReminder } from '../whatsapp/unverified.js';
 import type { PostsEnglish } from './english.js';
@@ -60,7 +60,7 @@ const UNVERIFIED_NIGHT = { error: { code: 'unverified_night', message: 'لا ت�
 const UNVERIFIED_RUNNING = { error: { code: 'unverified_running', message: 'تذكير سابق لغير الموثّقين ما زال يُرسل الآن. انتظر حتى ينتهي ثم أعد المحاولة.' } };
 const UNVERIFIED_DASHBOARD = { error: { code: 'unverified_dashboard', message: 'تذكير غير الموثّقين يُرسل من لوحة التحكم فقط.' } };
 /** M296: the reminder rides the plain account notice (Utility), whatever «رسالة الواتس اب» says — never a Marketing one by choice. */
-const UNVERIFIED_TEMPLATE = NOTICE_TEMPLATES.message;
+const UNVERIFIED_TEMPLATE = VERIFY_TEMPLATE;
 const ALREADY_PUBLISHED = { error: { code: 'already_published', message: 'نُشرت هذه الرسالة في موعدها قبل حفظ تعديلك، فلم يُحفظ. حدّث الصفحة ثم عدّلها من جديد.' } };
 
 /** What the app sees: no author, no draft fields. `audience` is only its type — the viewer labels «لك خصيصًا» / «لفئتك». */
@@ -108,6 +108,17 @@ const memberSearchSchema = z.object({ q: z.string().trim().min(2).max(120) });
 
 const voteSchema = z.object({ optionId: z.string().trim().min(1).max(40) });
 
+/**
+ * Who is reading «رسائل الإدارة», from his account: the ONE place a `PostViewer` is built. The inbox routes below
+ * use it, and so does the app's search (M302) — a search may never judge an audience with a viewer of its own making.
+ */
+export async function postViewerFor(me: Me | null, unverified?: Pick<UnverifiedReminder, 'holds'>): Promise<PostViewer> {
+  if (!me) return null;
+  // M296: asked only for an account whose number is unproven (one kv read); everybody else costs nothing.
+  const unproven = unverified ? await unverified.holds(me) : false;
+  return { unproven, contactId: me.id, persona: me.persona, honorary: me.membership.kind === 'honorary', paid: isActiveMember(me), partner: me.membership.kind === 'partner', name: firstName(me.name), nameEn: firstName(me.en?.name) };
+}
+
 /** «رسائل الإدارة»: the member's inbox feed (M29) and the dashboard's admin endpoints. */
 export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, { unverified, schedule, opens, service, auth, hub, polls, push, media, hubSync, sync, autoPush = true, english, tellMember, tellAudience, delivery, remind }) => {
   const requireAdmin = dashboardGuard(auth, true); // M28: moderators publish posts
@@ -116,11 +127,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
   /** Who is reading: a guest — or a member the hub cannot confirm right now — sees only what is for everyone (M29). */
   const viewerOf = async (request: FastifyRequest): Promise<PostViewer> => viewerFrom(await maybeSession(request));
   const viewerFrom = async (current: Awaited<ReturnType<typeof maybeSession>>): Promise<PostViewer> => {
-    if (!current?.me) return null;
-    const me = current.me;
-    // M296: asked only for an account whose number is unproven (one kv read); everybody else costs nothing.
-    const unproven = unverified ? await unverified.holds(me) : false;
-    return { unproven, contactId: me.id, persona: me.persona, honorary: me.membership.kind === 'honorary', paid: isActiveMember(me), partner: me.membership.kind === 'partner', name: firstName(me.name), nameEn: firstName(me.en?.name) };
+    return postViewerFor(current?.me ?? null, unverified);
   };
 
   /** M31: the post as the app reads it, with the poll block as THIS viewer may see it. */

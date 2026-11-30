@@ -9,7 +9,8 @@ import { HEADLINE_MAX, isCardToken, NOTE_MAX, type DirectoryService } from './se
 
 export type DirectoryRoutesOptions = { service: DirectoryService; auth: AuthService; appScheme: string };
 
-const shareSchema = z.object({ whatsapp: z.boolean().default(false), email: z.boolean().default(false) }).default({ whatsapp: false, email: false });
+// M295b: the e-mail is the only tick left; the WhatsApp number passes at an acceptance without one.
+const shareSchema = z.object({ email: z.boolean().default(false) }).default({ email: false });
 const joinSchema = z.object({
   headline: z.string().trim().min(3, 'اكتب نبذة قصيرة تظهر في بطاقتك').max(HEADLINE_MAX),
   interests: z.array(z.string().trim().max(40)).max(10).default([]),

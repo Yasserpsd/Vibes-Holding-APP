@@ -37,6 +37,8 @@ const envSchema = z.object({
   APP_FLOOR_GRACE_HOURS: z.coerce.number().min(12).max(24 * 30).catch(24),
   // M179: the advisor's market-move alerts (push when a quote moves sharply); '0' kills it cold. Thresholds live in the dashboard.
   MARKET_ALERTS: z.enum(['0', '1']).default('1'),
+  // M306: '0' stops the members' own gold alerts cold (their saved rules stay).
+  GOLD_ALERTS: z.enum(['0', '1']).default('1'),
   /** M182b: the breaking-news push (money story with a hard-hitting headline); '0' kills it. */
   // Signs the hub's webhook to /api/webhooks/hub (hub settings «app_webhook_secret», shown once). Unset = the webhook answers 503.
   HUB_WEBHOOK_SECRET: z.string().min(20).optional(),

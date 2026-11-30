@@ -89,6 +89,38 @@ const platformOf = (value: string): 'ios' | 'android' | 'other' => {
   return bare === 'ios' || bare === 'android' ? bare : 'other';
 };
 
+/** M304: one Riyadh day of tries across the three steps — what the morning alert compares day against day. */
+export type RefusalDay = { day: string; passed: number; refused: number; steps: { step: AuthStep; label: string; passed: number; refused: number }[]; reasons: { step: AuthStep; label: string; count: number }[] };
+
+/** M304: reads one stored day (form opens are not tries and are left out); a day nothing was counted on is all zeros. */
+export async function refusalDay(kv: KV, day: string): Promise<RefusalDay> {
+  const stored = (await kv.get<StoredDay>(keyOf(day)))?.counts ?? {};
+  const steps = (Object.keys(STEP_LABELS) as AuthStep[]).map((step) => ({ step, label: STEP_LABELS[step], passed: 0, refused: 0 }));
+  const reasons = new Map<string, { step: AuthStep; label: string; count: number }>();
+  for (const [key, count] of Object.entries(stored)) {
+    if (typeof count !== 'number' || count <= 0) continue;
+    const [keyStep, code = '', field = ''] = key.split('|');
+    const step = steps.find((entry) => entry.step === keyStep);
+    if (!step || code === OPENED) continue;
+    if (code === PASSED) {
+      step.passed += count;
+      continue;
+    }
+    step.refused += count;
+    const id = `${step.step}|${code}|${field}`;
+    const reason = reasons.get(id) ?? { step: step.step, label: reasonLabel(code, field), count: 0 };
+    reason.count += count;
+    reasons.set(id, reason);
+  }
+  return {
+    day,
+    passed: steps.reduce((sum, step) => sum + step.passed, 0),
+    refused: steps.reduce((sum, step) => sum + step.refused, 0),
+    steps,
+    reasons: [...reasons.values()].sort((a, b) => b.count - a.count),
+  };
+}
+
 export class RefusalCounter {
   /** Writes follow one another, so two refusals in the same instant never lose a count. */
   private chain: Promise<void> = Promise.resolve();

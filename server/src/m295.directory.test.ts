@@ -14,7 +14,9 @@ import { MemoryKV } from './store.js';
 // M295 (owner, 2026-11-29: «سرية تامة… محدش يقدر يوصل للتاني غير برغبته»): the members directory, the introduction
 // request and the QR card. These tests are the proof of the rule: EVERY answer a directory route gives is kept with
 // who asked for it, and `sealed()` reads them all — nobody's phone or e-mail is in an answer given to someone else,
-// except the one detail its owner ticked, to the one member he accepted (or who accepted him), after the acceptance.
+// except what passes by an acceptance, to the one member accepted (or accepting), after it. M295b (owner, 2026-11-30:
+// «الرقم يتبعت تلقائي»): at an acceptance each side receives the other's WhatsApp number with no tick; the e-mail only
+// when its owner ticked it. Before an acceptance, and on a decline, no number is in any answer.
 const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', NOTIFY_EMAIL: 'team@example.com', PUBLIC_URL: 'https://api.example.test' });
 
 type PushMessage = { to: string; title: string; body: string; data: Record<string, string> };
@@ -48,7 +50,10 @@ class LeveledHub implements HubClient {
     if (op === 'admin_delete') return { ok: true, already: false, email: '', lang: 'ar' } as unknown as HubResponse;
     const response = await this.inner.call(op, body);
     const contact = response.contact;
-    if (contact && !contact.email.startsWith('m295.admin@')) return { ...response, contact: { ...contact, is_admin: 0, role: 'member' } };
+    // Every number here is proven on WhatsApp, except «l3»'s: his is the account whose number must not pass.
+    const proven = contact?.email.startsWith('m295.l3') ? 0 : 1;
+    if (contact && !contact.email.startsWith('m295.admin@')) return { ...response, contact: { ...contact, is_admin: 0, role: 'member', phone_verified: proven } };
+    if (contact) return { ...response, contact: { ...contact, phone_verified: proven } };
     const account = (response as unknown as { account?: { email?: string; role?: string } }).account;
     if (op === 'admin_member' && account && !String(account.email ?? '').startsWith('m295.admin@')) return { ...response, account: { ...account, role: 'member' } } as unknown as HubResponse;
     return response;
@@ -80,6 +85,12 @@ async function as(viewer: string | null, method: 'GET' | 'POST' | 'PUT' | 'DELET
 }
 
 type Allowed = [viewer: string, owner: string, what: 'phone' | 'email'];
+/** What passed by the first acceptance («a» accepted «b»; «a» had ticked his e-mail, «b» ticked nothing). */
+const FIRST: Allowed[] = [['a', 'b', 'phone'], ['b', 'a', 'phone'], ['b', 'a', 'email']];
+/** …and by the second («l4» accepted «c»; neither ticked the e-mail). */
+const SECOND: Allowed[] = [...FIRST, ['c', 'l4', 'phone'], ['l4', 'c', 'phone']];
+/** …and by the third («l2» accepted «l3», whose own number is unproven and passes to nobody). */
+const THIRD: Allowed[] = [...SECOND, ['l3', 'l2', 'phone']];
 /** The rule itself, over every answer so far. `allowed` = the details that passed by an acceptance. */
 function sealed(allowed: Allowed[] = []): void {
   for (const answer of answers) {
@@ -123,6 +134,12 @@ const requestsFor = async (key: string): Promise<{ incoming: Line[]; outgoing: L
 const pushesTo = (key: string) => pushed.filter((message) => message.to === who(key).device);
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 const teamMails = () => mailer.sent.filter((mail) => mail.subject.includes('قبول طلب تعارف'));
+/** M295b: the team's mail for a request that was sent — one per request. */
+const requestMails = () => mailer.sent.filter((mail) => mail.subject.includes('طلب تعارف جديد'));
+/** No mail to the team, of either kind, holds anybody's phone or e-mail. */
+const mailsSealed = () => {
+  for (const mail of [...teamMails(), ...requestMails()]) for (const person of people) assert.ok(!`${mail.subject}${mail.text}${mail.html}`.includes(person.phone.slice(1)) && !`${mail.subject}${mail.text}${mail.html}`.toLowerCase().includes(person.email), `${mail.subject}: a detail of ${person.key}`);
+};
 
 before(async () => {
   built = await buildApp({ config, kv, hub, mailer, fetchImpl: fetchStub });
@@ -151,10 +168,10 @@ test('m295: nobody is listed until he chooses to be, and a card holds only what 
   const mine = (await as('a', 'GET', '/api/directory/me')).json();
   assert.deepEqual([mine.eligible, mine.listed, mine.profile, mine.card], [true, false, null, null]);
 
-  // He joins with one line and two interests; nothing is ticked to pass unless he ticks it.
+  // He joins with one line and two interests; the e-mail tick is off unless he ticks it.
   const joined = await join('a', 'أبحث عن شركاء في مشاريع التقنية المالية', { interests: ['invest', 'tech', 'not-a-key'] });
   assert.equal(joined.statusCode, 200, joined.body);
-  assert.deepEqual(joined.json().profile, { headline: 'أبحث عن شركاء في مشاريع التقنية المالية', interests: ['invest', 'tech'], share: { whatsapp: false, email: false } });
+  assert.deepEqual(joined.json().profile, { headline: 'أبحث عن شركاء في مشاريع التقنية المالية', interests: ['invest', 'tech'], share: { email: false } });
 
   const cards = await listFor('b');
   assert.equal(cards.length, 1);
@@ -205,7 +222,7 @@ test('m295: a guest and an account without a membership get a locked answer with
 });
 
 test('m295: search and filters read only what the members published', async () => {
-  await join('c', 'مستشار مالي للشركات الناشئة', { interests: ['startups'], share: { whatsapp: true, email: true } });
+  await join('c', 'مستشار مالي للشركات الناشئة', { interests: ['startups'], share: { email: true } });
   await join('l1', 'أطوّر مشاريع سكنية في الرياض', { interests: ['realestate'] });
   await join('l2', 'مصنع أغذية يبحث عن موزعين', { interests: ['industry'] });
   await join('l3', 'أستثمر في المراحل المبكرة', { interests: ['startups', 'invest'] });
@@ -227,16 +244,23 @@ test('m295: search and filters read only what the members published', async () =
   sealed();
 });
 
-test('m295: a request tells the member in the app; a detail passes only after he accepts, and only the one its owner ticked', async () => {
-  // «a» ticks his e-mail only; «b» sends with a note and ticks his WhatsApp number.
-  await join('a', 'أبحث عن شركاء في مشاريع التقنية المالية', { interests: ['invest', 'tech'], share: { whatsapp: false, email: true } });
-  const sent = await ask('b', 'a', { note: 'التقينا في لقاء الأعضاء الأخير', share: { whatsapp: true, email: false } });
+test('m295: a request tells the member in the app; the numbers pass both ways at the acceptance and never before, the e-mail only when ticked', async () => {
+  // «a» ticks his e-mail; «b» sends with a note and ticks nothing. Nobody ticks a number: there is no such tick.
+  await join('a', 'أبحث عن شركاء في مشاريع التقنية المالية', { interests: ['invest', 'tech'], share: { email: true } });
+  assert.deepEqual([(await as('a', 'GET', '/api/directory/me')).json().numberPasses, (await as('a', 'GET', '/api/directory/me')).json().profile.share], [true, { email: true }]);
+  const sent = await ask('b', 'a', { note: 'التقينا في لقاء الأعضاء الأخير' });
   assert.equal(sent.statusCode, 201, sent.body);
   await settle();
   assert.equal(pushesTo('a').length, 1);
   assert.deepEqual([pushesTo('a')[0]?.title, pushesTo('a')[0]?.data.screen], ['طلب تعارف جديد', '/directory/requests']);
   assert.ok(pushesTo('a')[0]?.body.includes('خالد الشمري'));
   assert.ok(!JSON.stringify(pushesTo('a')).includes(who('b').phone.slice(1)));
+  // M295b: the team is mailed for this request at once — who asked and whom, the note, the time; no contact detail.
+  assert.deepEqual([requestMails().length, teamMails().length], [1, 0]);
+  const asked = requestMails()[0] as Mail;
+  assert.ok(asked.to.includes('team@example.com'));
+  for (const part of ['خالد الشمري', 'سلمان الدوسري', who('b').me.cardNumber, who('a').me.cardNumber, 'مؤسس شركة تقنية', 'مدير استثمار', 'التقينا في لقاء الأعضاء الأخير', 'وقت الطلب:']) assert.ok(asked.text?.includes(part), part);
+  mailsSealed();
 
   // Waiting: each side reads the other's name and the note, and no detail at all.
   const waitingA = (await requestsFor('a')).incoming;
@@ -246,7 +270,7 @@ test('m295: a request tells the member in the app; a detail passes only after he
   assert.deepEqual([waitingB[0]?.state, waitingB[0]?.member.name, waitingB[0]?.contact, waitingB[0]?.decidedAt], ['pending', 'سلمان الدوسري', null, null]);
   assert.equal((await as('b', 'GET', `/api/directory/members/${await cardIdOf('a')}`)).json().relation, 'sent');
   assert.equal((await as('a', 'GET', '/api/directory')).json().me.incoming, 1);
-  // The number «b» ticked is on the server already — and in no answer to «a» before the acceptance.
+  // The requester's number is kept with the request already — and in no answer to «a» before the acceptance.
   assert.ok(JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').phone.slice(1)));
   sealed();
 
@@ -258,13 +282,15 @@ test('m295: a request tells the member in the app; a detail passes only after he
   const accepted = await as('a', 'POST', `/api/directory/requests/${id}/accept`);
   assert.equal(accepted.statusCode, 200, accepted.body);
   await settle();
-  // «a» now reads the WhatsApp number «b» ticked, and not his e-mail; «b» reads the e-mail «a» ticked, and not his number.
+  // With no tick at all, «a» now reads the number of «b» (and not his e-mail: «b» did not tick it); «b» reads the
+  // number of «a», and his e-mail because «a» ticked it.
   const doneA = (await requestsFor('a')).incoming[0] as Line;
-  assert.equal(doneA.state, 'accepted');
+  assert.deepEqual([doneA.state, doneA.viaManagement], ['accepted', false]);
   assert.deepEqual(Object.keys(doneA.contact ?? {}), ['whatsapp']);
   assert.ok(doneA.contact?.whatsapp?.endsWith(who('b').phone.slice(1)));
   const doneB = (await requestsFor('b')).outgoing[0] as Line;
-  assert.deepEqual([doneB.state, doneB.contact, doneB.viaManagement], ['accepted', { email: who('a').email }, false]);
+  assert.deepEqual([doneB.state, doneB.viaManagement, Object.keys(doneB.contact ?? {}), doneB.contact?.email], ['accepted', false, ['whatsapp', 'email'], who('a').email]);
+  assert.ok(doneB.contact?.whatsapp?.endsWith(who('a').phone.slice(1)));
   assert.equal((await as('b', 'GET', `/api/directory/members/${await cardIdOf('a')}`)).json().relation, 'accepted');
 
   // The requester is told in the app; the management is mailed with names and membership numbers, no detail.
@@ -280,17 +306,26 @@ test('m295: a request tells the member in the app; a detail passes only after he
   await settle();
   assert.equal((await requestsFor('b')).outgoing[0]?.state, 'accepted');
   assert.deepEqual([pushesTo('b').length, teamMails().length], [1, 1]);
-  // Everyone else still reads neither of them; the two details passed to exactly one account each.
+  // The acceptance mail followed the request mail; answering wrote no second request mail.
+  assert.equal(requestMails().length, 1);
+  mailsSealed();
+  // Everyone else still reads neither of them; each detail passed to exactly one account.
   await listFor('c');
   await listFor('l1', `?q=${encodeURIComponent('سلمان')}`);
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  sealed(FIRST);
 });
 
 test('m295: a decline is silent to the requester and blocks a repeat', async () => {
   const before_ = { pushes: pushesTo('b').length, mails: teamMails().length };
-  // «c» ticked both details, «b» offers both of his — a decline passes none of the four. (His e-mail is in no other request.)
+  const asks = requestMails().length;
+  // «c» ticked his e-mail and «b» ticks his too — a decline passes neither number and neither e-mail. (The e-mail of
+  // «b» is in no other request, so the store shows it kept, then wiped.)
   assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').email));
-  assert.equal((await ask('b', 'c', { note: 'أرغب في استشارة مالية', share: { whatsapp: true, email: true } })).statusCode, 201);
+  assert.equal((await ask('b', 'c', { note: 'أرغب في استشارة مالية', share: { email: true } })).statusCode, 201);
+  assert.ok(JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').email));
+  const kept = (state: unknown) => (state as { requests: { toName: string; fromContact: Record<string, string> }[] }).requests.find((entry) => entry.toName === 'فهد المطيري')?.fromContact;
+  assert.deepEqual(Object.keys(kept(await kv.get(DIRECTORY_KEY)) ?? {}), ['whatsapp', 'email']);
+  assert.equal(requestMails().length, asks + 1);
   const again = await ask('b', 'c');
   assert.equal(again.statusCode, 409, again.body);
   const waitingSentence = again.json().error.message as string;
@@ -311,22 +346,30 @@ test('m295: a decline is silent to the requester and blocks a repeat', async () 
   const repeat = await ask('b', 'c', { note: 'محاولة ثانية' });
   assert.equal(repeat.statusCode, 409, repeat.body);
   assert.equal(repeat.json().error.message, waitingSentence);
+  // Neither the decline nor the two refused repeats mailed the team: still the one mail of the request itself.
+  assert.equal(requestMails().length, asks + 1);
   // It left the decliner's list, what the requester had offered is wiped, and an acceptance afterwards opens nothing.
   assert.deepEqual((await requestsFor('c')).incoming, []);
   assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').email));
+  assert.deepEqual(kept(await kv.get(DIRECTORY_KEY)), {});
   assert.equal((await as('c', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 200);
   assert.equal(await picture(), waiting);
   // The decliner himself may still ask the other way.
   await join('b', 'أبني حلول دفع للمتاجر', { interests: ['tech'] });
   assert.equal((await ask('c', 'b')).statusCode, 201);
   assert.equal((await ask('b', 'c')).statusCode, 409);
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  assert.equal(requestMails().length, asks + 2);
+  assert.ok(requestMails().at(-1)?.subject.includes('فهد المطيري ← خالد الشمري'));
+  mailsSealed();
+  sealed(FIRST);
 });
 
 test('m295: the daily limit of requests, and a new day', async () => {
   assert.equal(DIRECTORY_DAILY_REQUESTS, 5);
   // «b» sent two today (to «a» and to «c»): three more pass, the sixth is refused.
+  const asks = requestMails().length;
   for (const key of ['l1', 'l2', 'l3']) assert.equal((await ask('b', key)).statusCode, 201, key);
+  assert.equal(requestMails().length, asks + 3);
   assert.deepEqual((await as('b', 'GET', '/api/directory/me')).json().daily, { limit: 5, left: 0 });
   const sixth = await ask('b', 'l4');
   assert.equal(sixth.statusCode, 429, sixth.body);
@@ -334,12 +377,14 @@ test('m295: the daily limit of requests, and a new day', async () => {
   const english = await as('b', 'POST', '/api/directory/requests', { to: await cardIdOf('l4') }, 'en');
   assert.equal(english.json().error.message, 'You have reached the daily limit of 5 introduction requests. You can send new ones tomorrow.');
   assert.equal((await requestsFor('l4')).incoming.length, 0);
+  // The two refused sends (Arabic and English) mailed nobody.
+  assert.equal(requestMails().length, asks + 3);
   // The limit is each member's own, and tomorrow his count starts again (the service's own clock, one day on).
   assert.equal((await ask('c', 'l4')).statusCode, 201);
   const service = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL });
-  await service.ask(who('b').me, { to: await cardIdOf('l4'), note: '', share: { whatsapp: false, email: false } }, Date.now() + DAY_MS);
+  await service.ask(who('b').me, { to: await cardIdOf('l4'), note: '', share: { email: false } }, Date.now() + DAY_MS);
   assert.equal((await requestsFor('l4')).incoming.length, 2);
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  sealed(FIRST);
 });
 
 test('m295: leaving the directory removes the member at once, from every answer', async () => {
@@ -357,7 +402,9 @@ test('m295: leaving the directory removes the member at once, from every answer'
   assert.ok(!(await listFor('c')).some((card) => card.id === id));
   assert.equal((await as('b', 'GET', `/api/directory/members/${id}`)).statusCode, 404);
   assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
+  const asks = requestMails().length;
   assert.equal((await as('c', 'POST', '/api/directory/requests', { to: id })).statusCode, 404);
+  assert.equal(requestMails().length, asks);
   assert.ok(!(await requestsFor('b')).outgoing.some((line) => line.member.name === 'ماجد الحربي'));
   for (const answer of answers.slice(answers.findIndex((entry) => entry.url === 'DELETE /api/directory/me' && entry.viewer === 'l1') + 1)) {
     if (answer.viewer !== 'l1') assert.ok(!answer.body.includes('ماجد الحربي'), `${answer.url} → ${answer.viewer}`);
@@ -370,7 +417,7 @@ test('m295: leaving the directory removes the member at once, from every answer'
   assert.notEqual(await cardIdOf('l1'), id);
   assert.notEqual(await tokenOf('l1'), token);
   assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  sealed(FIRST);
 });
 
 test('m295: the QR carries an opaque token; a revoked one opens nothing', async () => {
@@ -395,6 +442,9 @@ test('m295: the QR carries an opaque token; a revoked one opens nothing', async 
   assert.deepEqual([opened.statusCode, opened.json().self, opened.json().card.name, opened.json().relation], [200, false, 'تركي العنزي', 'none']);
   assert.deepEqual((await as('l2', 'GET', `/api/directory/card/${token}`)).json(), { locked: false, self: true });
   assert.equal((await as('c', 'POST', '/api/directory/requests', { to: opened.json().card.id })).statusCode, 201);
+  // The holder opens the requester's card while the request waits: he reads that it is there, and no detail of it.
+  const waitingCard = (await as('l2', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json();
+  assert.deepEqual([waitingCard.relation, waitingCard.contact, waitingCard.viaManagement], ['incoming', null, false]);
 
   // He draws a new QR: the old token opens nothing, the new one opens his card.
   const renewed = await as('l2', 'POST', '/api/directory/me/token');
@@ -405,39 +455,68 @@ test('m295: the QR carries an opaque token; a revoked one opens nothing', async 
   assert.equal((await as('c', 'GET', `/api/directory/card/${'f'.repeat(32)}`)).statusCode, 404);
   // An account that is not listed has no QR to renew.
   assert.equal((await as('n', 'POST', '/api/directory/me/token')).statusCode, 404);
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  sealed(FIRST);
 });
 
-test('m295: nobody ticked a detail → the management makes the introduction, and marks it', async () => {
-  // «l4» ticked nothing; «c» asked him with nothing ticked either.
+test('m295: with no tick at all the two numbers pass at the acceptance; an account without a proven number is introduced by the management', async () => {
+  // «c» asked «l4» two tests ago and neither ticked the e-mail. Until now neither number was in an answer to the other
+  // (every `sealed` since then ran without them).
   const id = (await requestsFor('l4')).incoming.find((line) => line.member.name === 'فهد المطيري')?.id as string;
   const mails = teamMails().length;
   assert.equal((await as('l4', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 200);
   await settle();
   const mine = (await requestsFor('c')).outgoing.find((line) => line.member.name === 'ياسر الغامدي') as Line;
-  assert.deepEqual([mine.state, mine.contact, mine.viaManagement], ['accepted', {}, true]);
+  assert.deepEqual([mine.state, mine.viaManagement, Object.keys(mine.contact ?? {})], ['accepted', false, ['whatsapp']]);
+  assert.ok(mine.contact?.whatsapp?.endsWith(who('l4').phone.slice(1)));
   const theirs = (await requestsFor('l4')).incoming.find((line) => line.id === id) as Line;
-  assert.deepEqual([theirs.contact, theirs.viaManagement], [{}, true]);
+  assert.deepEqual([theirs.viaManagement, Object.keys(theirs.contact ?? {})], [false, ['whatsapp']]);
+  assert.ok(theirs.contact?.whatsapp?.endsWith(who('c').phone.slice(1)));
+  // The team is mailed all the same, and the mail still carries no number.
   assert.equal(teamMails().length, mails + 1);
+  assert.ok(teamMails().at(-1)?.text?.includes('وصل كل طرف رقم الآخر على واتساب تلقائيًا'));
+  for (const person of [who('c'), who('l4')]) assert.ok(!`${teamMails().at(-1)?.text}${teamMails().at(-1)?.html}`.includes(person.phone.slice(1)));
+  sealed(SECOND);
+
+  // «l3» holds a number that was never proven on WhatsApp: it may be somebody else's, so it passes to nobody.
+  assert.deepEqual([(await as('l3', 'GET', '/api/directory/me')).json().numberPasses, (await as('l2', 'GET', '/api/directory/me')).json().numberPasses], [false, true]);
+  const asks = requestMails().length;
+  assert.equal((await ask('l3', 'l2')).statusCode, 201);
+  assert.equal(requestMails().length, asks + 1);
+  assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('l3').phone.slice(1)));
+  sealed(SECOND);
+  const other = (await requestsFor('l2')).incoming.find((line) => line.member.name === 'بندر الزهراني')?.id as string;
+  assert.equal((await as('l2', 'POST', `/api/directory/requests/${other}/accept`)).statusCode, 200);
+  await settle();
+  // «l2» reads that the team makes the introduction; «l3» reads the number of «l2».
+  const forL2 = (await requestsFor('l2')).incoming.find((line) => line.id === other) as Line;
+  assert.deepEqual([forL2.state, forL2.contact, forL2.viaManagement], ['accepted', {}, true]);
+  const forL3 = (await requestsFor('l3')).outgoing.find((line) => line.member.name === 'تركي العنزي') as Line;
+  assert.deepEqual([forL3.viaManagement, Object.keys(forL3.contact ?? {})], [false, ['whatsapp']]);
   assert.ok(teamMails().at(-1)?.text?.includes('يتولى فريق النادي التعريف بينهما'));
+  assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('l3').phone.slice(1)));
+  // Every request that was sent through the app so far mailed the team once (nine), and three were accepted.
+  assert.deepEqual([requestMails().length, teamMails().length], [9, 3]);
+  mailsSealed();
 
   const admin = who('admin').token;
   const board = (await raw('GET', '/api/admin/directory', undefined, admin)).json() as { members: { contactId: number; name: string; visible: boolean }[]; requests: { id: string; state: string; fromName: string; toName: string; fromShared: string[]; toShared: string[]; introducedAt: string | null }[] };
   const row = board.requests.find((entry) => entry.id === id);
-  assert.deepEqual([row?.state, row?.fromName, row?.toName, row?.fromShared, row?.toShared, row?.introducedAt], ['accepted', 'فهد المطيري', 'ياسر الغامدي', [], [], null]);
+  assert.deepEqual([row?.state, row?.fromName, row?.toName, row?.fromShared, row?.toShared, row?.introducedAt], ['accepted', 'فهد المطيري', 'ياسر الغامدي', ['whatsapp'], ['whatsapp'], null]);
+  const managed = board.requests.find((entry) => entry.id === other);
+  assert.deepEqual([managed?.fromShared, managed?.toShared], [[], ['whatsapp']]);
   // The dashboard names which detail passed, never the detail; the declined request shows its true state there.
   const first = board.requests.find((entry) => entry.fromName === 'خالد الشمري' && entry.toName === 'سلمان الدوسري');
-  assert.deepEqual([first?.fromShared, first?.toShared], [['whatsapp'], ['email']]);
+  assert.deepEqual([first?.fromShared, first?.toShared], [['whatsapp'], ['whatsapp', 'email']]);
   assert.equal(board.requests.find((entry) => entry.fromName === 'خالد الشمري' && entry.toName === 'فهد المطيري')?.state, 'declined');
   for (const person of people) assert.ok(!JSON.stringify(board).includes(person.phone.slice(1)) && !JSON.stringify(board).includes(person.email), person.key);
-  const marked = await raw('POST', `/api/admin/directory/requests/${id}/introduced`, undefined, admin);
+  const marked = await raw('POST', `/api/admin/directory/requests/${other}/introduced`, undefined, admin);
   assert.equal(marked.statusCode, 200, marked.body);
-  assert.ok((marked.json().requests as { id: string; introducedAt: string | null; introducedBy: string | null }[]).find((entry) => entry.id === id)?.introducedBy);
+  assert.ok((marked.json().requests as { id: string; introducedAt: string | null; introducedBy: string | null }[]).find((entry) => entry.id === other)?.introducedBy);
   // A member's session opens none of it.
   assert.equal((await raw('GET', '/api/admin/directory', undefined, who('b').token)).statusCode, 403);
   assert.equal((await raw('POST', `/api/admin/directory/members/${who('a').me.id}/hidden`, { hidden: true }, who('b').token)).statusCode, 403);
   assert.equal((await raw('GET', '/api/admin/directory')).statusCode, 401);
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  sealed(THIRD);
 });
 
 test('m295: the team hides a member, and a lapsed membership or a deleted account takes the card down', async () => {
@@ -486,5 +565,5 @@ test('m295: the team hides a member, and a lapsed membership or a deleted accoun
   assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes('ياسر الغامدي'));
   assert.equal((await listFor('c')).some((card) => card.name === 'ياسر الغامدي'), false);
   assert.ok(!(await requestsFor('c')).outgoing.some((line) => line.member.name === 'ياسر الغامدي'));
-  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+  sealed(THIRD);
 });

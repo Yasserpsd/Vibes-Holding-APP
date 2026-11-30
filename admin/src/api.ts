@@ -149,7 +149,7 @@ export type PersonaChangeRequest = {
 
 /** M295: the members directory as the dashboard reads it — names of the chosen details, never the details. */
 export type DirectoryAdmin = {
-  members: { contactId: number; name: string; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { whatsapp: boolean; email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
+  members: { contactId: number; name: string; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
   requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null }[];
   dailyLimit: number;
 };
@@ -462,7 +462,7 @@ export type AgendaEvent = AgendaEventInput & {
   id: string;
   createdAt: string;
   updatedAt: string;
-  counts: { hq: number; online: number; confirmed: number; awaitingPayment: number; /** M294 */ waiting?: number };
+  counts: { hq: number; online: number; confirmed: number; awaitingPayment: number; /** M294 */ waiting?: number; /** M301: guest requests waiting for an answer. */ guestRequests?: number };
   /** M43: the event's English — AI once, the owner's edit wins (`enAuto: false`). */
   en?: { title: string; blurb: string; place: string | null } | null;
   enAuto?: boolean;
@@ -484,11 +484,15 @@ export type AgendaRegistration = {
   /** M107: the discount code used and what was actually paid. */
   discountCode?: string | null;
   amountSar?: number;
+  /** M301: the ticket was verified at the door. */
+  attendedAt?: string | null;
 };
+/** M301: a member's request to bring a guest. `waiting` = approved, waits for a seat; `approved` = seated, the member holds the guest ticket. */
+export type AgendaGuest = { id: string; hostId: number; hostName: string; hostPhone: string; name: string; phone: string; state: 'pending' | 'waiting' | 'approved' | 'declined' | 'cancelled'; createdAt: string; decidedAt: string | null; attendedAt: string | null; cancelledBy?: 'member' | 'booking' };
 /** M294: the waiting line of a full event in order, and the bookings that were cancelled. */
 export type AgendaWaiting = { id: string; contactId: number; name: string; phone: string; email: string; createdAt: string; place: number; state: 'waiting' | 'offered'; holdUntil: string | null };
 export type AgendaCancelled = AgendaRegistration & { cancelledAt: string; cancelledBy: 'member' | 'team' };
-export type AgendaSeats = { registrations: AgendaRegistration[]; waitlist?: AgendaWaiting[]; cancelled?: AgendaCancelled[]; seats?: { limit: number; taken: number } };
+export type AgendaSeats = { registrations: AgendaRegistration[]; waitlist?: AgendaWaiting[]; cancelled?: AgendaCancelled[]; seats?: { limit: number; taken: number }; /** M301 */ guests?: AgendaGuest[]; /** M301: the answers to the question after attending. */ feedback?: { asked: number; happy: number; unhappy: number } };
 
 /** M176: the automatic monthly code (NOVDEAL…) — mirrors server/src/discounts/service.ts. */
 export type MonthlyDiscountSettings = { enabled: boolean; percent: number; suffix: string };
@@ -563,6 +567,20 @@ export type RefusalReport = {
   to: string;
   steps: { step: 'register' | 'login' | 'reset'; label: string; opened: number; passed: number; refused: number; reasons: { code: string; field: string; label: string; count: number; ios: number; android: number }[] }[];
 };
+
+/** M304 «مسار الاشتراك» — mirrors server/src/funnel/service.ts. Counts only. */
+export type FunnelStepKey = 'opened' | 'number' | 'proved' | 'form' | 'membership' | 'bought';
+export type FunnelReport = {
+  days: number;
+  from: string | null;
+  to: string;
+  since: string | null;
+  clipped: boolean;
+  steps: { key: FunnelStepKey; count: number; counted: 'people' | 'acts'; source: 'app' | 'server' | 'store'; onward: number | null }[];
+  overall: number | null;
+};
+/** M304: taps per home banner (slot key → taps) for the banners standing in the slots now. */
+export type BannerTaps = { days: number; from: string; to: string; taps: Record<string, number>; total: number };
 
 /** M44 «روابط الدفع» — mirrors server/src/paylinks/service.ts. */
 export type PayLinkKind = 'membership' | 'workshop' | 'other';
@@ -832,6 +850,8 @@ export const api = {
   // M294: the team removes a confirmed booking, or takes a name out of the waiting line.
   removeAgendaRegistration: (id: string, rowId: string) => call<{ ok: true }>('DELETE', `/api/admin/agenda/${id}/registrations/${rowId}`),
   removeAgendaWaiting: (id: string, rowId: string) => call<{ ok: true }>('DELETE', `/api/admin/agenda/${id}/waitlist/${rowId}`),
+  // M301: the team answers a member's guest request.
+  decideAgendaGuest: (id: string, rowId: string, approve: boolean) => call<{ guest: AgendaGuest }>('POST', `/api/admin/agenda/${id}/guests/${rowId}/decision`, { approve }),
   notifyAgendaEvent: (id: string) => call<{ ok: true; sent: number; failed: number; dropped: number }>('POST', `/api/admin/agenda/${id}/notify`, {}),
   // M107 «أكواد الخصم» والاهتمامات.
   discounts: () => call<{ codes: DiscountCode[] }>('GET', '/api/admin/discounts'),
@@ -851,6 +871,8 @@ export const api = {
   setRatingOverride: (projectId: number, stars: number | null) => call<{ ok: true; summary: { stars: number | null; count: number } }>('PUT', `/api/admin/ratings/${projectId}/override`, { stars }),
   interestsReport: () => call<InterestsReport>('GET', '/api/admin/interests'),
   authRefusals: (days: number) => call<RefusalReport>('GET', `/api/admin/auth/refusals?days=${days}`),
+  funnel: (days: number) => call<FunnelReport>('GET', `/api/admin/funnel?days=${days}`),
+  bannerTaps: (days: number) => call<BannerTaps>('GET', `/api/admin/banner-taps?days=${days}`),
   paylinks: () => call<{ links: PayLink[] }>('GET', '/api/admin/paylinks'),
   createPaylink: (input: PayLinkInput) => call<{ link: PayLink }>('POST', '/api/admin/paylinks', input),
   // M87b «المستشار اليومي»: the daily-push template pools, their preview, and the mute count.

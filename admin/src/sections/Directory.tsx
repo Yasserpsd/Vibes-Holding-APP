@@ -13,11 +13,12 @@ const STATE_TONE: Record<RequestRow['state'], Tone> = { pending: 'muted', accept
 const SHARED_LABEL: Record<string, string> = { whatsapp: 'رقم واتساب', email: 'البريد الإلكتروني' };
 
 /**
- * What a side chose to pass at the acceptance, in words; the detail itself is in the member's own sheet. Each label
+ * What passed from a side at the acceptance, in words (M295b: the WhatsApp number by itself, the e-mail when its
+ * owner ticked it); the detail itself is in the member's own sheet. Each label
  * is its own element, so the English mode finds it in the dictionary (a joined sentence would stay Arabic).
  */
 function Shared({ shared }: { shared: string[] }) {
-  if (!shared.length) return <span>لم يشارك وسيلة تواصل</span>;
+  if (!shared.length) return <span>لا شيء: لا يوجد في حسابه رقم موثّق على واتساب</span>;
   return <Labels items={shared.map((item) => SHARED_LABEL[item] ?? item)} />;
 }
 
@@ -75,8 +76,7 @@ export function Directory() {
         busy={state.loading}
       />
       <p className="muted">
-        لا يظهر في الدليل إلا من اختار ذلك بنفسه من التطبيق، ولا يظهر فيه رقم ولا بريد. بعد قبول طلب التعارف يصل كل طرف ما اختار الآخر مشاركته فقط؛ وإن لم يختر أحدهما شيئًا فالتعريف بينهما على فريق النادي. افتح العضو من
-        اسمه للاطلاع على بياناته.
+        لا يظهر في الدليل إلا من اختار ذلك بنفسه من التطبيق، ولا يظهر فيه رقم ولا بريد. بعد قبول طلب التعارف يصل كل طرف رقم الآخر على واتساب تلقائيًا، ويصل البريد لمن اختار صاحبه مشاركته. من لا يوجد في حسابه رقم موثّق على واتساب لا يصل منه شيء، والتعريف به على فريق النادي. افتح العضو من اسمه للاطلاع على بياناته.
       </p>
       <div className="filters">
         <Chips<View>
@@ -168,7 +168,7 @@ export function Directory() {
                 },
                 { key: 'headline', label: 'نبذته', cell: (row) => <span lang="ar">{row.headline}</span> },
                 { key: 'interests', label: 'اهتماماته', cell: (row) => (row.interests.length ? <Labels items={row.interests} /> : '—') },
-                { key: 'share', label: 'يشارك بعد التعارف', cell: (row) => <Shared shared={[...(row.share.whatsapp ? ['whatsapp'] : []), ...(row.share.email ? ['email'] : [])]} /> },
+                { key: 'share', label: 'بريده بعد التعارف', cell: (row) => <span>{row.share.email ? 'يشاركه' : 'لا يشاركه'}</span> },
                 { key: 'at', label: 'انضم', cell: (row) => formatDateTime(row.joinedAt) },
                 {
                   key: 'state',

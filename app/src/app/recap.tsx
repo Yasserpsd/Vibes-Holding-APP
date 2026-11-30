@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter, type Href } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { RefreshControl, Share, Text, View } from 'react-native';
 
-import { useRecap, type RecapLineKey } from '@/api/renewal';
+import { useRecap, useYear, type RecapLineKey } from '@/api/renewal';
 import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
@@ -34,6 +34,12 @@ const ICONS: Record<RecapLineKey, IoniconName> = {
  * It opens on the relationships and the meetups and ends with ONE action: the in-app membership page (rule 3).
  */
 export default function RecapScreen() {
+  // M305: the same screen tells the member's year when it is opened as `/recap?view=year`.
+  const params = useLocalSearchParams<{ view?: string }>();
+  return params.view === 'year' ? <YearView /> : <RecapView />;
+}
+
+function RecapView() {
   const router = useRouter();
   const { status } = useAuth();
   const signedIn = status === 'signedIn';
@@ -103,6 +109,119 @@ export default function RecapScreen() {
       <FadeInView delay={entranceDelay(data.lines.length + 2)} style={styles.closing}>
         <Text style={styles.closingText}>{t('membership.recap.closing')}</Text>
         <AppButton label={t('membership.recap.renew')} icon="ribbon-outline" onPress={toMembership} />
+      </FadeInView>
+    </Screen>
+  );
+}
+
+const YEAR_ICONS: Record<string, IoniconName> = { ...ICONS, introductions: 'chatbubbles-outline' };
+
+/**
+ * M305 «عامك مع النادي»: the member's year as a short story — the relationships and the meetups first — with the
+ * numbers and the words the server sends (his own records, in his language; a line with nothing behind it never
+ * arrives). «مشاركة» hands the server's text to the system share sheet: his first name and his own numbers only.
+ * The greeting sits on top while the anniversary of his joining is near.
+ */
+function YearView() {
+  const router = useRouter();
+  const { status } = useAuth();
+  const signedIn = status === 'signedIn';
+  const { data, isLoading, error, refetch } = useYear(signedIn);
+  useAdvisorScreen({ type: 'screen', id: 'membership', title: t('membership.year.title') });
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const toMembership = () => router.push('/membership' as Href);
+  const share = async () => {
+    if (!data?.share) return;
+    try {
+      await Share.share({ message: data.share.text });
+    } catch {
+      // The member closed the share sheet or the system refused it; nothing to do.
+    }
+  };
+  // The header is the recap's by the layout; this view names itself.
+  const header = <Stack.Screen options={{ title: t('membership.year.title') }} />;
+
+  if (status === 'loading' || (signedIn && !data)) {
+    return (
+      <Screen>
+        {header}
+        <StateView loading={status === 'loading' || isLoading} error={error} onRetry={() => void refetch()} />
+      </Screen>
+    );
+  }
+
+  // A guest, a membership that is not running, or one that is only a few weeks old.
+  if (!signedIn || !data?.available) {
+    return (
+      <Screen title={t('membership.year.title')}>
+        {header}
+        <FadeInView offset={10}>
+          <GlassCard style={styles.note}>
+            <Text style={styles.noteText}>{t('membership.year.unavailable')}</Text>
+          </GlassCard>
+        </FadeInView>
+        <AppButton label={t('nav.membership')} icon="ribbon-outline" onPress={toMembership} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen
+      title={t('membership.year.title')}
+      subtitle={t('membership.year.subtitle')}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.gold} colors={[colors.gold]} progressBackgroundColor={colors.surfaceElevated} />}
+    >
+      {header}
+      <FadeInView offset={10}>
+        <GlassCard golden style={styles.note}>
+          {data.greeting ? (
+            <>
+              <Text style={styles.lead}>{data.greeting.title}</Text>
+              <Text style={styles.noteText}>{data.greeting.body}</Text>
+            </>
+          ) : (
+            <Text style={styles.lead}>{t('membership.year.lead')}</Text>
+          )}
+          {data.since ? <Text style={styles.meta}>{t('membership.year.since', { date: formatArabicDate(data.since) })}</Text> : null}
+          {data.from && data.from !== data.since ? <Text style={styles.meta}>{t('membership.year.from', { date: formatArabicDate(data.from) })}</Text> : null}
+        </GlassCard>
+      </FadeInView>
+
+      {data.lines.length === 0 ? (
+        <FadeInView delay={entranceDelay(1)}>
+          <GlassCard style={styles.note}>
+            <Text style={styles.noteText}>{t('membership.recap.empty')}</Text>
+          </GlassCard>
+        </FadeInView>
+      ) : (
+        data.lines.map((line, index) => (
+          <FadeInView key={line.key} delay={entranceDelay(index + 1)}>
+            <RecapLine icon={YEAR_ICONS[line.key] ?? 'checkmark-circle-outline'} count={line.count} label={line.text} />
+          </FadeInView>
+        ))
+      )}
+
+      <FadeInView delay={entranceDelay(data.lines.length + 2)} style={styles.closing}>
+        {data.share ? (
+          <>
+            <AppButton label={t('membership.year.share')} icon="share-social-outline" onPress={() => void share()} />
+            <Text style={styles.closingText}>{t('membership.year.shareHint')}</Text>
+          </>
+        ) : null}
+        {data.renew ? (
+          <>
+            <Text style={styles.closingText}>{t('membership.recap.closing')}</Text>
+            <AppButton label={t('membership.recap.renew')} icon="ribbon-outline" variant="outline" onPress={toMembership} />
+          </>
+        ) : null}
       </FadeInView>
     </Screen>
   );

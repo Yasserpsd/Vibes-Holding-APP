@@ -8,7 +8,8 @@ import { useHq } from './hq';
 export type AppImages = Record<string, string>;
 
 /** M270: one of the home's moving banners — a finished picture and the screen it opens. */
-export type HomeSlide = { url: string; route: string };
+/** M304: `id` names the banner for the tap counter (absent on an older server: such a tap is not counted). */
+export type HomeSlide = { url: string; route: string; id?: string };
 
 /**
  * M270: besides the screen banners, the server sends the home's moving banners and the photo sets

@@ -9,6 +9,8 @@ import { useMonthlyDeal } from '@/api/payments';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { Chip } from '@/components/Chip';
+import { EventFeedback } from '@/components/EventFeedback';
+import { EventGuest } from '@/components/EventGuest';
 import { GlassCard } from '@/components/lux';
 import { showMembershipGate } from '@/components/MembershipGate';
 import { dealAmount, MonthlyDealBadge } from '@/components/MonthlyDeal';
@@ -161,6 +163,9 @@ export default function AgendaEventScreen() {
             </View>
           </FadeInView>
 
+          {/* M301: the one question after attending (the day-after notification opens this page). */}
+          <EventFeedback event={event} />
+
           {/* M176 (owner): the first CTA sits right under the title — book on the spot, no scrolling. */}
           {canBook || (!signedIn && event.open) ? (
             <FadeInView delay={60}>
@@ -256,6 +261,8 @@ export default function AgendaEventScreen() {
               {/* M107: the confirmed attendee's QR ticket. */}
               <AppButton label={t('agenda.ticket')} icon="qr-code-outline" onPress={() => router.push(`/agenda/ticket/${event.id}` as Href)} />
               {event.onlineUrl ? <AppButton label={t('agenda.onlineLink')} icon="videocam-outline" variant="outline" onPress={() => void openLink(event.onlineUrl as string)} /> : null}
+              {/* M301: one guest with him — the request, where it stands, and the guest ticket. */}
+              <EventGuest event={event} />
               {/* M294: a seat he paid nothing for is his to cancel until the event starts. */}
               {error ? <Notice tone="warning" text={error} support /> : null}
               {event.cancellable ? <AppButton label={t('agenda.cancelBooking')} icon="close-circle-outline" variant="ghost" loading={seat.isPending} onPress={confirmCancel} /> : null}

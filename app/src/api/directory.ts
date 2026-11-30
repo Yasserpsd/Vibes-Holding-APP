@@ -4,7 +4,8 @@ import { apiGet, apiRequest } from './client';
 
 // Mirrors server/src/directory (M295): the members directory, the introduction request and the QR card.
 // The privacy rule is the server's: a card holds only what its member published, and a contact detail reaches
-// this app only after an acceptance — and only the detail its owner ticked.
+// this app only after an acceptance. M295b (owner, 2026-11-30): at an acceptance each side receives the other's
+// WhatsApp number by itself; the e-mail only when its owner ticked it.
 
 export type DirectoryCard = {
   /** The card's own random id: not an account number, and it opens nothing but this card. */
@@ -17,7 +18,8 @@ export type DirectoryCard = {
   interests: { key: string; label: string }[];
 };
 
-export type ShareChoice = { whatsapp: boolean; email: boolean };
+/** The one detail a member still chooses to pass: his e-mail (off unless ticked). */
+export type ShareChoice = { email: boolean };
 export type SharedContact = { whatsapp?: string; email?: string };
 
 /** A guest (`guest`) or an account without an active membership (`membership`): no member is in the answer. */
@@ -39,6 +41,8 @@ export type MyDirectory = {
   /** The club's team stopped the card from showing. */
   hidden: boolean;
   account: { name: string; persona: string; personaLabel: string; jobTitle: string };
+  /** His account holds a number proven on WhatsApp, so an acceptance passes it; false = the club's team introduces him. */
+  numberPasses: boolean;
   profile: { headline: string; interests: string[]; share: ShareChoice } | null;
   card: { id: string; url: string; qr: string } | null;
   incoming: number;

@@ -276,6 +276,7 @@ export default function RootLayout() {
                 <Stack.Screen name="directory/member/[id]" options={{ ...detailHeader(), title: t('nav.directoryMember') }} />
                 <Stack.Screen name="directory/card/[token]" options={{ ...detailHeader(), title: t('nav.directoryMember') }} />
                 <Stack.Screen name="directory/requests" options={{ ...detailHeader(), title: t('nav.directoryRequests') }} />
+                <Stack.Screen name="search" options={{ ...detailHeader(), title: t('nav.search') }} />
                 <Stack.Screen name="guide" options={{ ...detailHeader(), title: t('nav.guide') }} />
                 <Stack.Screen name="workshops" options={{ ...detailHeader(), title: t('nav.workshops') }} />
                 <Stack.Screen name="meetups" options={{ ...detailHeader(), title: t('nav.meetups') }} />

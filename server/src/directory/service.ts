@@ -4,7 +4,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import QRCode from 'qrcode';
 
 import { RequestError } from '../auth/guard.js';
-import { PERSONAS, type Me } from '../auth/service.js';
+import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
 import type { PushMessage } from '../push/service.js';
@@ -19,9 +19,10 @@ import type { KV } from '../store.js';
  *  - A card carries only what he published: name, category and job from his account, his own line, his interests.
  *    No phone, no e-mail, no WhatsApp link, and no id that fetches them — a card travels under a random `id` that
  *    is not the hub contact id and opens nothing but this same card.
- *  - Another member can only send an introduction request. A contact detail passes ONLY after acceptance, and only
- *    the detail its owner ticked himself (nothing is ticked by default). Whatever was ticked, the management is told
- *    of every acceptance so it can make the introduction itself.
+ *  - Another member can only send an introduction request. A contact detail passes ONLY after acceptance.
+ *    M295b (owner, 2026-11-30: «الرقم يتبعت تلقائي»): at the acceptance each side receives the other's WhatsApp
+ *    number by itself — the app says so before he joins, before he asks and before he accepts. The e-mail passes
+ *    only when its owner ticked it (off by default). The management is told of every acceptance all the same.
  *  - A decline is silent: the requester keeps reading «بانتظار الرد», and a second request is refused with the same
  *    sentence a waiting one gets.
  * Every answer that leaves this file is built by the functions below from named fields — a stored record is never
@@ -35,8 +36,8 @@ export const NOTE_MAX = 200;
 const MAX_REQUESTS = 5000;
 const LIST_MAX = 300;
 
-/** The contact details a member agreed to pass once an introduction is accepted. Both off unless he ticked them. */
-export type ShareChoice = { whatsapp: boolean; email: boolean };
+/** M295b: the one detail a member still chooses — his e-mail, off unless he ticked it. The WhatsApp number passes at an acceptance without a tick. */
+export type ShareChoice = { email: boolean };
 /** A detail that really passed (after acceptance only). */
 export type SharedContact = { whatsapp?: string; email?: string };
 
@@ -76,9 +77,9 @@ type IntroRequest = {
   toJobTitle: string;
   toCardNumber: string;
   note: string;
-  /** What the requester ticked to pass IF accepted. Kept here, shown to the other side only once accepted. */
+  /** What passes from the requester IF accepted: his number, and his e-mail when he ticked it. Kept here, shown to the other side only once accepted. */
   fromContact: SharedContact;
-  /** What the listed member's own tick passes; written at the acceptance, never before. */
+  /** What passes from the listed member (his number, his e-mail when ticked); written at the acceptance, never before. */
   toContact: SharedContact | null;
   state: IntroState;
   createdAt: string;
@@ -112,7 +113,7 @@ export type RequestView = {
   note: string;
   createdAt: string;
   decidedAt: string | null;
-  /** After acceptance: what the OTHER side ticked to pass; null before it. */
+  /** After acceptance: what passed from the OTHER side; null before it. */
   contact: SharedContact | null;
   /** Accepted and the other side passed nothing: the management makes the introduction. */
   viaManagement: boolean;
@@ -125,6 +126,8 @@ export type MyDirectory = {
   /** The team stopped his card from showing. */
   hidden: boolean;
   account: { name: string; persona: string; personaLabel: string; jobTitle: string };
+  /** M295b: his account holds a number proven on WhatsApp, so an acceptance passes it. False = the team introduces him instead. */
+  numberPasses: boolean;
   profile: { headline: string; interests: InterestKey[]; share: ShareChoice } | null;
   card: { id: string; url: string; qr: string } | null;
   incoming: number;
@@ -179,7 +182,15 @@ export type IntroductionAcceptedMail = {
 };
 
 type Pusher = { sendTo(contactId: number, messageOf: (lang: AppLang) => PushMessage): Promise<unknown> };
-type MailTeller = { introductionAccepted(mail: IntroductionAcceptedMail): void };
+/** M295b: what the management is mailed when a request is SENT — the two members and the note, no contact detail. */
+export type IntroductionRequestedMail = {
+  id: string;
+  at: string;
+  from: { name: string; cardNumber: string; personaLabel: string; jobTitle: string };
+  to: { name: string; cardNumber: string; personaLabel: string; jobTitle: string };
+  note: string;
+};
+type MailTeller = { introductionAccepted(mail: IntroductionAcceptedMail): void; introductionRequested(mail: IntroductionRequestedMail): void };
 
 export type DirectoryDeps = {
   kv: KV;
@@ -222,9 +233,18 @@ function memberUntilOf(me: Me, now: number): number | null {
   return null;
 }
 
-/** The detail a tick passes, read from the account at that moment. An Apple relay address is never passed. */
+/**
+ * M295b: the number an acceptance passes — the account's own, and only one that is dialable and not known to be
+ * unproven on WhatsApp (an unproven number may be somebody else's). '' = nothing passes; the team introduces him.
+ */
+export function passableNumber(me: Me): string {
+  const number = me.phone.replace(/[^\d+]/g, '');
+  return me.phoneVerified !== false && number.replace(/\D/g, '').length >= 8 ? number : '';
+}
+
+/** What passes from this account at an acceptance, read from it at that moment. An Apple relay address is never passed. */
 function contactOf(me: Me, share: ShareChoice): SharedContact {
-  const whatsapp = share.whatsapp ? me.phone.replace(/[^\d+]/g, '') : '';
+  const whatsapp = passableNumber(me);
   const email = share.email ? me.contactEmail || (me.emailRelay ? '' : me.email) : '';
   return { ...(whatsapp ? { whatsapp } : {}), ...(email ? { email } : {}) };
 }
@@ -337,7 +357,8 @@ export class DirectoryService {
       listed: Boolean(profile),
       hidden: state.hidden.some((mark) => mark.contactId === me.id),
       account: { name: me.name, persona: me.persona, personaLabel: personaShort(me.persona, lang), jobTitle: me.jobTitle },
-      profile: profile ? { headline: profile.headline, interests: profile.interests, share: profile.share } : null,
+      numberPasses: Boolean(passableNumber(me)),
+      profile: profile ? { headline: profile.headline, interests: profile.interests, share: { email: profile.share.email === true } } : null,
       card: profile ? { id: profile.pid, url, qr: withQr ? await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 480 }) : '' } : null,
       incoming: state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending').length,
       daily: { limit: this.dailyLimit, left: Math.max(0, this.dailyLimit - this.sentToday(state, me.id, now)) },
@@ -351,10 +372,10 @@ export class DirectoryService {
     const stamp = new Date(now).toISOString();
     await this.mutate((state) => {
       const existing = state.profiles.find((entry) => entry.contactId === me.id);
-      const profile: Profile = existing ?? { contactId: me.id, pid: randomUUID(), token: newToken(), headline: '', interests: [], share: { whatsapp: false, email: false }, name: '', persona: '', jobTitle: '', memberUntil: null, joinedAt: stamp, updatedAt: stamp };
+      const profile: Profile = existing ?? { contactId: me.id, pid: randomUUID(), token: newToken(), headline: '', interests: [], share: { email: false }, name: '', persona: '', jobTitle: '', memberUntil: null, joinedAt: stamp, updatedAt: stamp };
       profile.headline = input.headline.trim().slice(0, HEADLINE_MAX);
       profile.interests = interests;
-      profile.share = { whatsapp: input.share.whatsapp === true, email: input.share.email === true };
+      profile.share = { email: input.share.email === true };
       profile.name = me.name;
       profile.persona = me.persona;
       profile.jobTitle = me.jobTitle;
@@ -412,7 +433,7 @@ export class DirectoryService {
     return this.view(state, viewer, profile, lang);
   }
 
-  /** «طلب تعارف»: one tap, an optional note, and what the requester agrees to pass if he is accepted. */
+  /** «طلب تعارف»: one tap, an optional note, and the e-mail tick. His number is kept with the request and shown only if he is accepted. */
   async ask(me: Me, input: AskInput, now = Date.now()): Promise<void> {
     if (!this.canBrowse(me)) throw new RequestError('membership_required', 'طلب التعارف متاح لأصحاب العضوية الفعّالة', 403);
     const outcome = await this.mutate((state) => {
@@ -445,8 +466,19 @@ export class DirectoryService {
         introducedBy: null,
       };
       state.requests.push(request);
-      return { toId: target.contactId, name: me.name };
+      // The listed member's membership number is the same derived number his card shows (category letter + contact id).
+      const mail: IntroductionRequestedMail = {
+        id: request.id,
+        at: request.createdAt,
+        from: { name: request.fromName, cardNumber: request.fromCardNumber, personaLabel: personaShort(request.fromPersona, 'ar'), jobTitle: request.fromJobTitle },
+        to: { name: request.toName, cardNumber: membershipNumber({ id: target.contactId, persona: target.persona }), personaLabel: personaShort(request.toPersona, 'ar'), jobTitle: request.toJobTitle },
+        note: request.note,
+      };
+      return { toId: target.contactId, name: me.name, mail };
     });
+    // M295b (owner: «عايز إيميل مع كل طلب جديد كمان»): one mail to the team per request that was really sent — a
+    // refused one (a repeat, the daily limit, a card that is gone) threw above and reaches neither line.
+    this.deps.notifier?.introductionRequested(outcome.mail);
     this.tell(outcome.toId, (lang) =>
       lang === 'en'
         ? { title: 'A new introduction request', body: `${outcome.name} would like to be introduced to you. Open the request to accept or decline.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' }
@@ -506,15 +538,16 @@ export class DirectoryService {
   }
 
   /**
-   * The listed member answers. Acceptance writes the detail HE ticked (read from his account now), tells the
-   * requester and the management; a decline wipes the details the requester had offered and tells nobody.
+   * The listed member answers. Acceptance writes what passes from HIM (his number, his e-mail when ticked — read
+   * from his account now), tells the requester and the management; a decline wipes what was kept of the requester
+   * (his number, his e-mail) and tells nobody.
    */
   async decide(me: Me, id: string, accept: boolean, now = Date.now()): Promise<boolean> {
     const result = await this.mutate((state) => {
       const request = state.requests.find((entry) => entry.id === id && entry.toId === me.id);
       if (!request) return null;
       if (request.state !== 'pending') return { request, changed: false };
-      const share = state.profiles.find((entry) => entry.contactId === me.id)?.share ?? { whatsapp: false, email: false };
+      const share = state.profiles.find((entry) => entry.contactId === me.id)?.share ?? { email: false };
       request.state = accept ? 'accepted' : 'declined';
       request.decidedAt = new Date(now).toISOString();
       request.toName = me.name;
@@ -559,7 +592,7 @@ export class DirectoryService {
             jobTitle: profile.jobTitle,
             headline: profile.headline,
             interests: profile.interests.map((key) => interestLabel(key, 'ar')),
-            share: profile.share,
+            share: { email: profile.share.email === true },
             joinedAt: profile.joinedAt,
             visible: !mark && !lapsed,
             lapsed,

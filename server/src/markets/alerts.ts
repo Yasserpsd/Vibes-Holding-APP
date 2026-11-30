@@ -20,8 +20,8 @@ const STATE_KEY = 'markets:alerts:state';
 const TICK_MS = 60_000;
 /** A quote older than this (plus its own delay) is a closed market showing yesterday's move: never alerted. */
 const FRESH_MIN = 30;
-const DISCLAIMER = 'للاطلاع فقط وليست توصية استثمارية';
-const DISCLAIMER_EN = 'For information only, not investment advice';
+export const DISCLAIMER = 'للاطلاع فقط وليست توصية استثمارية';
+export const DISCLAIMER_EN = 'For information only, not investment advice';
 
 export const ALERT_GROUPS: readonly MarketGroup[] = ['stocks', 'metals', 'oil', 'fx', 'crypto'];
 
@@ -99,8 +99,20 @@ const inQuiet = (settings: MarketAlertSettings, hour: number): boolean => {
 export class MarketAlertsService {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  /** M306: the accounts whose own gold rule already told them about gold on a Riyadh day. */
+  private goldTold: ((day: string) => Promise<Set<number>>) | null = null;
 
   constructor(private readonly deps: Deps) {}
+
+  /** M306: one gold alert per member per day — the club-wide gold alert skips whoever his own rule already told. */
+  setGoldTold(read: (day: string) => Promise<Set<number>>): void {
+    this.goldTold = read;
+  }
+
+  /** M306: whether the club-wide alert for one quote already went out on this Riyadh day. */
+  async sentToday(key: string, now = Date.now()): Promise<boolean> {
+    return (await this.state(riyadhDay(now))).keys.includes(key);
+  }
 
   start(): void {
     if (!this.deps.enabled) return;
@@ -160,8 +172,9 @@ export class MarketAlertsService {
       // The mark lands BEFORE the sends: a crash mid-way never double-messages the members.
       await this.deps.kv.set(STATE_KEY, { day, keys: [...state.keys, ...fresh.map((alert) => alert.quote.key)] });
       const muted = await this.deps.muted();
+      const goldTold = this.goldTold && fresh.some((alert) => alert.quote.key === 'gold') ? await this.goldTold(day).catch(() => new Set<number>()) : new Set<number>();
       for (const alert of fresh) {
-        const outcome = await this.deps.push.broadcastEach((device) => (muted.has(device.contactId) ? null : alertMessage(alert, device.lang === 'en' ? 'en' : 'ar', now)));
+        const outcome = await this.deps.push.broadcastEach((device) => (muted.has(device.contactId) || (alert.quote.key === 'gold' && goldTold.has(device.contactId)) ? null : alertMessage(alert, device.lang === 'en' ? 'en' : 'ar', now)));
         this.deps.log.info({ key: alert.quote.key, changePct: alert.quote.changePct, ...outcome }, 'market alert push');
       }
       return fresh.length;

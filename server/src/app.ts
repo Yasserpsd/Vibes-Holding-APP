@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 
 import { advisorRoutes } from './advisor/routes.js';
 import { FormFiller } from './advisor/fill.js';
+import { AdvisorActions } from './advisor/actions.js';
 import { IntentDetector } from './advisor/intents.js';
 import { SpeechSynthesizer } from './advisor/speech.js';
 import { VoiceTranscriber } from './advisor/voice.js';
@@ -58,6 +59,8 @@ import { discountsRoutes } from './discounts/routes.js';
 import { directoryRoutes } from './directory/routes.js';
 import { DirectoryService } from './directory/service.js';
 import { DiscountsService } from './discounts/service.js';
+import { funnelRoutes } from './funnel/routes.js';
+import { countSignupSteps, FunnelService } from './funnel/service.js';
 import { GoldenOffersService } from './golden/service.js';
 import { interestsRoutes } from './interests/routes.js';
 import { InterestsService } from './interests/service.js';
@@ -88,6 +91,7 @@ import { KeywordClassifier, type Classifier } from './news/classify.js';
 import { OpenAIClassifier } from './news/openai.js';
 import { workshopAdRoutes, WorkshopAdService } from './agenda/ad.js';
 import { MarketAlertsService, marketAlertRoutes } from './markets/alerts.js';
+import { GoldAlertService, goldAlertRoutes } from './markets/gold.js';
 import { marketsRoutes, MarketsService } from './markets/service.js';
 import { newsRoutes } from './news/routes.js';
 import { NewsService } from './news/service.js';
@@ -122,7 +126,7 @@ import { profilesRoutes } from './profiles/routes.js';
 import { ProfilesService } from './profiles/service.js';
 import { PostsHubSync } from './posts/hubSync.js';
 import { PostOpens } from './posts/opens.js';
-import { postsRoutes } from './posts/routes.js';
+import { postsRoutes, postViewerFor } from './posts/routes.js';
 import { PostsSchedule } from './posts/schedule.js';
 import { PostsService, postMediaUrls } from './posts/service.js';
 import { companionRoutes } from './companion/routes.js';
@@ -132,6 +136,8 @@ import { PushService } from './push/service.js';
 import { MemberNotices } from './requests/notices.js';
 import { requestsRoutes } from './requests/routes.js';
 import { RequestsService } from './requests/service.js';
+import { searchRoutes } from './search/routes.js';
+import { SearchService } from './search/service.js';
 import { AccountDeletionStore } from './auth/deletion.js';
 import { ratingsRoutes } from './ratings/routes.js';
 import { RatingsService } from './ratings/service.js';
@@ -199,7 +205,7 @@ function routedPath(url: string): string {
   }
 }
 
-export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; companion: CompanionService; marketAlerts: MarketAlertsService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> } };
+export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> } };
 
 const MEGABYTE = 1024 * 1024;
 
@@ -288,6 +294,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     const event = counted[`${request.method} ${request.routeOptions.url ?? ''}`];
     if (event) analytics.hit(event);
   });
+  // M304: the sign-up steps of the dashboard's funnel count themselves the same way (new number, proven code, accepted form).
+  countSignupSteps(app, analytics);
   // Fire and forget: a version that kv could not save is logged, never an unhandled rejection.
   const moved = (...keys: SyncKey[]): void => void sync.bump(...keys).catch((error: unknown) => app.log.error({ err: error, keys }, 'sync version not saved'));
   // M116 «تقييمات المشاريع»: stars + comments; one kv read at boot fills the sync summary cache.
@@ -622,7 +630,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M107: the unified interests — one list for the news ranking, the Projects Bank filter, the agenda and the push.
   const interests = new InterestsService({ kv, news });
   // «أجندة النادي» (M41): the year's events; a paid registration is confirmed only by the payments webhook.
-  const agenda = new AgendaService({ kv, notifier, push, payments, discounts, interests, onChange: () => moved('content'), notices, whatsapp });
+  const agenda = new AgendaService({ kv, notifier, push, payments, discounts, interests, onChange: () => moved('content'), notices, whatsapp, tellManagement: (me, text) => contact.send(me, text) });
   // M191: workshop recordings play for members only, never through the public `/media/stream/` link.
   media.keepPrivate(
     async (id) => (await agenda.privateMedia()).videoIds.has(id),
@@ -637,6 +645,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const waitlistTimer = setInterval(() => void waitlist.sweep().catch((error: unknown) => app.log.error({ err: error }, 'waiting list sweep failed')), WAITLIST_SWEEP_MS);
   waitlistTimer.unref();
   app.addHook('onClose', async () => clearInterval(waitlistTimer));
+  // M301: the question after attending rides the agenda's own 30-minute reminder timer; this handle is for the tests.
+  const meetup = { sweepFeedback: (now = Date.now()) => agenda.sweepFeedback(now) };
   // M173: the 12-hour workshop nudges (09:00 + 21:00 Riyadh) to every device without a confirmed seat; same switch.
   const nudges = new WorkshopNudgeService({ kv, log: app.log, agenda, push });
   if (autoPush) {
@@ -652,6 +662,13 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   push.prefs.setAdvisorMute({ ids: () => companion.mutedIds(), set: (contactId, muted) => companion.setMuted(contactId, muted) });
   // M179: the advisor's market-move alerts — owner thresholds, once per quote a day, skips members who muted him.
   const marketAlerts = new MarketAlertsService({ kv, log: app.log, markets, push, muted: () => companion.mutedIds(), enabled: config.MARKET_ALERTS === '1' });
+  // M306 «تنبيه سعر الذهب»: a member's own gold rule (off until he turns it on himself), read every minute against the feed the
+  // server already has — one alert a day at most, 08:00–22:00 Riyadh, the first reading only records.
+  const goldAlerts = new GoldAlertService({ kv, log: app.log, markets, push, clubAlertSent: (now) => marketAlerts.sentToday('gold', now), enabled: config.GOLD_ALERTS === '1' });
+  marketAlerts.setGoldTold((day) => goldAlerts.toldOn(day));
+  const goldAlertsTimer = setInterval(() => void goldAlerts.tick().catch((error: unknown) => app.log.warn({ err: error }, 'gold alerts tick failed')), 60_000);
+  goldAlertsTimer.unref();
+  app.addHook('onClose', async () => clearInterval(goldAlertsTimer));
   payments.onSettled((payment) => agenda.paymentSettled(payment));
   // «روابط الدفع» (M44): dashboard-made Paymob links — the paid mail names the sale, a membership sale activates itself.
   const paylinks = new PayLinksService({ kv, hub: hubClient, payments, notifier, push, auth, invites, log: app.log, publicUrl: config.PUBLIC_URL, whatsapp });
@@ -814,15 +831,19 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const voice = config.OPENAI_API_KEY ? new VoiceTranscriber({ apiKey: config.OPENAI_API_KEY, log: app.log, fetchImpl }) : undefined;
   // M142: voice-filled forms — the same key; the member still submits himself.
   const filler = config.OPENAI_API_KEY ? new FormFiller({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl }) : undefined;
+  // M303: the advisor's one-tap buttons (an event seat, the waiting line, a cancel, the membership status) go through the agenda service itself.
+  const advisorActions = new AdvisorActions({ agenda });
   // M145: chat lines that are app actions (HQ booking, open a screen, prefilled service request).
-  const intents = config.OPENAI_API_KEY ? new IntentDetector({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl, hq, kv }) : undefined;
+  const intents = config.OPENAI_API_KEY ? new IntentDetector({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl, hq, kv, actions: advisorActions }) : undefined;
   // M148: voice replies — the same key; the app plays the clip.
   const speech = config.OPENAI_API_KEY ? new SpeechSynthesizer({ apiKey: config.OPENAI_API_KEY, log: app.log, fetchImpl }) : undefined;
-  await app.register(advisorRoutes, { service: advisor, auth, voice, filler, intents, speech, english: englishCache });
+  await app.register(advisorRoutes, { service: advisor, auth, voice, filler, intents, speech, english: englishCache, actions: advisorActions });
   await app.register(newsRoutes, { service: news, auth, kv, interests });
   // M176: the home's live price strip (gold, silver, oil, Bitcoin) — real quotes, shared 10-minute cache.
   await app.register(marketsRoutes, { service: markets });
   await app.register(marketAlertRoutes, { service: marketAlerts, markets, push, auth });
+  // M306: the member's own gold rule; `silenced` tells the app he turned «رسائل المستشار» off (the kind these alerts travel under).
+  await app.register(goldAlertRoutes, { service: goldAlerts, auth, silenced: async (contactId) => (await push.prefs.view(contactId)).kinds.some((kind) => kind.key === 'advisor' && !kind.on) });
   // M177: the daily AI-written ad for the next open workshop — the app's once-a-day opening popup.
   await app.register(workshopAdRoutes, { service: new WorkshopAdService({ kv, log: app.log, agenda, apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, fetchImpl }) });
   await app.register(videosRoutes, { service: videos });
@@ -875,6 +896,11 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     requests,
     purchases: () => membership.list(),
     unlocked: async (session) => (await access.wallet(session)).unlockedCount,
+    // M305 «عامك مع النادي»: the days this member's directory introductions were accepted (a count only, never the other member).
+    introductions: async (me) => {
+      const mine = await directory.requestsOf(me, 'ar');
+      return [...mine.incoming, ...mine.outgoing].filter((entry) => entry.state === 'accepted' && entry.decidedAt).map((entry) => entry.decidedAt as string);
+    },
     enabled: () => config.RENEWAL_REMINDERS === 'on',
   });
   const renewalTimer = setInterval(() => void renewal.run(), 10 * 60_000);
@@ -904,8 +930,10 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M295: the members directory, the introduction request and the QR card. A deleted account leaves it too.
   const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log });
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
-  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await projectFollow.forgetContact(contactId); } });
+  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });
+  // M302: one search over the projects, the meetups and events, the services and the management messages — each through its own viewer function.
+  await app.register(searchRoutes, { service: new SearchService({ kv, projects, agenda, posts, postViewer: (me) => postViewerFor(me, unverified), publicUrl: config.PUBLIC_URL }), auth });
   // M158: the downloads card — devices per platform today, the stores' own installs once the keys are set; one snapshot per Riyadh day.
   const apple = config.ASC_ISSUER_ID && config.ASC_KEY_ID && config.ASC_PRIVATE_KEY && config.ASC_VENDOR_NUMBER
     ? new AppStoreClient({ issuerId: config.ASC_ISSUER_ID, keyId: config.ASC_KEY_ID, privateKey: config.ASC_PRIVATE_KEY, vendorNumber: config.ASC_VENDOR_NUMBER, appleId: config.ASC_APP_ID }, fetchImpl)
@@ -925,6 +953,12 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   setTimeout(() => void downloads.snapshot().catch(() => undefined), 60_000).unref();
   await app.register(downloadsRoutes, { service: downloads, auth });
   await app.register(analyticsRoutes, { service: analytics, auth, dashboard });
+  // M304: the funnel card, the taps per home banner, and the morning mail when sign-in stumbles jump (once a day at most).
+  const funnel = new FunnelService({ kv, log: app.log, analytics, notifier, purchases: async (days, now) => (await membership.dailyStats(days, now)).series });
+  const funnelTimer = setInterval(() => void funnel.run(), 10 * 60_000);
+  funnelTimer.unref();
+  app.addHook('onClose', async () => clearInterval(funnelTimer));
+  await app.register(funnelRoutes, { service: funnel, auth });
   await app.register(syncRoutes, { service: sync, feed });
   await app.register(webhookRoutes, { hubSecret: config.HUB_WEBHOOK_SECRET, pbSecret: config.PB_BRIDGE_KEY, auth, advisor, dashboard, projects, push, feed, sync, hub: hubClient, payments, whatsapp });
   await app.register(whatsappWebhookRoutes, { service: whatsapp, verifyToken: config.WHATSAPP_VERIFY_TOKEN, appSecret: config.WHATSAPP_APP_SECRET });
@@ -945,5 +979,5 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     });
   });
 
-  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, companion, marketAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist };
+  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist, meetup };
 }

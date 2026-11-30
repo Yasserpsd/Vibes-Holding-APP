@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { AppLang } from '../lang.js';
 import type { KV } from '../store.js';
 import { getServicesContent } from './services.js';
@@ -97,7 +99,32 @@ const PHOTO_SETS: { key: string; label: string; group: string; slots: number; bi
   { key: 'auth.photo', label: 'صورة شاشات الدخول', group: 'شاشات الدخول (أعلى شاشة البداية وتسجيل الدخول)', slots: 6, bilingual: false },
 ];
 
-export type HomeSlide = { url: string; route: string };
+/** M304: `id` names the banner for the tap counter — its slot and a mark of its picture; a new picture is a new banner. */
+export type HomeSlide = { url: string; route: string; id: string };
+
+/**
+ * M304: the id of the banner standing in a home slot now. The mark comes from the slot's own picture (the English
+ * picture is the same banner in another language), so replacing the picture starts a new count and the old
+ * banner's taps stay stored under its old id, out of sight.
+ */
+function slideId(saved: StoredImages, key: string): string | null {
+  const base = saved[key] ?? saved[EN + key];
+  return base ? `${key}~${createHash('sha256').update(base).digest('hex').slice(0, 8)}` : null;
+}
+
+/** M304: the home banners that are filled now — slot key → banner id — for the dashboard's tap counts. */
+export async function homeBannerIds(kv: KV): Promise<Record<string, string>> {
+  const saved = await stored(kv);
+  const ids: Record<string, string> = {};
+  for (const door of SLIDE_DOORS) {
+    for (let index = 1; index <= door.slots; index += 1) {
+      const key = `home.slide.${door.key}.${index}`;
+      const id = slideId(saved, key);
+      if (id) ids[key] = id;
+    }
+  }
+  return ids;
+}
 export type AppImages = { images: Record<string, string>; slides: HomeSlide[]; sets: Record<string, string[]> };
 
 /** The catalog the dashboard shows: every slot, labeled in the owner's words, filled or empty. */
@@ -142,7 +169,8 @@ export async function bannerImages(kv: KV, lang: AppLang = 'ar'): Promise<Record
  * screen each opens, and the photo sets — filled slots only, in the asking app's language.
  */
 export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages> {
-  const seen = seenIn(await stored(kv), lang);
+  const saved = await stored(kv);
+  const seen = seenIn(saved, lang);
   const images: Record<string, string> = {};
   for (const banner of BANNER_SLOTS) {
     const url = seen[banner.key];
@@ -152,8 +180,9 @@ export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages
   const rounds = Math.max(...SLIDE_DOORS.map((door) => door.slots));
   for (let index = 1; index <= rounds; index += 1) {
     for (const door of SLIDE_DOORS) {
-      const url = index <= door.slots ? seen[`home.slide.${door.key}.${index}`] : undefined;
-      if (url) slides.push({ url, route: door.route });
+      const key = `home.slide.${door.key}.${index}`;
+      const url = index <= door.slots ? seen[key] : undefined;
+      if (url) slides.push({ url, route: door.route, id: slideId(saved, key) ?? key });
     }
   }
   const sets: Record<string, string[]> = {};

@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { ActivityIndicator, Alert, Image, Text, View } from 'react-native';
 
-import type { AdvisorAction, AdvisorFile, AdvisorMessage, AppScreen, HqProposal } from '@/api/advisor';
+import type { ActButton, AdvisorAction, AdvisorFile, AdvisorMessage, AppScreen, HqProposal } from '@/api/advisor';
 import { formatFileSize } from '@/components/advisor/FileButton';
 import { errorMessage } from '@/api/client';
 import { Chip } from '@/components/Chip';
@@ -16,6 +16,7 @@ import { openLink } from '@/lib/openLink';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
+import { ActCard } from './ActCard';
 import { HqProposalCard } from './HqProposalCard';
 import { RichText, hasTable } from './RichText';
 import { speechAvailable, toggleSpeech, useSpeechState } from './speech';
@@ -25,10 +26,20 @@ export type ChatAct =
   | { kind: 'hq_pick'; messageId: number; proposal: HqProposal }
   | { kind: 'hq_confirm'; messageId: number; proposal: HqProposal }
   | { kind: 'screen'; screen: AppScreen }
-  | { kind: 'service'; key: string; answers: Record<string, string> };
+  | { kind: 'service'; key: string; answers: Record<string, string> }
+  // M303: a button the server offered under a reply — `run` executes on the server, the rest open a screen.
+  | { kind: 'act'; messageId: number; button: ActButton };
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-type Props = { message: AdvisorMessage; showQuickReplies: boolean; onQuickReply: (text: string) => void; onAct?: (act: ChatAct) => void; actBusy?: boolean };
+type Props = {
+  message: AdvisorMessage;
+  showQuickReplies: boolean;
+  onQuickReply: (text: string) => void;
+  onAct?: (act: ChatAct) => void;
+  actBusy?: boolean;
+  /** M303: this is the newest reply, so its action buttons can still run. */
+  latest?: boolean;
+};
 
 export function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -39,7 +50,7 @@ export function formatTime(iso: string): string {
 }
 
 /** One chat message. The member's own messages sit on the left, replies on the right (mirrored for RTL). */
-export function MessageBubble({ message, showQuickReplies, onQuickReply, onAct, actBusy = false }: Props) {
+export function MessageBubble({ message, showQuickReplies, onQuickReply, onAct, actBusy = false, latest = false }: Props) {
   if (message.role === 'system') {
     return <Text style={styles.system}>{message.text}</Text>;
   }
@@ -77,7 +88,7 @@ export function MessageBubble({ message, showQuickReplies, onQuickReply, onAct, 
         <View style={styles.widgets}>
           {widgets.map((action, index) => (
             <FadeInView key={index} delay={entranceDelay(index)} offset={8} duration={240}>
-              <ActionView action={action} messageId={message.id} onAct={onAct} busy={actBusy} />
+              <ActionView action={action} messageId={message.id} onAct={onAct} busy={actBusy} latest={latest} />
             </FadeInView>
           ))}
         </View>
@@ -95,9 +106,12 @@ export function MessageBubble({ message, showQuickReplies, onQuickReply, onAct, 
   );
 }
 
-function ActionView({ action, messageId, onAct, busy }: { action: AdvisorAction; messageId: number; onAct?: (act: ChatAct) => void; busy: boolean }) {
+function ActionView({ action, messageId, onAct, busy, latest }: { action: AdvisorAction; messageId: number; onAct?: (act: ChatAct) => void; busy: boolean; latest: boolean }) {
   const router = useRouter();
   switch (action.type) {
+    // M303: the server's own buttons (book my seat, cancel my booking, the membership status card).
+    case 'act':
+      return <ActCard action={action} busy={busy} live={latest} onPress={(button) => onAct?.({ kind: 'act', messageId, button })} />;
     // M145: app actions — the screen executes them with the member's own session.
     case 'hq_book':
       return (

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
-import { directoryApi, useDirectoryRefresh, useMyDirectory, type CardView, type DirectoryCard, type ShareChoice, type SharedContact } from '@/api/directory';
+import { directoryApi, useDirectoryRefresh, useMyDirectory, type CardView, type DirectoryCard, type MyDirectory, type ShareChoice, type SharedContact } from '@/api/directory';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
@@ -63,10 +63,11 @@ export function MemberCard({ card, onPress, large = false }: { card: DirectoryCa
 }
 
 /**
- * The two details a member may pass after an acceptance. Both off unless he ticks them; the explanation opens
- * on a tap (owner's form rule: explanations only on tap).
+ * M295b: the one detail a member still chooses to pass after an acceptance — his e-mail, off unless he ticks it
+ * (his WhatsApp number passes by itself, and the screens say so in plain sight). The explanation opens on a tap
+ * (owner's form rule: explanations only on tap).
  */
-export function ShareChips({ label, value, onChange }: { label: string; value: ShareChoice; onChange: (next: ShareChoice) => void }) {
+export function EmailShare({ label, value, onChange }: { label: string; value: ShareChoice; onChange: (next: ShareChoice) => void }) {
   const [explained, setExplained] = useState(false);
   return (
     <View style={styles.share}>
@@ -75,8 +76,7 @@ export function ShareChips({ label, value, onChange }: { label: string; value: S
         <Ionicons name={explained ? 'information-circle' : 'information-circle-outline'} size={18} color={colors.goldLightText} />
       </PressScale>
       <View style={styles.tags}>
-        <Chip label={t('directory.share.whatsapp')} selected={value.whatsapp} onPress={() => onChange({ ...value, whatsapp: !value.whatsapp })} />
-        <Chip label={t('directory.share.email')} selected={value.email} onPress={() => onChange({ ...value, email: !value.email })} />
+        <Chip label={t('directory.share.email')} selected={value.email} onPress={() => onChange({ email: !value.email })} />
       </View>
       {explained ? <Text style={styles.shareHint}>{t('directory.share.hint')}</Text> : null}
     </View>
@@ -98,9 +98,9 @@ export function ContactActions({ contact, viaManagement, name }: { contact: Shar
   );
 }
 
-/** What my acceptance passes, in words — read from my own choice in the directory. */
-export function sharedWords(share: ShareChoice | undefined): string {
-  const words = [...(share?.whatsapp ? [t('directory.share.yourWhatsapp')] : []), ...(share?.email ? [t('directory.share.yourEmail')] : [])];
+/** What my acceptance passes, in words: my number when my account holds a proven one, my e-mail when I ticked it. */
+export function sharedWords(mine: MyDirectory | undefined): string {
+  const words = [...(mine?.numberPasses ? [t('directory.share.yourWhatsapp')] : []), ...(mine?.profile?.share.email ? [t('directory.share.yourEmail')] : [])];
   return words.join(t('directory.share.and'));
 }
 
@@ -126,10 +126,10 @@ export function useDecide(after?: () => void) {
   };
 
   const decide = (id: string, name: string, accept: boolean) => {
-    const passes = sharedWords(mine.data?.profile?.share);
+    const passes = sharedWords(mine.data);
     showAppDialog({
       title: accept ? t('directory.requests.acceptTitle') : t('directory.requests.declineTitle'),
-      message: accept ? (passes ? t('directory.requests.acceptPasses', { name, what: passes }) : t('directory.requests.acceptNothing')) : t('directory.requests.declineText'),
+      message: accept ? (passes ? t('directory.requests.acceptPasses', { name, what: passes }) : t('directory.requests.acceptNothing', { name })) : t('directory.requests.declineText'),
       actions: [
         { label: accept ? t('directory.requests.accept') : t('directory.requests.decline'), style: accept ? 'default' : 'destructive', onPress: () => void run(id, accept) },
         { label: t('common.cancel'), style: 'cancel' },
@@ -151,8 +151,8 @@ export function IntroAction({ view }: { view: CardView }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
-  // His own directory choice is the starting point; a member who is not listed starts with nothing ticked.
-  const chosen = share ?? mine.data?.profile?.share ?? { whatsapp: false, email: false };
+  // His own directory choice is the starting point; a member who is not listed starts with the e-mail unticked.
+  const chosen = share ?? mine.data?.profile?.share ?? { email: false };
 
   const send = async () => {
     setBusy(true);
@@ -194,9 +194,11 @@ export function IntroAction({ view }: { view: CardView }) {
       {extras ? (
         <>
           <FormField label={t('directory.ask.note')} hint={t('directory.ask.noteHint')} value={note} onChangeText={setNote} maxLength={NOTE_MAX} multiline />
-          <ShareChips label={t('directory.ask.share')} value={chosen} onChange={setShare} />
+          <EmailShare label={t('directory.ask.share')} value={chosen} onChange={setShare} />
         </>
       ) : null}
+      {/* M295b: said before he sends, always in sight — an acceptance passes his WhatsApp number without a tick. */}
+      {mine.data ? <Text style={styles.passes}>{t(mine.data.numberPasses ? 'directory.ask.numberNote' : 'directory.ask.numberMissing')}</Text> : null}
       <AppButton label={t('directory.card.ask')} icon="people-outline" loading={busy} onPress={() => void send()} />
       {extras ? null : (
         <PressScale onPress={() => setExtras(true)} accessibilityRole="button" accessibilityLabel={t('directory.ask.more')}>
@@ -225,6 +227,7 @@ const styles = themedStyles(() => ({
   shareLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.textPrimary, textAlign: textStart, flexShrink: 1 },
   shareHint: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
   actions: { gap: spacing.sm },
+  passes: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
   more: { ...typography.caption, fontFamily: fonts.medium, color: colors.goldLightText, textAlign: 'center', paddingVertical: spacing.xs },
   left: { ...typography.caption, color: colors.textMuted, textAlign: 'center' },
 }));

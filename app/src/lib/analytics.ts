@@ -11,6 +11,9 @@ import { loadSetting, saveSetting } from '@/lib/deviceStore';
  * background after 30 s (the screen on top counts again, and the open is sent as a session) — and
  * a batch that could not be sent (no network, the phone suspended the app mid-request) stays on the
  * device and goes with the next batch instead of being lost. Saved batches older than a day are dropped.
+ *
+ * M304: a tap on one of the home's moving banners rides the same batch — the banner's id alone (the server names
+ * it), so the dashboard shows the taps beside each banner. Guests too; nothing about who tapped.
  */
 const DEVICE_KEY = 'analytics.device';
 const PENDING_KEY = 'analytics.pending';
@@ -22,9 +25,13 @@ const RESUME_AFTER_MS = 30_000;
 const PENDING_TTL_MS = 24 * 60 * 60_000;
 const SCREEN_NAME = /^[a-z0-9/\[\]()._-]{1,64}$/i;
 
-type Saved = { screens: string[]; opens: number; at: number };
+const BANNER_ID = /^[a-z0-9.~-]{1,64}$/i;
+const MAX_TAPS = 40;
+
+type Saved = { screens: string[]; opens: number; at: number; banners?: string[] };
 
 let queue: string[] = [];
+let taps: string[] = [];
 let opens = 0;
 let lastScreen = '';
 let deviceId: string | null = null;
@@ -59,13 +66,15 @@ async function restore(): Promise<void> {
     const screens = Array.isArray(saved.screens) ? saved.screens.filter((screen) => typeof screen === 'string' && SCREEN_NAME.test(screen)) : [];
     queue = [...screens, ...queue].slice(0, MAX_QUEUE);
     opens = Math.min(MAX_OPENS, opens + (typeof saved.opens === 'number' && saved.opens > 0 ? Math.floor(saved.opens) : 0));
+    const banners = Array.isArray(saved.banners) ? saved.banners.filter((id) => typeof id === 'string' && BANNER_ID.test(id)) : [];
+    taps = [...banners, ...taps].slice(0, MAX_TAPS);
   } catch {
     // A broken copy is just dropped.
   }
 }
 
-function persist(screens: string[], count: number): Promise<void> {
-  const value = screens.length || count ? JSON.stringify({ screens, opens: count, at: Date.now() } satisfies Saved) : null;
+function persist(screens: string[], count: number, banners: string[] = []): Promise<void> {
+  const value = screens.length || count || banners.length ? JSON.stringify({ screens, opens: count, at: Date.now(), ...(banners.length ? { banners } : {}) } satisfies Saved) : null;
   return saveSetting(PENDING_KEY, value).catch(() => undefined);
 }
 
@@ -77,6 +86,13 @@ export function reportScreen(screen: string): void {
   queue.push(screen);
   if (queue.length >= FLUSH_AT) void flushViews();
   else startTimer();
+}
+
+/** M304: one tap on a home banner, by the id the server gave it. A banner from an older server has none and is not counted. */
+export function reportBannerTap(id: string | undefined): void {
+  if (disabled || !id || !BANNER_ID.test(id) || taps.length >= MAX_TAPS) return;
+  taps.push(id);
+  startTimer();
 }
 
 /** A cold start: one app open. The first screen arrives through reportScreen. */
@@ -112,15 +128,17 @@ export async function flushViews(): Promise<void> {
   sending = true;
   try {
     await restore();
-    if (queue.length === 0 && opens === 0) return;
+    if (queue.length === 0 && opens === 0 && taps.length === 0) return;
     const batch = queue;
     const count = opens;
+    const tapped = taps;
     queue = [];
     opens = 0;
+    taps = [];
     // Saved before the request: if the phone suspends the app mid-request, the next launch sends it.
-    await persist(batch, count);
+    await persist(batch, count, tapped);
     try {
-      await apiRequest('POST', '/api/analytics/screens', { body: { device: await device(), screens: batch, opens: count }, timeoutMs: 15_000 });
+      await apiRequest('POST', '/api/analytics/screens', { body: { device: await device(), screens: batch, opens: count, ...(tapped.length ? { banners: tapped } : {}) }, timeoutMs: 15_000 });
       await persist([], 0);
     } catch (error) {
       // No server URL means no analytics at all; anything else waits for the next batch.
@@ -131,10 +149,11 @@ export async function flushViews(): Promise<void> {
       }
       queue = [...batch, ...queue].slice(0, MAX_QUEUE);
       opens = Math.min(MAX_OPENS, opens + count);
+      taps = [...tapped, ...taps].slice(0, MAX_TAPS);
     }
   } finally {
     sending = false;
-    if (queue.length === 0 && opens === 0) stopTimer();
+    if (queue.length === 0 && opens === 0 && taps.length === 0) stopTimer();
   }
 }
 

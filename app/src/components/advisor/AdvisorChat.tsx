@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -60,6 +60,8 @@ function useKeyboardOpen(): boolean {
 
 /** The app-action check runs before the message shows: past this wait the advisor answers as usual. */
 const INTENT_WAIT_MS = 8000;
+/** M303: where a chat button that only opens a screen leads (the event page is built from the event's id). */
+const ACT_ROUTES: Record<string, Href> = { agenda: '/agenda' as Href, contact: '/contact' as Href, membership: '/membership', requests: '/requests' as Href };
 /** Closer than this to the newest message, the list follows new content; further up the member is reading. */
 const NEAR_END = 120;
 
@@ -234,9 +236,28 @@ export function AdvisorChat({ context, opening = null, onClearContext }: Props) 
       router.push({ pathname: '/service/[key]', params: { key: request.key, answers: JSON.stringify(request.answers) } });
       return;
     }
+    // M303: a button that only opens a screen (the event page, the agenda, «راسل الإدارة», the membership, «طلباتي»).
+    // A kind this build has no route for (a newer server) opens nothing.
+    if (request.kind === 'act' && request.button.kind !== 'run') {
+      const button = request.button;
+      const route = button.kind === 'event' ? (`/agenda/${button.eventId}` as Href) : (ACT_ROUTES[button.kind] as Href | undefined);
+      if (route) router.push(route);
+      return;
+    }
     if (actBusy) return;
     setActBusy(true);
     try {
+      // M303: the button that executes. The server runs what IT offered under this id (once) and answers the true
+      // outcome — done, or its own refusal sentence — which replaces the button; the event page, the agenda and
+      // «طلباتي» are refreshed so they show it at once.
+      if (request.kind === 'act') {
+        if (request.button.kind !== 'run') return;
+        const outcome = await advisorApi.act(request.button.id);
+        chat.replaceLocal(request.messageId, outcome.reply, outcome.action ? [outcome.action] : []);
+        void queryClient.invalidateQueries({ queryKey: ['agenda'] });
+        void queryClient.invalidateQueries({ queryKey: ['requests'] });
+        return;
+      }
       if (request.kind === 'hq_pick') {
         const result = await advisorApi.intent('', request.proposal);
         if (result.action) {
@@ -317,6 +338,7 @@ export function AdvisorChat({ context, opening = null, onClearContext }: Props) 
                   onQuickReply={(text) => void submit(text)}
                   onAct={(request) => void act(request)}
                   actBusy={actBusy}
+                  latest={item.message.id === lastReplyId}
                 />
               </View>
             )}

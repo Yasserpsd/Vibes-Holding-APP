@@ -22,10 +22,23 @@ export type ActiveUsers = { today: number; week: number; prevWeek: number; month
 /** M285: sums over the same rolling windows (screen views, app opens). */
 export type WindowSums = { week: number; prevWeek: number; month: number; prevMonth: number };
 
+/**
+ * M304: the sign-up steps the server counts itself (nothing typed is kept): a WhatsApp code sent to a NEW number,
+ * a number proven by its code, a sign-up form accepted.
+ */
+export type FunnelAct = 'number' | 'proved' | 'form';
+export const FUNNEL_ACTS: readonly FunnelAct[] = ['number', 'proved', 'form'];
+
 export type AnalyticsDayDoc = {
   screens: Record<string, number>;
   events: Partial<Record<EventKey, number>>;
   visitors: string[];
+  /** M304: the day's sign-up steps (absent on days before M304). */
+  funnel?: Partial<Record<FunnelAct, number>>;
+  /** M304: the day's visitors without a membership who opened the membership page (opaque keys, as `visitors`). */
+  memberPage?: string[];
+  /** M304: taps per home banner, keyed by the banner's id (its slot and a mark of its picture). */
+  banners?: Record<string, number>;
 };
 
 /** One day as the dashboard reads it: the visitors list stays inside the store. */
@@ -39,6 +52,8 @@ export type AnalyticsDay = {
 
 export const ANALYTICS_INDEX_KEY = 'analytics:index';
 export const analyticsDayKey = (day: string): string => `analytics:days:${day}`;
+/** M304: the first Riyadh day the sign-up steps were counted on; the funnel never reads a day before it. */
+export const FUNNEL_SINCE_KEY = 'analytics:funnelSince';
 
 const FLUSH_MS = 15_000;
 const KEEP_DAYS = 400;
@@ -46,9 +61,15 @@ const MAX_SCREENS_PER_DAY = 200;
 const MAX_VISITORS_PER_DAY = 20_000;
 const SCREEN_NAME = /^[a-z0-9/\[\]()._-]{1,64}$/i;
 
-type Pending = { screens: Map<string, number>; events: Map<EventKey, number>; visitors: Set<string> };
+/** M304: a home banner's id as the server hands it to the app — `home.slide.<door>.<n>~<picture mark>`. */
+const BANNER_ID = /^home\.slide\.[a-z-]{1,24}\.\d{1,2}~[a-f0-9]{8}$/;
+const MAX_BANNERS_PER_DAY = 80;
 
-const emptyPending = (): Pending => ({ screens: new Map(), events: new Map(), visitors: new Set() });
+type Pending = { screens: Map<string, number>; events: Map<EventKey, number>; visitors: Set<string>; funnel: Map<FunnelAct, number>; memberPage: Set<string>; banners: Map<string, number> };
+
+const emptyPending = (): Pending => ({ screens: new Map(), events: new Map(), visitors: new Set(), funnel: new Map(), memberPage: new Set(), banners: new Map() });
+
+export const isBannerId = (value: string): boolean => BANNER_ID.test(value);
 
 export const isScreenName = (value: string): boolean => SCREEN_NAME.test(value);
 
@@ -105,6 +126,26 @@ export class AnalyticsService {
     if (visitor) pending.visitors.add(visitor);
   }
 
+  /** M304: one sign-up step that the server saw succeed. */
+  funnel(act: FunnelAct, now = Date.now()): void {
+    const pending = this.day(now);
+    pending.funnel.set(act, (pending.funnel.get(act) ?? 0) + 1);
+  }
+
+  /** M304: a visitor without a membership opened the membership page (once a day per visitor). */
+  memberPage(visitor: string, now = Date.now()): void {
+    this.day(now).memberPage.add(visitor);
+  }
+
+  /** M304: taps on home banners carried by a batch. Ids that are not a banner's are dropped quietly. */
+  banners(ids: string[], now = Date.now()): void {
+    const pending = this.day(now);
+    for (const id of ids) {
+      if (!isBannerId(id)) continue;
+      pending.banners.set(id, (pending.banners.get(id) ?? 0) + 1);
+    }
+  }
+
   /** Merges the pending counts into their day documents; serialized, and never throws (analytics must not break a request). */
   flush(): Promise<void> {
     if (this.pending.size === 0) return Promise.resolve();
@@ -124,7 +165,7 @@ export class AnalyticsService {
   }
 
   private async merge(day: string, pending: Pending): Promise<void> {
-    const stored = (await this.deps.kv.get<AnalyticsDayDoc>(analyticsDayKey(day))) ?? { screens: {}, events: {}, visitors: [] };
+    const stored: AnalyticsDayDoc = (await this.deps.kv.get<AnalyticsDayDoc>(analyticsDayKey(day))) ?? { screens: {}, events: {}, visitors: [] };
     const screens: Record<string, number> = { ...stored.screens };
     for (const [screen, count] of pending.screens) {
       // A flood of unknown names never grows the document without bound: extra screens fold into one row.
@@ -138,8 +179,60 @@ export class AnalyticsService {
       if (visitors.size >= MAX_VISITORS_PER_DAY) break;
       visitors.add(visitor);
     }
-    await this.deps.kv.set(analyticsDayKey(day), { screens, events, visitors: [...visitors] } satisfies AnalyticsDayDoc);
+    // M304: the three additions are written only once they hold something, so older days keep their shape.
+    const funnel: NonNullable<AnalyticsDayDoc['funnel']> = { ...stored.funnel };
+    for (const [act, count] of pending.funnel) funnel[act] = (funnel[act] ?? 0) + count;
+    const memberPage = new Set(Array.isArray(stored.memberPage) ? stored.memberPage : []);
+    for (const visitor of pending.memberPage) {
+      if (memberPage.size >= MAX_VISITORS_PER_DAY) break;
+      memberPage.add(visitor);
+    }
+    const banners: Record<string, number> = { ...stored.banners };
+    for (const [id, count] of pending.banners) {
+      // Invented ids never grow the document without bound.
+      if (banners[id] === undefined && Object.keys(banners).length >= MAX_BANNERS_PER_DAY) continue;
+      banners[id] = (banners[id] ?? 0) + count;
+    }
+    const doc: AnalyticsDayDoc = { screens, events, visitors: [...visitors] };
+    if (Object.keys(funnel).length) doc.funnel = funnel;
+    if (memberPage.size) doc.memberPage = [...memberPage];
+    if (Object.keys(banners).length) doc.banners = banners;
+    await this.deps.kv.set(analyticsDayKey(day), doc);
+    if (doc.funnel || doc.memberPage) await this.markFunnelStart(day);
     await this.index(day);
+  }
+
+  private funnelStart: string | null = null;
+
+  /** M304: remembers the first day a sign-up step was counted on (written once, moved back only by an earlier day). */
+  private async markFunnelStart(day: string): Promise<void> {
+    if (this.funnelStart && this.funnelStart <= day) return;
+    const stored = (await this.deps.kv.get<{ day: string }>(FUNNEL_SINCE_KEY))?.day ?? null;
+    if (stored && stored <= day) {
+      this.funnelStart = stored;
+      return;
+    }
+    await this.deps.kv.set(FUNNEL_SINCE_KEY, { day });
+    this.funnelStart = day;
+  }
+
+  /** M304: the first day the sign-up steps were counted on, or null while nothing was counted yet. */
+  async funnelSince(): Promise<string | null> {
+    await this.flush();
+    await this.chain;
+    return (await this.deps.kv.get<{ day: string }>(FUNNEL_SINCE_KEY))?.day ?? null;
+  }
+
+  /** M304: the stored documents of the last `days` Riyadh days, oldest first (a day nothing happened on is null). */
+  async stored(days: number, now = Date.now()): Promise<{ day: string; doc: AnalyticsDayDoc | null }[]> {
+    await this.flush();
+    await this.chain;
+    const out: { day: string; doc: AnalyticsDayDoc | null }[] = [];
+    for (let back = days - 1; back >= 0; back -= 1) {
+      const day = riyadhDay(now - back * 86_400_000);
+      out.push({ day, doc: await this.deps.kv.get<AnalyticsDayDoc>(analyticsDayKey(day)) });
+    }
+    return out;
   }
 
   /** The list of recorded days (kv cannot list keys); days beyond the keep window are deleted with their documents. */

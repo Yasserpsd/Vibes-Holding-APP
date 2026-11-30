@@ -1,0 +1,22 @@
+[
+  {
+    "name": "club_verify_number",
+    "language": "ar",
+    "category": "UTILITY",
+    "header": "Investors Club | توثيق الحساب",
+    "body": "مرحبًا {{1}}، يحتاج حسابك في Investors Club إلى توثيق رقم جوالك على واتساب لإتمام الدخول. افتح التطبيق واتبع خطوة التوثيق.",
+    "bodyExamples": [
+      "أحمد"
+    ]
+  },
+  {
+    "name": "club_verify_number",
+    "language": "en",
+    "category": "UTILITY",
+    "header": "Investors Club | Account verification",
+    "body": "Hi {{1}}, your Investors Club account needs your mobile number verified on WhatsApp to complete sign-in. Open the app and follow the verification step.",
+    "bodyExamples": [
+      "Ahmed"
+    ]
+  }
+]

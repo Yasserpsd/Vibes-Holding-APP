@@ -12,7 +12,7 @@ import type { IoniconName } from '@/lib/icons';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, spacing, typography } from '@/theme/tokens';
 
-const ICONS: Record<RenewalNotice['kind'], IoniconName> = { hours: 'time-outline', renew14: 'ribbon-outline', renew3: 'ribbon-outline', ended: 'ribbon-outline' };
+const ICONS: Record<RenewalNotice['kind'], IoniconName> = { hours: 'time-outline', renew14: 'ribbon-outline', renew3: 'ribbon-outline', ended: 'ribbon-outline', anniversary: 'sparkles-outline' };
 
 /**
  * M299: the trace a membership reminder leaves in the inbox — the notification's own words, for as long as it still
@@ -60,6 +60,28 @@ export function RecapDoor() {
             <Ionicons name={chevronForward()} size={16} color={colors.goldText} />
           </View>
           <Text style={styles.body}>{t('membership.recap.door')}</Text>
+        </GlassCard>
+      </PressScale>
+    </FadeInView>
+  );
+}
+
+/** M305: the membership page's door to «عامك مع النادي», once the membership is a few months old (the server decides). */
+export function YearDoor() {
+  const router = useRouter();
+  const { status } = useAuth();
+  const { data } = useRenewal(status === 'signedIn');
+  if (!data?.year) return null;
+  return (
+    <FadeInView offset={10}>
+      <PressScale onPress={() => router.push('/recap?view=year' as Href)} accessibilityLabel={t('membership.year.title')}>
+        <GlassCard style={styles.card}>
+          <View style={styles.head}>
+            <Ionicons name="people-outline" size={20} color={colors.goldText} />
+            <Text style={styles.title}>{t('membership.year.title')}</Text>
+            <Ionicons name={chevronForward()} size={16} color={colors.goldText} />
+          </View>
+          <Text style={styles.body}>{t('membership.year.door')}</Text>
         </GlassCard>
       </PressScale>
     </FadeInView>

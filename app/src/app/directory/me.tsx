@@ -9,7 +9,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
 import { Chip } from '@/components/Chip';
-import { MemberCard, ShareChips } from '@/components/directory/DirectoryParts';
+import { EmailShare, MemberCard } from '@/components/directory/DirectoryParts';
 import { FormField } from '@/components/FormField';
 import { GlassCard } from '@/components/lux';
 import { LockedNotice } from '@/components/LockedNotice';
@@ -65,7 +65,7 @@ function MyCard({ data }: { data: MyDirectory }) {
   const interests = useInterests();
   const [headline, setHeadline] = useState(data.profile?.headline ?? '');
   const [picked, setPicked] = useState<string[]>(data.profile?.interests ?? []);
-  const [share, setShare] = useState<ShareChoice>(data.profile?.share ?? { whatsapp: false, email: false });
+  const [share, setShare] = useState<ShareChoice>(data.profile?.share ?? { email: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [headlineError, setHeadlineError] = useState<string | null>(null);
@@ -167,7 +167,10 @@ function MyCard({ data }: { data: MyDirectory }) {
         </View>
       ) : null}
 
-      <ShareChips label={t('directory.me.share')} value={share} onChange={setShare} />
+      <EmailShare label={t('directory.me.share')} value={share} onChange={setShare} />
+
+      {/* M295b: said before he commits, always in sight — an acceptance passes his WhatsApp number without a tick. */}
+      <Notice tone="info" text={t(data.numberPasses ? 'directory.me.numberNote' : 'directory.me.numberMissing')} />
 
       <AppButton label={t(data.listed ? 'directory.me.update' : 'directory.me.save')} icon="checkmark-circle-outline" loading={busy} onPress={save} />
       {data.listed ? <AppButton label={t('directory.me.leave')} variant="outline" icon="exit-outline" disabled={busy} onPress={confirmLeave} /> : null}

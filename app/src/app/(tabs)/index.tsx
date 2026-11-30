@@ -26,6 +26,7 @@ import { GlassCard, GoldGradient, GoldHairline } from '@/components/lux';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
 import { FounderHomeCard } from '@/components/FounderHomeCard';
 import { DirectoryHomeCard } from '@/components/DirectoryHomeCard';
+import { HomeSearchButton } from '@/components/HomeSearchButton';
 import { MembershipBenefitsBlock } from '@/components/MembershipBenefitsBlock';
 import { MembershipHomeCard } from '@/components/MembershipGate';
 import { entranceDelay, FadeInView, Floating, PressScale, SkeletonCards } from '@/components/motion';
@@ -46,6 +47,7 @@ import { StateView } from '@/components/StateView';
 import { VideoCard } from '@/components/VideoCard';
 import { t } from '@/i18n';
 import { chevronForward, textStart } from '@/i18n/direction';
+import { reportBannerTap } from '@/lib/analytics';
 import { iconFor, type IoniconName } from '@/lib/icons';
 import { sized } from '@/lib/imageUrl';
 import { playVideo } from '@/lib/player';
@@ -415,6 +417,8 @@ export default function HomeScreen() {
       <WorkshopAdPopup />
       {/* The hero leads for everyone; after it the blocks follow the persona's order (M74). */}
       <View style={styles.hero}>
+        {/* M302: the search icon sits INSIDE the hero's corner, level with the emblem — nothing is added above the hero. */}
+        <HomeSearchButton />
         {/* Perf (owner, 2026-10-19): the dust and neon-pulse loops left the home — they ran forever
             alongside every other animation and dragged weaker phones. The floating emblem stays. */}
         <FadeInView offset={12}>
@@ -497,6 +501,8 @@ function HomeSlides() {
   if (!slides.length) return <HqBanner />;
   const open = (url: string) => {
     const slide = slides.find((entry) => entry.url === url);
+    // M304: the dashboard counts the taps per banner (the banner's id alone, guests too).
+    if (slide) reportBannerTap(slide.id);
     if (slide) router.push(slide.route as Href);
   };
   return (

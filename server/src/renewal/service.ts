@@ -2,16 +2,31 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { toMe, type Me, type Membership } from '../auth/service.js';
 import type { SessionRecord } from '../auth/sessions.js';
-import type { HqWallet } from '../hq/service.js';
+import type { HqWallet, PublicVisit } from '../hq/service.js';
 import type { HubClient, HubContact } from '../hub/types.js';
 import type { AppLang } from '../lang.js';
 import { arabicDay, englishDay } from '../mail/notify.js';
-import { isPartner } from '../membership/partner.js';
 import type { PurchaseEvent } from '../membership/service.js';
 import type { PushMessage, PushOutcome } from '../push/service.js';
 import type { MemberRequest } from '../requests/model.js';
 import { DAY_MS, riyadhDay, riyadhDayStart, riyadhHour } from '../riyadh.js';
 import type { KV } from '../store.js';
+import {
+  ANNIVERSARY_LATE_DAYS,
+  ANNIVERSARY_TRACE_DAYS,
+  anniversaryNear,
+  anniversaryWords,
+  dayGap,
+  membershipStart,
+  YEAR_MIN_DAYS,
+  YEAR_ORDER,
+  YEAR_SCREEN,
+  yearLineText,
+  yearShareText,
+  yearWindow,
+  type Anniversary,
+  type YearLineKey,
+} from './year.js';
 
 /**
  * M299 «قبل التجديد» (approved queue of 2026-11-29), three things on the membership's end date:
@@ -30,6 +45,11 @@ import type { KV } from '../store.js';
  *  - each reminder once per membership period (the period is named by its end date);
  *  - the day and the reminder are written BEFORE the push leaves: a crash means no notice, never two;
  *  - an expired membership gets only «انتهت عضويتك», within a week of the end; never (b) or (c).
+ *
+ * M305 adds, on the same sweep, trace and counting (the words and the dates are in `year.ts`):
+ *  (d) the anniversary greeting — once a year on the day the membership began, to a membership that is running
+ *      (honorary and Success Partners too); it loses the day to any reminder above and is then not sent later;
+ *  (e) «عامك مع النادي» — the member's year, the recap's own numbers, with a text he can share.
  */
 export const RENEWAL_KEY = 'renewal:state';
 /** The daily sweep's hour in Riyadh — clear of the workshop reminder (09:00) and the daily projects (12:00, 20:00). */
@@ -49,15 +69,18 @@ const RECHECK_DAYS = 7;
 export const RENEWAL_PUSH_TYPE = 'renewal';
 export const RENEWAL_PUSH_KIND = 'membership' as const;
 
-export type ReminderKind = 'hours' | 'renew14' | 'renew3' | 'ended';
+export type ReminderKind = 'hours' | 'renew14' | 'renew3' | 'ended' | 'anniversary';
 /** Most urgent first: what goes out when several are due on the same day. */
 const PRIORITY: ReminderKind[] = ['ended', 'renew3', 'renew14', 'hours'];
 
-type StoredNotice = { kind: ReminderKind; end: string; at: string; hours?: number };
+/** `end` names the period the notice belongs to: the membership's end date, and for the greeting the anniversary's own day. */
+type StoredNotice = { kind: ReminderKind; end: string; at: string; hours?: number; years?: number };
 type MemberRow = {
   /** The hub's end date at the last check (null = no dated membership). */
   end: string | null;
   checkedDay: string;
+  /** M305: the day the membership began, as derived from the hub's answer at the last check (null = not known). */
+  since?: string | null;
   /** Reminder → the period (end date) it was spent on: sent, or dropped as backlog. */
   sent: Partial<Record<ReminderKind, string>>;
   /** What was really sent: the inbox trace. */
@@ -66,7 +89,7 @@ type MemberRow = {
 type State = { lastDay: string | null; members: Record<string, MemberRow> };
 
 export type RenewalNotice = { id: string; kind: ReminderKind; title: string; body: string; screen: string; at: string };
-export type RenewalOverview = { recap: boolean; daysLeft: number | null; endDate: string | null; notices: RenewalNotice[] };
+export type RenewalOverview = { recap: boolean; /** M305: «عامك مع النادي» is offered (a running membership that is a few months old). */ year: boolean; daysLeft: number | null; endDate: string | null; notices: RenewalNotice[] };
 export type RecapLineKey = 'meetups' | 'hqVisits' | 'hqHours' | 'partnerships' | 'projects' | 'services' | 'days';
 export type Recap = {
   available: boolean;
@@ -76,6 +99,22 @@ export type Recap = {
   lines: { key: RecapLineKey; count: number }[];
   /** The one renewal action: always the in-app membership page. */
   action: { screen: '/membership' };
+};
+/** M305 «عامك مع النادي»: the member's own numbers since `from`, each with its words; `share` is the text he may send out. */
+export type YearPage = {
+  available: boolean;
+  /** The greeting's words while the anniversary is near, else null. */
+  greeting: { title: string; body: string } | null;
+  /** The day the membership began, and the day the numbers start. */
+  since: string | null;
+  from: string | null;
+  years: number;
+  /** Only what is above zero; an empty list = nothing recorded yet. */
+  lines: { key: YearLineKey; count: number; text: string }[];
+  /** null when there is nothing to tell yet. */
+  share: { text: string } | null;
+  /** A paid membership in its last weeks: the page may point to the in-app membership page. Never for honorary or Success Partners. */
+  renew: boolean;
 };
 export type SweepResult = { ran: boolean; checked: number; sent: { contactId: number; kind: ReminderKind }[] };
 
@@ -89,13 +128,15 @@ type Deps = {
   log: FastifyBaseLogger;
   hub: Pick<HubClient, 'call'>;
   push: PushLike;
-  hq: { wallet(me: Me): Promise<HqWallet> };
+  hq: { wallet(me: Me): Promise<HqWallet>; myVisits(contactId: number, now?: number): Promise<PublicVisit[]> };
   requests: { timeline(contactId: number): Promise<MemberRequest[]> };
   /** Store events, newest first (membership/service.ts `list`). */
   purchases: () => Promise<PurchaseEvent[]>;
   /** How many Projects Bank projects this member opened; 0 when the bridge cannot say. */
   unlocked: (session: SessionRecord) => Promise<number>;
   enabled: () => boolean;
+  /** M305: the day each of this member's directory introductions was accepted (M295); absent = that line is not told. */
+  introductions?: (me: Me) => Promise<string[]>;
 };
 
 /** Store events that leave an automatic renewal running; a later cancellation or expiry ends it. */
@@ -130,7 +171,7 @@ function leftTitleAr(left: number): string {
   return `باقٍ ${left} أيام على نهاية عضويتك`;
 }
 
-type Facts = { end: string; left: number; hours: number };
+type Facts = { end: string; left: number; hours: number; years?: number };
 
 /** The words of one reminder: formal Arabic or English, no price, no link, and a screen inside the app. */
 export function renewalMessage(kind: ReminderKind, lang: AppLang, facts: Facts): PushMessage {
@@ -141,6 +182,8 @@ function wordsOf(kind: ReminderKind, lang: AppLang, facts: Facts): PushMessage {
   const en = lang === 'en';
   const day = en ? englishDay(facts.end) : arabicDay(facts.end);
   const data = (screen: string): Record<string, string> => ({ type: RENEWAL_PUSH_TYPE, kind, screen });
+  // M305: the anniversary greeting opens the year page.
+  if (kind === 'anniversary') return { ...anniversaryWords(lang, facts.years ?? 1), data: data(YEAR_SCREEN) };
   if (kind === 'hours') {
     return en
       ? {
@@ -266,6 +309,7 @@ export class RenewalService {
       const me = toMe(contact);
       const current: MemberRow = row ?? emptyRow();
       current.end = me.membership.endDate;
+      current.since = membershipStart(contact);
       current.checkedDay = today;
       state.members[String(contactId)] = current;
       const due = await this.dueKinds(me, current, now, async () => {
@@ -273,13 +317,20 @@ export class RenewalService {
         return autoRenews(contactId, purchases);
       });
       const end = me.membership.endDate;
-      if (!due.kinds.length || !end) continue;
-      const kind = PRIORITY.find((entry) => due.kinds.includes(entry));
+      // M305: the anniversary is spent on its day whoever takes the day — the greeting itself, or a more urgent reminder.
+      const greeting = this.greetingDue(me, current, today);
+      if (greeting) current.sent.anniversary = greeting.date;
+      const reminder = end ? PRIORITY.find((entry) => due.kinds.includes(entry)) : undefined;
+      const kind: ReminderKind | undefined = reminder ?? (greeting ? 'anniversary' : undefined);
       if (!kind) continue;
       // The whole backlog is spent with this one notice.
-      for (const entry of due.kinds) current.sent[entry] = end;
-      const facts: Facts = { end, left: daysUntilEnd(end, now), hours: due.hours };
-      current.notices = [{ kind, end, at: new Date(now).toISOString(), ...(kind === 'hours' ? { hours: due.hours } : {}) }, ...current.notices].slice(0, 6);
+      if (end) for (const entry of due.kinds) current.sent[entry] = end;
+      const period = reminder && end ? end : (greeting?.date ?? '');
+      const facts: Facts = { end: period, left: end ? daysUntilEnd(end, now) : 0, hours: due.hours, years: greeting?.years };
+      current.notices = [
+        { kind, end: period, at: new Date(now).toISOString(), ...(kind === 'hours' ? { hours: due.hours } : {}), ...(kind === 'anniversary' ? { years: greeting?.years ?? 1 } : {}) },
+        ...current.notices,
+      ].slice(0, 6);
       await this.save(state);
       try {
         await this.deps.push.sendTo(contactId, (lang) => renewalMessage(kind, lang, facts));
@@ -298,9 +349,25 @@ export class RenewalService {
     if (!row.checkedDay) return true;
     const age = Math.round((riyadhDayStart(today) - riyadhDayStart(row.checkedDay)) / DAY_MS);
     if (age >= RECHECK_DAYS) return true;
+    // M305: on the anniversary the hub is asked that day, so nobody is greeted on a week-old answer.
+    if (row.since) {
+      const near = anniversaryNear(row.since, today, ANNIVERSARY_LATE_DAYS);
+      if (near && row.sent.anniversary !== near.date) return true;
+    }
     if (!row.end) return false;
     const left = daysUntilEnd(row.end, now);
     return left <= HOURS_DAYS + 1 && left > -ENDED_GRACE_DAYS - 1;
+  }
+
+  /**
+   * M305: the anniversary greeting is due — the membership is running (an expired, revoked or never-activated one
+   * gets none), the day it began is known, and its anniversary is today or passed no more than
+   * ANNIVERSARY_LATE_DAYS ago (a server that was down longer skips it for this year).
+   */
+  private greetingDue(me: Me, row: MemberRow, today: string): Anniversary | null {
+    if (me.membership.status !== 'active' || !row.since) return null;
+    const near = anniversaryNear(row.since, today, ANNIVERSARY_LATE_DAYS);
+    return near && row.sent.anniversary !== near.date ? near : null;
   }
 
   /** The reminders this member has not had for this period and whose day has come. */
@@ -335,22 +402,102 @@ export class RenewalService {
   }
 
   /** The membership page and the inbox: is the recap offered now, and the notices that still stand. */
-  async overview(me: Me, lang: AppLang, now = Date.now()): Promise<RenewalOverview> {
+  async overview(me: Me, lang: AppLang, now = Date.now(), startOf?: () => Promise<string | null>): Promise<RenewalOverview> {
     const membership = me.membership;
     const end = membership.endDate;
     const dated = Boolean(end) && membership.kind !== 'honorary';
     const left = dated && end ? daysUntilEnd(end, now) : null;
     const active = membership.status === 'active';
     const row = (await this.load()).members[String(me.id)];
+    const today = riyadhDay(now);
     const notices: RenewalNotice[] = [];
     for (const notice of row?.notices ?? []) {
+      // M305: the greeting stands for a week after the anniversary, while the membership is running.
+      if (notice.kind === 'anniversary') {
+        const age = dayGap(notice.end, today);
+        if (!active || age < 0 || age > ANNIVERSARY_TRACE_DAYS) continue;
+        const words = renewalMessage('anniversary', lang, { end: notice.end, left: 0, hours: 0, years: notice.years ?? 1 });
+        notices.push({ id: `anniversary:${notice.end}`, kind: 'anniversary', title: words.title, body: words.body, screen: YEAR_SCREEN, at: notice.at });
+        continue;
+      }
       if (!end || notice.end !== end || left === null) continue;
       const stands = notice.kind === 'ended' ? membership.status === 'expired' && left > -2 * ENDED_GRACE_DAYS : active && left > 0;
       if (!stands) continue;
       const message = renewalMessage(notice.kind, lang, { end, left, hours: notice.hours ?? 0 });
       notices.push({ id: `${notice.kind}:${notice.end}`, kind: notice.kind, title: message.title, body: message.body, screen: message.data?.screen ?? '/membership', at: notice.at });
     }
-    return { recap: active && left !== null && left > 0 && left <= RECAP_WINDOW_DAYS, daysLeft: active ? left : null, endDate: dated ? end : null, notices: notices.slice(0, 2) };
+    // M305: the year page is offered to a running membership that is a few months old. The first day is the one the
+    // sweep derived from the hub; an account the sweep has not met yet (no device) is asked about once, here.
+    let since = active ? (row?.since ?? null) : null;
+    if (active && row?.since === undefined && startOf) since = await startOf().catch(() => null);
+    const year = Boolean(since) && dayGap(since as string, today) >= YEAR_MIN_DAYS;
+    return { recap: active && left !== null && left > 0 && left <= RECAP_WINDOW_DAYS, year, daysLeft: active ? left : null, endDate: dated ? end : null, notices: notices.slice(0, 2) };
+  }
+
+  /** What the timeline and the Projects Bank hold for this member since `since` (null = everything): the recap's and the year's one counting. */
+  private async activity(session: SessionRecord, me: Me, since: number | null): Promise<Record<'meetups' | 'hqVisits' | 'partnerships' | 'services' | 'projects', number>> {
+    const [timeline, projects] = await Promise.all([this.deps.requests.timeline(me.id).catch(() => [] as MemberRequest[]), this.deps.unlocked(session).catch(() => 0)]);
+    const mine = timeline.filter((entry) => entry.contactId === me.id && (since === null || Date.parse(entry.createdAt) >= since));
+    const live = (entry: MemberRequest): boolean => entry.status !== 'rejected' && entry.status !== 'cancelled';
+    return {
+      // A confirmed seat at an event, a workshop registration that was not turned down.
+      meetups: mine.filter((entry) => (entry.kind === 'agenda' && entry.status === 'done') || (entry.kind === 'workshop' && live(entry))).length,
+      hqVisits: mine.filter((entry) => entry.kind === 'hq' && entry.status === 'done').length,
+      partnerships: mine.filter((entry) => entry.kind === 'golden' && live(entry)).length,
+      services: mine.filter((entry) => entry.kind === 'service' && live(entry)).length,
+      projects,
+    };
+  }
+
+  /**
+   * M305 (e) «عامك مع النادي»: the recap's numbers for the membership year (`yearWindow`), plus the introductions
+   * the directory holds, each only when above zero. A running membership of any kind whose first day is known and
+   * that is YEAR_MIN_DAYS old; an expired or unactivated one has no year page. Two numbers follow the window by
+   * their own dates: the HQ hours are summed from his confirmed bookings (the wallet resets with every period), and
+   * the opened projects — a count the bridge gives without dates — are told only while the window still starts at
+   * the membership's first day.
+   */
+  async year(session: SessionRecord, contact: HubContact, lang: AppLang, now = Date.now()): Promise<YearPage> {
+    const me = toMe(contact);
+    const membership = me.membership;
+    const closed: YearPage = { available: false, greeting: null, since: null, from: null, years: 0, lines: [], share: null, renew: false };
+    const start = membershipStart(contact);
+    const today = riyadhDay(now);
+    if (membership.status !== 'active' || !start || dayGap(start, today) < YEAR_MIN_DAYS) return closed;
+    const window = yearWindow(start, today);
+    const from = riyadhDayStart(window.from);
+    const inside = (at: string | null | undefined): boolean => {
+      const time = Date.parse(String(at ?? ''));
+      return Number.isFinite(time) && time >= from && time <= now;
+    };
+    const [base, visits, introduced] = await Promise.all([
+      this.activity(session, me, from),
+      this.deps.hq.myVisits(me.id, now).catch(() => [] as PublicVisit[]),
+      this.deps.introductions ? this.deps.introductions(me).catch(() => [] as string[]) : Promise.resolve([] as string[]),
+    ]);
+    const counts: Record<YearLineKey, number> = {
+      introductions: introduced.filter((at) => inside(at)).length,
+      meetups: base.meetups,
+      hqVisits: base.hqVisits,
+      hqHours: visits.filter((visit) => visit.status === 'confirmed' && visit.space && inside(visit.createdAt)).reduce((sum, visit) => sum + Math.max(1, visit.hours ?? 1), 0),
+      partnerships: base.partnerships,
+      projects: window.whole ? base.projects : 0,
+      services: base.services,
+    };
+    const lines = YEAR_ORDER.filter((key) => Number.isFinite(counts[key]) && counts[key] > 0).map((key) => ({ key, count: Math.floor(counts[key]), text: yearLineText(key, lang) }));
+    const near = anniversaryNear(start, today, ANNIVERSARY_TRACE_DAYS);
+    const end = membership.endDate;
+    const left = end ? daysUntilEnd(end, now) : null;
+    return {
+      available: true,
+      greeting: near ? anniversaryWords(lang, near.years, true) : null,
+      since: start,
+      from: window.from,
+      years: window.years,
+      lines,
+      share: lines.length ? { text: yearShareText(lang, { name: me.name, since: start, lines }) } : null,
+      renew: membership.kind === 'annual' && left !== null && left >= 0 && left <= RECAP_WINDOW_DAYS,
+    };
   }
 
   /**
@@ -364,24 +511,14 @@ export class RenewalService {
     const closed: Recap = { available: false, endDate: null, daysLeft: null, lines: [], action: { screen: '/membership' } };
     if (membership.status !== 'active' || membership.kind === 'honorary' || !end) return closed;
     const left = daysUntilEnd(end, now);
-    // When the membership began: the Success Partners year from its own day, a paid one from its end minus its days.
-    const partnerSince = isPartner(contact) && contact.partner_since ? riyadhDayStart(contact.partner_since) : null;
-    const since = partnerSince ?? (contact.member_days > 0 ? riyadhDayStart(end) - contact.member_days * DAY_MS : null);
-    const [timeline, wallet, projects] = await Promise.all([
-      this.deps.requests.timeline(me.id).catch(() => [] as MemberRequest[]),
-      this.deps.hq.wallet(me).catch(() => null),
-      this.deps.unlocked(session).catch(() => 0),
-    ]);
-    const mine = timeline.filter((entry) => entry.contactId === me.id && (since === null || Date.parse(entry.createdAt) >= since));
-    const live = (entry: MemberRequest): boolean => entry.status !== 'rejected' && entry.status !== 'cancelled';
+    // When the membership began: the Success Partners year from its own day, a paid one from its end minus its days
+    // (`membershipStart`, the one derivation the greeting and the year page use too).
+    const start = membershipStart(contact);
+    const since = start ? riyadhDayStart(start) : null;
+    const [base, wallet] = await Promise.all([this.activity(session, me, since), this.deps.hq.wallet(me).catch(() => null)]);
     const counts: Record<RecapLineKey, number> = {
-      // A confirmed seat at an event, a workshop registration that was not turned down.
-      meetups: mine.filter((entry) => (entry.kind === 'agenda' && entry.status === 'done') || (entry.kind === 'workshop' && live(entry))).length,
-      hqVisits: mine.filter((entry) => entry.kind === 'hq' && entry.status === 'done').length,
+      ...base,
       hqHours: wallet?.used ?? 0,
-      partnerships: mine.filter((entry) => entry.kind === 'golden' && live(entry)).length,
-      projects,
-      services: mine.filter((entry) => entry.kind === 'service' && live(entry)).length,
       days: since === null ? 0 : Math.max(0, Math.floor((now - since) / DAY_MS)),
     };
     const order: RecapLineKey[] = ['meetups', 'hqVisits', 'hqHours', 'partnerships', 'projects', 'services', 'days'];

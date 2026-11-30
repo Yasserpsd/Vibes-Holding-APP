@@ -11,7 +11,7 @@ import { ClampText } from '@/components/ClampText';
 import { MembershipStatusCard } from '@/components/MembershipStatusCard';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
 import { PaperCard } from '@/components/paper';
-import { RecapDoor } from '@/components/RenewalNotices';
+import { RecapDoor, YearDoor } from '@/components/RenewalNotices';
 import { Screen } from '@/components/Screen';
 import { SetBanner } from '@/components/SlotBanner';
 import { StateView } from '@/components/StateView';
@@ -87,6 +87,8 @@ export default function MembershipScreen() {
       </FadeInView>
       {/* M299: in the membership's last weeks, the door to «حصاد عضويتك» (renders nothing otherwise). */}
       <RecapDoor />
+      {/* M305: once the membership is a few months old, the door to «عامك مع النادي» (renders nothing otherwise). */}
+      <YearDoor />
       {status === 'signedIn' ? (
         <FadeInView delay={entranceDelay(2)}>
           <StorePurchaseCard title={data.title} />

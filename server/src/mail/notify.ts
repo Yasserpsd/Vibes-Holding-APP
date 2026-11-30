@@ -640,6 +640,25 @@ export class Notifier {
     ]);
   }
 
+  /**
+   * M304: yesterday's share of refused sign-in, sign-up and password-reset tries stood well above the days before.
+   * One mail a morning at most (the funnel service decides); figures and causes only — no member is named.
+   */
+  signinStumbles(report: { day: string; share: number; baseline: number; baselineDays: number; tries: number; refused: number; steps: { label: string; tries: number; refused: number }[]; reasons: { label: string; step: string; count: number }[] }): void {
+    this.dispatch(`⚠️ ارتفاع تعثّر الدخول والتسجيل أمس: ${report.share}% (المتوسط ${report.baseline}%)`, [
+      `توقفت أمس (${report.day}) ${report.refused} محاولة من ${report.tries} عند تسجيل الدخول أو إنشاء الحساب أو استعادة كلمة المرور في ${APP_NAME}.`,
+      `نسبة التوقف أمس: ${report.share}% · متوسط الأيام السابقة (${report.baselineDays}): ${report.baseline}%`,
+      '',
+      'حسب الخطوة:',
+      ...report.steps.map((step) => `${step.label}: توقفت ${step.refused} من ${step.tries}`),
+      '',
+      'أكثر الأسباب:',
+      ...report.reasons.map((reason) => `${reason.count} × ${reason.label}${reason.step ? ` (${reason.step})` : ''}`),
+      '',
+      'التفاصيل في لوحة التحكم: قسم «أسباب تعثّر التسجيل». الأرقام أعداد فقط، ولا يُحفظ اسم ولا بريد ولا رقم جوال.',
+    ]);
+  }
+
   cardReceivedByMember(request: { name: string; phone: string; email: string; cardNumber: string; method?: 'pickup' | 'delivery'; replacement?: boolean }): void {
     this.dispatch(`العضو أكد استلام كارت العضوية: ${request.name}`, [
       request.method === 'pickup'
@@ -653,12 +672,37 @@ export class Notifier {
   }
 
   /**
+   * M295b (owner, 2026-11-30: «عايز إيميل مع كل طلب جديد كمان»): a member sent an introduction request from the
+   * members directory. One mail per request, when it is sent: who asked and whom (name, membership number, category
+   * and job of each), his note and the time. Like the acceptance mail it carries no phone and no e-mail of either.
+   */
+  introductionRequested(mail: { id: string; at: string; from: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }; to: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }; note: string }): void {
+    const side = (label: string, person: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }): string[] =>
+      [`${label}: ${person.name || '—'}`, person.cardNumber ? `رقم العضوية: ${person.cardNumber}` : '', [person.personaLabel, person.jobTitle].filter(Boolean).join(' · ')].filter(Boolean);
+    this.dispatch(`طلب تعارف جديد: ${mail.from.name} ← ${mail.to.name}`, [
+      `أرسل عضو طلب تعارف إلى عضو آخر من دليل الأعضاء في ${APP_NAME}.`,
+      'الطلب بانتظار رد العضو، ولا يصل أيًّا منهما رقم الآخر قبل القبول.',
+      '',
+      ...side('صاحب الطلب', mail.from),
+      '',
+      ...side('العضو المطلوب التعارف معه', mail.to),
+      mail.note ? '' : null,
+      mail.note ? `رسالة صاحب الطلب: ${mail.note}` : null,
+      '',
+      `وقت الطلب: ${riyadhDateTime(mail.at)} (الرياض)`,
+      `رقم الطلب: ${mail.id}`,
+      'المتابعة في لوحة الإدارة: قسم «دليل الأعضاء». يصلكم بريد آخر عند قبول الطلب.',
+    ]);
+  }
+
+  /**
    * M295: an introduction request was accepted in the members directory. The team is told of every acceptance so it
    * can make the introduction itself; the mail names both members by name and membership number (their full records
    * open from the dashboard) and says which contact detail each one chose to pass — never the detail itself.
    */
   introductionAccepted(mail: { id: string; from: { name: string; cardNumber: string; personaLabel: string; jobTitle: string; shared: string[] }; to: { name: string; cardNumber: string; personaLabel: string; jobTitle: string; shared: string[] }; note: string }): void {
-    const passed = (shared: string[]): string => (shared.length ? shared.map((item) => (item === 'whatsapp' ? 'رقم واتساب' : 'البريد الإلكتروني')).join(' و') : 'لم يختر مشاركة وسيلة تواصل');
+    // M295b: the WhatsApp number passes by itself; a side passes nothing only when its account holds no proven number.
+    const passed = (shared: string[]): string => (shared.length ? shared.map((item) => (item === 'whatsapp' ? 'رقم واتساب' : 'البريد الإلكتروني')).join(' و') : 'لا شيء: لا يوجد في حسابه رقم موثّق على واتساب');
     const side = (label: string, person: { name: string; cardNumber: string; personaLabel: string; jobTitle: string; shared: string[] }): string[] => [
       `${label}: ${person.name || '—'}`,
       person.cardNumber ? `رقم العضوية: ${person.cardNumber}` : '',
@@ -668,7 +712,7 @@ export class Notifier {
     const direct = mail.from.shared.length > 0 && mail.to.shared.length > 0;
     this.dispatch(`قبول طلب تعارف: ${mail.from.name} ← ${mail.to.name}`, [
       `قبل عضو طلب تعارف وصله من دليل الأعضاء في ${APP_NAME}.`,
-      direct ? 'اختار كل طرف وسيلة تواصل تصل الآخر، ويمكنهما التواصل مباشرة.' : 'أحد الطرفين لم يختر مشاركة وسيلة تواصل: يتولى فريق النادي التعريف بينهما.',
+      direct ? 'وصل كل طرف رقم الآخر على واتساب تلقائيًا، ويمكنهما التواصل مباشرة.' : 'أحد الطرفين لا يوجد في حسابه رقم موثّق على واتساب: يتولى فريق النادي التعريف بينهما.',
       '',
       ...side('صاحب الطلب', mail.from),
       '',
@@ -751,6 +795,23 @@ export class Notifier {
       `رقم التسجيل: ${registration.id}`,
       '',
       'القائمة الكاملة في لوحة الإدارة: قسم «أجندة النادي» — افتح الفعالية لترى كل المسجّلين.',
+    ]);
+  }
+
+  /** M301: a member asked to bring a guest to an event; the team approves or declines from the event's sheet. */
+  agendaGuestRequested(request: { hostName: string; hostPhone: string; guestName: string; guestPhone: string }, event: { title: string; date: string; time: string }): void {
+    this.dispatch(`طلب دعوة ضيف: ${event.title} — ${request.hostName || '—'}`, [
+      `طلب أحد الأعضاء اصطحاب ضيف إلى فعالية من «أجندة النادي» في ${APP_NAME}. الطلب بانتظار قرار الإدارة.`,
+      '',
+      `الفعالية: ${event.title}`,
+      `الموعد: ${event.date}${event.time ? ` · ${event.time}` : ''}`,
+      '',
+      `العضو: ${request.hostName || '—'}`,
+      request.hostPhone ? `جوال العضو: ${request.hostPhone}` : null,
+      `الضيف: ${request.guestName}`,
+      `جوال الضيف: ${request.guestPhone}`,
+      '',
+      'الموافقة أو الاعتذار من لوحة الإدارة: قسم «أجندة النادي» — افتح «المسجّلون» في الفعالية ثم «طلبات الضيوف». الضيف لا يصله أي إشعار من التطبيق.',
     ]);
   }
 

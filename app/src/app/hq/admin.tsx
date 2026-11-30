@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
+import { verifyAgendaTicket, type AgendaVerifyResult } from '@/api/agenda';
 import { hqApi, useAdminVisits, type AdminVisit, type VerifyResult, type VisitStatus } from '@/api/hq';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
@@ -63,7 +64,26 @@ export default function HqAdminScreen() {
     if (!code.trim()) return;
     setActionError(null);
     try {
-      setVerifyResult(await hqApi.verify(code.trim()));
+      // M301: an event ticket (the member's own or a guest ticket) is checked by the events door. The scan reads
+      // `VCEV:…`; the short code printed under the QR has no prefix, so a code the HQ desk does not know is tried there too.
+      const typed = code.trim();
+      const showEvent = (checked: AgendaVerifyResult) => {
+        const who = checked.attendee ? [checked.attendee.name, checked.attendee.eventTitle].filter(Boolean).join(' · ') : '';
+        setVerifyResult({ valid: checked.valid, state: 'unknown', visit: null, text: who ? `${checked.text} · ${who}` : checked.text });
+      };
+      if (typed.startsWith('VCEV:')) {
+        showEvent(await verifyAgendaTicket(typed));
+        return;
+      }
+      const pass = await hqApi.verify(typed);
+      if (!pass.valid && pass.state === 'unknown' && !typed.startsWith('VCHQ')) {
+        const checked = await verifyAgendaTicket(typed).catch(() => null);
+        if (checked?.attendee) {
+          showEvent(checked);
+          return;
+        }
+      }
+      setVerifyResult(pass);
     } catch (cause) {
       setActionError(errorMessage(cause));
     }

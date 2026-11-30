@@ -7,6 +7,7 @@ import type { AuthService } from '../auth/service.js';
 import type { EnglishCache } from '../englishCache.js';
 import { riyadhNow } from '../hq/service.js';
 import { langOf, type AppLang } from '../lang.js';
+import type { AdvisorActions } from './actions.js';
 import { FILL_FIELD_TYPES, type FormFiller } from './fill.js';
 import { EXTRA_SCREENS, SCREEN_LABELS, type HqProposal, type IntentDetector } from './intents.js';
 import type { AdvisorMessage } from './sanitize.js';
@@ -23,6 +24,8 @@ export type AdvisorRoutesOptions = {
   speech?: SpeechSynthesizer;
   /** M242: the labels under the advisor's replies, in English for the English app. */
   english?: EnglishCache;
+  /** M303: the buttons that execute from the chat (an event seat, the waiting line, a cancel). */
+  actions?: AdvisorActions;
 };
 
 const ARABIC_LETTER = /[؀-ۿ]/;
@@ -96,7 +99,9 @@ const pendingSchema = z.object({
   note: z.string().trim().max(300),
 });
 // M268: `screens` = the extra screen keys this app build can open (see EXTRA_SCREENS); an older build sends none.
-const intentSchema = z.object({ text: z.string().trim().max(4000).default(''), pending: pendingSchema.nullish(), screens: z.array(z.string().max(40)).max(20).default([]) });
+const intentSchema = z.object({ text: z.string().trim().max(4000).default(''), pending: pendingSchema.nullish(), screens: z.array(z.string().max(40)).max(20).default([]), acts: z.boolean().default(false) });
+// M303: `acts` above = this app build draws the action buttons. A tap sends back only the id the server made for that button.
+const actSchema = z.object({ id: z.string().uuid() });
 
 /** Chat with the hub advisor. Every route needs a session; the hub adds its own per-account limits. */
 // A one-minute m4a clip is ~1 MB; base64 adds a third. The cap keeps the route harmless.
@@ -126,7 +131,7 @@ const fillSchema = z.object({
   country: z.string().regex(/^[a-z]{2}$/i).optional(),
 });
 
-export const advisorRoutes: FastifyPluginAsync<AdvisorRoutesOptions> = async (app, { service, auth, voice, filler, intents, speech, english }) => {
+export const advisorRoutes: FastifyPluginAsync<AdvisorRoutesOptions> = async (app, { service, auth, voice, filler, intents, speech, english, actions }) => {
   const requireSession = sessionGuard(auth);
   const maybeSession = optionalSession(auth);
   const limiter = new RateLimiter();
@@ -254,13 +259,36 @@ export const advisorRoutes: FastifyPluginAsync<AdvisorRoutesOptions> = async (ap
       if (!body) return;
       if (!body.text && !body.pending) return { action: null, reply: null };
       const me = await auth.me(current.session);
+      // M303: a new chat line ends every action button this member was offered before it (a pick on the HQ card is not a line).
+      if (body.text) actions?.beginTurn(me.id);
       try {
         const extraScreens = EXTRA_SCREENS.filter((key) => body.screens.includes(key));
-        return await intents.detect({ text: body.text, lang: langOf(request), me, pending: (body.pending ?? null) as HqProposal | null, extraScreens });
+        return await intents.detect({ text: body.text, lang: langOf(request), me, pending: (body.pending ?? null) as HqProposal | null, extraScreens, acts: body.acts });
       } catch (error) {
         request.log.warn({ err: error }, 'intent detection failed');
         return { action: null, reply: null };
       }
+    }),
+  );
+
+  // M303 «المستشار ينفّذ بضغطة»: the member tapped a button the server offered HIM in his last chat line. The id is all
+  // the app sends; the action, the event and the attendance are the server's own record of that offer. It runs once,
+  // through the same service call the event page uses, and answers the true outcome (200 with ok false = a refusal in
+  // the member's language: a stale or replayed button, or the service's own sentence).
+  app.post(
+    '/api/advisor/act',
+    guard(async (request, reply) => {
+      if (!actions) return reply.code(404).send({ error: { code: 'not_found', message: 'غير موجود' } });
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      if (!limiter.hit(`act:${request.ip}`, 40, 15 * 60_000)) {
+        return reply.code(429).send({ error: { code: 'rate', message: 'محاولات كثيرة في وقت قصير، حاول بعد قليل' } });
+      }
+      const body = parse(actSchema, request.body, reply);
+      if (!body) return;
+      const me = await auth.me(current.session);
+      reply.header('cache-control', 'no-store');
+      return actions.run(body.id, me, langOf(request));
     }),
   );
 

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 
-import { api, uploadFile, type AgendaCancelled, type AgendaEvent, type AgendaEventInput, type AgendaMode, type AgendaRegistration, type AgendaSeats, type AgendaWaiting } from '../api';
+import { api, uploadFile, type AgendaCancelled, type AgendaEvent, type AgendaEventInput, type AgendaGuest, type AgendaMode, type AgendaRegistration, type AgendaSeats, type AgendaWaiting } from '../api';
 import { formatDateTime, formatNumber } from '../format';
 import { Async, DataTable, MemberLink, messageOf, Pill, SectionHead, sessionOver, Sheet, useLoad, useShell } from '../ui';
 
@@ -120,6 +120,26 @@ export function Agenda() {
     try {
       await api.removeAgendaRegistration(rows.event.id, row.id);
       notify('ok', 'أُلغي الحجز وأُخطر صاحبه.');
+      await openRegistrations(rows.event);
+      state.reload();
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // M301: the team answers a member's guest request; the member is told by an app notification, the guest by nobody.
+  async function decideGuest(row: AgendaGuest, approve: boolean) {
+    if (!rows || busy) return;
+    const text = approve
+      ? `الموافقة على حضور الضيف «${row.name}» مع العضو «${row.hostName}»؟ يأخذ مقعدًا إن توفّر، وإلا ينتظر دوره بعد قائمة الانتظار.`
+      : `الاعتذار عن استقبال الضيف «${row.name}»؟ يصل العضو «${row.hostName}» إشعار، وحجزه هو يبقى كما هو.`;
+    if (!window.confirm(text)) return;
+    setBusy(true);
+    try {
+      const answer = await api.decideAgendaGuest(rows.event.id, row.id, approve);
+      notify('ok', !approve ? 'سُجّل الاعتذار وأُخطر العضو.' : answer.guest.state === 'waiting' ? 'تمت الموافقة، والضيف بانتظار مقعد. أُخطر العضو.' : 'تمت الموافقة وصدرت تذكرة الضيف. أُخطر العضو.');
       await openRegistrations(rows.event);
       state.reload();
     } catch (failure) {
@@ -282,6 +302,7 @@ export function Agenda() {
                     {`${formatNumber(row.counts.confirmed)} مؤكد (${formatNumber(row.counts.hq)} حضوري · ${formatNumber(row.counts.online)} أونلاين)${row.counts.awaitingPayment ? ` · ${formatNumber(row.counts.awaitingPayment)} لم يدفع` : ''}`}
                     {(row.seats ?? 0) > 0 && row.mode !== 'online' ? <span>{` · المقاعد ${formatNumber(row.seats ?? 0)}`}</span> : null}
                     {row.counts.waiting ? <span>{` · ${formatNumber(row.counts.waiting)} في الانتظار`}</span> : null}
+                    {row.counts.guestRequests ? <span>{` · ${formatNumber(row.counts.guestRequests)} طلب ضيف`}</span> : null}
                   </button>
                 ),
               },
@@ -484,6 +505,15 @@ export function Agenda() {
           {rows.seats && rows.seats.limit > 0 ? (
             <p className="muted">{`المقاعد الحضورية: ${formatNumber(rows.seats.taken)} من ${formatNumber(rows.seats.limit)} (المؤكدون، ومن يدفع الآن، والمقاعد المحجوزة لقائمة الانتظار).`}</p>
           ) : null}
+          {/* M301: the guests who hold a seat count among the seats taken; the question's answers are two read-only figures. */}
+          {rows.seats && rows.seats.limit > 0 && rows.guests?.some((guest) => guest.state === 'approved') ? (
+            <p className="muted">{`من المقاعد المحجوزة ${formatNumber(rows.guests.filter((guest) => guest.state === 'approved').length)} لضيوف الأعضاء.`}</p>
+          ) : null}
+          {rows.feedback && rows.feedback.asked > 0 ? (
+            <p className="muted">
+              {`سؤال ما بعد الحضور (سُئل ${formatNumber(rows.feedback.asked)} ممن حضروا):`} <Pill tone="ok">{`راضٍ ${formatNumber(rows.feedback.happy)}`}</Pill> <Pill tone="muted">{`غير راضٍ ${formatNumber(rows.feedback.unhappy)}`}</Pill>
+            </p>
+          ) : null}
           {rows.registrations.length === 0 ? (
             <p className="state-card empty">لا توجد تسجيلات بعد.</p>
           ) : (
@@ -504,6 +534,8 @@ export function Agenda() {
                       <Pill tone="muted">لم يكتمل الدفع</Pill>
                     ),
                 },
+                // M301: the door verified his ticket.
+                { key: 'attended', label: 'حضر', cell: (row) => (row.attendedAt ? formatDateTime(row.attendedAt) : '—') },
                 { key: 'code', label: 'الكود', cell: (row) => (row.discountCode ? <bdi dir="ltr" className="num">{row.discountCode}</bdi> : '—') },
                 { key: 'phone', label: 'الجوال', cell: (row) => (row.phone ? <bdi dir="ltr" className="num">{row.phone}</bdi> : '—') },
                 { key: 'at', label: 'سجّل', cell: (row) => formatDateTime(row.createdAt) },
@@ -515,6 +547,54 @@ export function Agenda() {
               ]}
             />
           )}
+          {rows.guests?.length ? (
+            <>
+              <h3>طلبات الضيوف</h3>
+              <p className="muted">ضيف واحد لكل عضو له حجز حضوري مؤكد. الموافقة تمنح الضيف مقعدًا وتذكرة يحملها العضو بجانب تذكرته، والضيف نفسه لا يصله أي إشعار من التطبيق.</p>
+              <DataTable<AgendaGuest>
+                caption="طلبات الضيوف"
+                rows={rows.guests}
+                rowKey={(row) => row.id}
+                columns={[
+                  { key: 'guest', label: 'الضيف', cell: (row) => row.name },
+                  { key: 'phone', label: 'جوال الضيف', cell: (row) => <bdi dir="ltr" className="num">{row.phone}</bdi> },
+                  { key: 'host', label: 'صاحب الدعوة', cell: (row) => <MemberLink id={row.hostId} name={row.hostName} /> },
+                  {
+                    key: 'state',
+                    label: 'الحالة',
+                    cell: (row) =>
+                      row.state === 'pending' ? (
+                        <Pill tone="gold">بانتظار القرار</Pill>
+                      ) : row.state === 'waiting' ? (
+                        <Pill tone="gold">موافَق عليه — بانتظار مقعد</Pill>
+                      ) : row.state === 'approved' ? (
+                        <Pill tone="ok">{row.attendedAt ? 'يحمل تذكرة ضيف — حضر' : 'يحمل تذكرة ضيف'}</Pill>
+                      ) : row.state === 'declined' ? (
+                        <Pill tone="muted">اعتُذر عنه</Pill>
+                      ) : (
+                        <Pill tone="muted">{row.cancelledBy === 'booking' ? 'أُلغي مع حجز العضو' : 'ألغاه العضو'}</Pill>
+                      ),
+                  },
+                  { key: 'at', label: 'طُلب', cell: (row) => formatDateTime(row.createdAt) },
+                  {
+                    key: 'decide',
+                    label: '',
+                    cell: (row) =>
+                      row.state === 'pending' ? (
+                        <span className="row-actions">
+                          <button type="button" disabled={busy} onClick={() => void decideGuest(row, true)}>موافقة</button>
+                          <button type="button" className="ghost" disabled={busy} onClick={() => void decideGuest(row, false)}>اعتذار</button>
+                        </span>
+                      ) : row.state === 'waiting' || row.state === 'approved' ? (
+                        <button type="button" className="ghost" disabled={busy} onClick={() => void decideGuest(row, false)}>سحب الموافقة</button>
+                      ) : row.state === 'declined' ? (
+                        <button type="button" className="ghost" disabled={busy} onClick={() => void decideGuest(row, true)}>موافقة</button>
+                      ) : null,
+                  },
+                ]}
+              />
+            </>
+          ) : null}
           {rows.waitlist?.length ? (
             <>
               <h3>قائمة الانتظار</h3>

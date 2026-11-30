@@ -257,3 +257,23 @@ test('store purchase: webhook retries and the app sync never activate twice; the
   const none = await post('/api/membership/sync', {}, unactivatedToken);
   assert.deepEqual([none.json().entitlementActive, none.json().activation], [false, 'none']);
 });
+
+test('early renewal (owner, 2026-11-30): an ACTIVE member who buys again gets the new year ADDED to the days he has left', async () => {
+  const me = (await get('/api/me', unactivatedToken)).json().me;
+  assert.equal(me.membership.status, 'active');
+  const left = me.membership.daysLeft as number;
+  const now = Date.now();
+  const renewal = await post(
+    '/api/webhooks/revenuecat',
+    {
+      api_version: '1.0',
+      event: { id: 'ev-renew-1', type: 'INITIAL_PURCHASE', app_user_id: `vc-${me.id}`, product_id: 'club_membership_annual', store: 'APP_STORE', environment: 'SANDBOX', purchased_at_ms: now, expiration_at_ms: now + 365 * 86_400_000 + 5000, transaction_id: 'APL.renew.1' },
+    },
+    undefined,
+    { authorization: 'Bearer test-webhook-secret-123' },
+  );
+  assert.equal(renewal.json().activation, 'activated', renewal.body);
+  const after = (await get('/api/me', unactivatedToken)).json().me.membership;
+  assert.equal(after.status, 'active');
+  assert.ok(after.daysLeft >= left + 360, `the new year is added to the ${left} days left, got ${after.daysLeft}`);
+});

@@ -164,6 +164,16 @@ export const SENTENCES_EN: Record<string, string> = {
   'لا يوجد حجز مؤكد لك في هذه الفعالية': 'You have no confirmed booking for this event.',
   'هذا الحجز مدفوع، ويُلغى عن طريق إدارة النادي': 'This booking was paid for. It is cancelled through the club management.',
   'بدأت الفعالية، ولا يمكن إلغاء الحجز الآن': 'The event has started, and the booking can no longer be cancelled.',
+  // M301: a guest with the member, and the question after attending.
+  'هذه الفعالية أونلاين فقط، ولا تُتاح فيها دعوة الضيوف': 'This event is online only, so guests cannot be invited to it.',
+  'بدأت الفعالية، ولم تعد دعوة الضيوف متاحة': 'The event has started, and guest invitations are no longer available.',
+  'دعوة الضيف متاحة بعد تأكيد حضورك الحضوري في هذه الفعالية': 'You can invite a guest once your in-person attendance at this event is confirmed.',
+  'يمكنك دعوة ضيف واحد فقط لكل فعالية': 'You can invite one guest only to each event.',
+  'بدأت الفعالية، ولا يمكن إلغاء دعوة الضيف الآن': 'The event has started, and the guest invitation can no longer be cancelled.',
+  'لا توجد تذكرة ضيف مؤكدة لك في هذه الفعالية': 'You have no confirmed guest ticket for this event.',
+  'لا يوجد سؤال مفتوح لك عن هذه الفعالية': 'There is no open question for you about this event.',
+  'اكتب اسم الضيف': 'Enter the name of your guest.',
+  'اكتب رقم جوال الضيف بالأرقام': 'Enter the mobile number of your guest in digits.',
   'هذه الورشة غير موجودة': 'This workshop does not exist.',
   'التسجيل في هذه الورشة مغلق حاليًا': 'Registration for this workshop is currently closed.',
   'سجّلنا اهتمامك بهذه الورشة من قبل': 'We already have your interest in this workshop.',
@@ -280,6 +290,10 @@ export const SENTENCES_EN: Record<string, string> = {
   'سبق أن أرسلت طلب تعارف إلى هذا العضو': 'You have already sent this member an introduction request.',
   'التعارف بينكما قائم بالفعل': 'You two are already introduced.',
   'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»': 'This member has sent you an introduction request. You can answer it from "Introduction requests".',
+  // M306: the member's own gold alert (markets/gold.ts).
+  'اكتب السعر الذي تريد التنبيه عنده': 'Enter the price you want to be alerted at.',
+  'اختر نسبة بين 0.5% و20%': 'Choose a percentage between 0.5% and 20%.',
+  'السعر المكتوب أكبر من المسموح': 'The price entered is above the allowed limit.',
 };
 
 /** Sentences that carry a number: the same sentence in English, with the number as it came. */

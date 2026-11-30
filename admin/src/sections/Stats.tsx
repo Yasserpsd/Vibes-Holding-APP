@@ -5,6 +5,7 @@ import { BarChart, Donut, type ChartPoint, type DonutSlice } from '../Chart';
 import { formatDay, formatMoney, formatNumber, LOCALE } from '../format';
 import type { AnalyticsDay, AnalyticsResult, Home as HomeData, Personas } from '../types';
 import { Async, Boundary, Chips, ErrorCard, SectionHead, useLoad } from '../ui';
+import { FunnelCard } from './Funnel';
 import { lastDays, StatsHero, TopScreensBoard, Weekdays } from './StatsShow';
 
 type Range = '30' | '90' | '180';
@@ -298,6 +299,8 @@ export function Stats() {
                 {part(<TopScreensBoard days={analytics.days} label={(screen) => SCREEN_LABELS[screen] ?? null} />)}
                 {part(<Weekdays days={analytics.days} />)}
               </div>
+              {/* M304: the sign-up funnel for the same period; kept out of «وضع العرض» like the working charts. */}
+              {presenting ? null : part(<FunnelCard days={Number(range)} />)}
               {presenting ? null : part(<UsageCharts data={analytics} grouping={grouping} />)}
               {presenting ? null : part(<ClubCharts home={home} grouping={grouping} days={days} />)}
             </div>

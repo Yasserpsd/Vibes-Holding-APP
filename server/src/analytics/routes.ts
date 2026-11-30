@@ -14,7 +14,11 @@ const screensSchema = z.object({
   // M285: an M285 batch may carry only opens (the app came back on the screen already counted).
   screens: z.array(z.string().trim().max(64)).max(80),
   opens: z.number().int().min(0).max(20).optional(),
+  // M304: taps on home banners since the last batch, by banner id (apps before M304 send none).
+  banners: z.array(z.string().trim().max(64)).max(40).optional(),
 });
+/** M304: the membership page's route name, as the app reports it. */
+const MEMBERSHIP_SCREEN = 'membership';
 const daysSchema = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) });
 
 function sectionError(error: unknown): SectionError {
@@ -40,8 +44,14 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRoutesOptions> = async
       const body = parse(screensSchema, request.body, reply);
       if (!body) return;
       const who = await whoIs(request);
+      // M304: banner taps are counted per banner and nothing else — not who tapped.
+      if (body.banners?.length) service.banners(body.banners);
       if (body.screens.length === 0 && !body.opens) return { ok: true };
-      service.screens(body.screens.filter(isScreenName), who ? `c:${who.session.contactId}` : `d:${body.device}`, Date.now(), body.opens ?? 0);
+      const visitor = who ? `c:${who.session.contactId}` : `d:${body.device}`;
+      service.screens(body.screens.filter(isScreenName), visitor, Date.now(), body.opens ?? 0);
+      // M304: the funnel's «opened the membership page» — a guest, or an account whose membership is not active.
+      // An account the hub could not be read for is left out rather than guessed.
+      if (body.screens.includes(MEMBERSHIP_SCREEN) && (!who || (who.me && who.me.membership.status !== 'active'))) service.memberPage(visitor);
       return { ok: true };
     }),
   );

@@ -6,6 +6,7 @@ import { HQ_SPACE_LABELS, bookableDays, slotTimes, type HqService, type HqSpace 
 import type { AppLang } from '../lang.js';
 import type { FetchImpl } from '../news/rss.js';
 import type { KV } from '../store.js';
+import type { ActAction, AdvisorActions, EventRef, QuickAction } from './actions.js';
 import { asciiDigits, snapOption } from './fill.js';
 
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
@@ -96,7 +97,10 @@ export type HqProposalOptions = {
 export type IntentAction =
   | { type: 'hq_book'; proposal: HqProposal; missing: ('date' | 'time' | 'purpose')[]; options: HqProposalOptions; summary: string[] }
   | { type: 'screen'; screen: AppScreen; label: string }
-  | { type: 'service'; key: string; title: string; answers: Record<string, string>; label: string };
+  | { type: 'service'; key: string; title: string; answers: Record<string, string>; label: string }
+  // M303: a reply with buttons the server made for this member in this turn (advisor/actions.ts), or a «which one?» list.
+  | ActAction
+  | QuickAction;
 export type IntentResult = { action: IntentAction | null; reply: string | null };
 
 export type IntentInput = {
@@ -107,13 +111,15 @@ export type IntentInput = {
   pending?: HqProposal | null;
   /** M268: the EXTRA_SCREENS keys this app build can open; an older build sends none. */
   extraScreens?: ExtraScreen[];
+  /** M303: this app build draws the action buttons; an older build never hears the three new intents. */
+  acts?: boolean;
   now?: number;
 };
 
 /** One service as the intent model reads it: what it is, and the request fields it can prefill (none for a form, a screen or a link). */
 type CatalogService = { key: string; title: string; summary: string; fields: { key: string; label: string; options?: string[] }[] };
 
-type Deps = { apiKey: string; model: string; log: FastifyBaseLogger; fetchImpl?: FetchImpl; hq: HqService; kv: KV };
+type Deps = { apiKey: string; model: string; log: FastifyBaseLogger; fetchImpl?: FetchImpl; hq: HqService; kv: KV; /** M303: event booking, cancelling and the membership status from the chat. */ actions?: AdvisorActions };
 
 const RESPONSE_FORMAT = {
   type: 'json_schema',
@@ -148,8 +154,30 @@ const RESPONSE_FORMAT = {
   },
 };
 
+/** M303: the same answer with the three chat actions; sent only for an app build that draws their buttons. */
+const ACT_INTENTS = ['event_book', 'event_cancel', 'membership_status'] as const;
+const RESPONSE_FORMAT_ACTS = {
+  ...RESPONSE_FORMAT,
+  json_schema: {
+    ...RESPONSE_FORMAT.json_schema,
+    schema: {
+      ...RESPONSE_FORMAT.json_schema.schema,
+      properties: {
+        ...RESPONSE_FORMAT.json_schema.schema.properties,
+        intent: { type: 'string', enum: [...RESPONSE_FORMAT.json_schema.schema.properties.intent.enum, ...ACT_INTENTS] },
+        event: { type: 'string' },
+        attendance: { type: 'string', enum: ['', 'hq', 'online'] },
+      },
+      required: [...RESPONSE_FORMAT.json_schema.schema.required, 'event', 'attendance'],
+    },
+  },
+};
+
 type ModelAnswer = {
-  intent: 'none' | 'hq_book' | 'open_screen' | 'service';
+  intent: 'none' | 'hq_book' | 'open_screen' | 'service' | (typeof ACT_INTENTS)[number];
+  /** M303: the turn-local ref (E1, E2 …) of the event the member means; never an id. */
+  event: string;
+  attendance: '' | 'hq' | 'online';
   screen: string;
   serviceKey: string;
   answers: { key: string; value: string }[];
@@ -206,8 +234,20 @@ export class IntentDetector {
       return this.hqResult(input.pending, lang, days, times, purposes, now, null);
     }
 
-    const answer = await this.ask(input, days, times, purposes, catalog, screens);
+    // M303: the events this member may book or has booked, each under a ref that lives for this turn only.
+    const acts = input.acts ? (this.deps.actions ?? null) : null;
+    const refs = acts ? await acts.events(input.me, lang, now) : [];
+
+    const answer = await this.ask(input, days, times, purposes, catalog, screens, acts ? refs : null);
     if (!answer) return { action: null, reply: null };
+
+    // M303: the model only named the action and a ref from the list above; what is offered, every word of the reply
+    // and every button come from advisor/actions.ts. Its own reply is dropped (no price and no link can ride in).
+    if (answer.intent === 'event_book' || answer.intent === 'event_cancel' || answer.intent === 'membership_status') {
+      if (!acts) return { action: null, reply: null };
+      if (answer.intent === 'membership_status') return acts.membership(input.me, lang);
+      return answer.intent === 'event_book' ? acts.offerBook(input.me, lang, refs, answer.event, answer.attendance, now) : acts.offerCancel(input.me, lang, refs, answer.event, now);
+    }
 
     if (answer.intent === 'hq_book' || (input.pending && answer.intent === 'none' && this.hqTouched(answer))) {
       const base: HqProposal = input.pending ?? { kind: 'visit', hours: 1, date: null, time: null, purpose: null, note: '' };
@@ -400,6 +440,7 @@ export class IntentDetector {
     purposes: string[],
     catalog: CatalogService[],
     screens: AppScreen[],
+    refs: EventRef[] | null = null,
   ): Promise<ModelAnswer | null> {
     const lang = input.lang;
     const today = days[0]?.date ?? new Date(input.now ?? Date.now()).toISOString().slice(0, 10);
@@ -411,7 +452,17 @@ export class IntentDetector {
       'Pending booking (if given) is what the member is completing: keep its details and fill only what this message adds.',
       // M268: the two mix-ups the owner hit — «أنشر مشروعي في بنك المشاريع» understood as nothing, «افتح شركاء النجاح» opening the people spotlight.
       'Pick by MEANING, never by a shared word. A service named or described by the member → "service" with its key, even when it has no fields (answers stay []) and even when the member only says open / show / go to it («افتح شركاء النجاح» → "service", serviceKey "success-partners"): "open_screen" is ONLY for the keys in the Screens list. The member’s OWN project / startup / company / idea to be registered, submitted, listed, published or shown to investors or partners (including "publish my project in the Projects Bank", "شركاء النجاح", "success partners") → "service" with key "success-partners" when it is listed; the "projects" screen only BROWSES other people’s projects. The screens "people" and "people_apply" are the personal spotlight «شخصية ومسيرة» and never a project. «شركاؤنا» / partner discounts is not «شركاء النجاح».',
+      ...(refs
+        ? [
+            // M303: three more intents; the model names a ref, never an id, and writes no reply for them.
+            'More intents: "event_book" = the member asks to book / reserve / register / confirm a seat or his attendance in a club event, meetup or workshop (in person or online); "event_cancel" = the member asks to cancel HIS booking in a club event; "membership_status" = the member asks about the state of HIS OWN membership (is it active, when does it end, how many days are left). Asking what the membership offers, what it costs or how to join or renew is NOT "membership_status" (it stays "none", or "open_screen" membership when he asks to open it). Only browsing (show me the events / the agenda) stays "open_screen". Booking the HQ itself (a visit, an office, the meeting room) stays "hq_book".',
+            'event: for "event_book" / "event_cancel" copy the ref (E1, E2 …) of the event the member means from the Club events list, matched by its title or its date; not sure, or not in the list → "". attendance: "hq" when he says in person / at the headquarters / حضوري, "online" when he says online / عن بعد / أونلاين, otherwise "". For these three intents leave reply "".',
+          ]
+        : []),
     ].join('\n');
+    const eventsLine = refs
+      ? `Club events: ${refs.map(({ ref, event }) => `${ref} = "${event.title}" (${event.dates.map((date) => `${date} ${dayLabel(date, 'en')}`).join(', ')}${event.time ? ` ${event.time}` : ''}; ${event.mode === 'both' ? 'in person or online' : event.mode === 'hq' ? 'in person' : 'online'}${event.mine?.paid ? '; booked by the member' : ''})`).join('; ') || 'none'}`
+      : '';
     const pending = input.pending
       ? `\nPending booking: ${JSON.stringify({ kind: input.pending.kind, hours: input.pending.hours, date: input.pending.date, time: input.pending.time, purpose: input.pending.purpose, note: input.pending.note })}`
       : '';
@@ -422,6 +473,7 @@ export class IntentDetector {
       `Visit purposes: ${purposes.map((purpose) => JSON.stringify(purpose)).join(' | ')}`,
       `Screens: ${screens.map((key) => `${key} = ${SCREEN_LABELS[key].ar} (${SCREEN_LABELS[key].hint})`).join('; ')}`,
       `Services: ${catalog.map((service) => `${service.key} = "${service.title}" (${service.summary.slice(0, 110)}) fields[${service.fields.map((field) => `${field.key}:"${field.label}"${field.options?.length ? `{${field.options.join('|')}}` : ''}`).join(', ')}]`).join('; ') || 'none'}`,
+      eventsLine,
       pending,
       `\nMessage:\n"""${input.text.trim().slice(0, 2000)}"""`,
     ].join('\n');
@@ -432,7 +484,7 @@ export class IntentDetector {
       body: JSON.stringify({
         model: this.deps.model,
         temperature: 0,
-        response_format: RESPONSE_FORMAT,
+        response_format: refs ? RESPONSE_FORMAT_ACTS : RESPONSE_FORMAT,
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user },
@@ -452,6 +504,8 @@ export class IntentDetector {
       if (!parsed || typeof parsed !== 'object' || !parsed.intent) return null;
       return {
         intent: parsed.intent,
+        event: typeof parsed.event === 'string' ? parsed.event.trim() : '',
+        attendance: parsed.attendance === 'hq' || parsed.attendance === 'online' ? parsed.attendance : '',
         screen: typeof parsed.screen === 'string' ? parsed.screen : '',
         serviceKey: typeof parsed.serviceKey === 'string' ? parsed.serviceKey : '',
         answers: Array.isArray(parsed.answers) ? parsed.answers.filter((item) => item && typeof item.key === 'string' && typeof item.value === 'string') : [],
