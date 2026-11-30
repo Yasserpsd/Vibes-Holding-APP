@@ -229,8 +229,9 @@ export const MEMBERSHIP_SEED: MembershipContent = {
   },
   // M241 (owner, 2026-11-16): the in-app subscription is live since 1.3.4, so the note no longer says «next release».
   activationNote: 'يمكنك الاشتراك في العضوية السنوية من داخل التطبيق عبر متجر التطبيقات.',
-  version: 11,
-  updatedAt: '2026-11-22T00:00:00.000Z',
+  // M309: 12 — the members directory line at the end of «العلاقات».
+  version: 12,
+  updatedAt: '2026-11-30T00:00:00.000Z',
 };
 
 /** Writes the seed when no membership content exists yet, or when the stored seed is older than this one. */
