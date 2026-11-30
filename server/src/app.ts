@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { runtimeStatus } from './runtime.js';
 
 import compress from '@fastify/compress';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -738,6 +739,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const healthDetail = () => ({
     ok: true,
     env: config.APP_ENV,
+    // Since when this process runs, the background failures it survived and its longest stalls (runtime.ts).
+    runtime: runtimeStatus(),
     storage: config.DATABASE_URL ? 'postgres' : 'memory',
     time: new Date().toISOString(),
     projectsBank: {

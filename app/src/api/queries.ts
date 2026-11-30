@@ -38,11 +38,31 @@ export function useProjectsList(params: ProjectsListParams) {
   });
 }
 
+/**
+ * Owner, 2026-11-30 (a project opened from the bank on a weak connection showed «تعذّر الاتصال بالخادم» although
+ * the list had just drawn that same project): the page opens on the copy the list already holds and refreshes it
+ * behind. A refresh that fails then leaves the project on screen; only a project the phone has never received
+ * (a notification, a link) can meet the error state.
+ */
 export function useProject(id: string | undefined) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['project', id],
     queryFn: () => apiGet<{ project: PublicProject }>(`/api/projects/${encodeURIComponent(id ?? '')}`),
     enabled: Boolean(id),
+    initialData: () => {
+      if (!id) return undefined;
+      for (const [, cached] of queryClient.getQueriesData<{ pages?: ProjectsPage[] }>({ queryKey: ['projects'] })) {
+        if (!Array.isArray(cached?.pages)) continue;
+        for (const page of cached.pages) {
+          const found = Array.isArray(page?.items) ? page.items.find((item) => String(item.id) === id) : undefined;
+          if (found) return { project: found };
+        }
+      }
+      return undefined;
+    },
+    // The list's copy is shown at once and counted as old, so the page always asks the server for the fresh one.
+    initialDataUpdatedAt: 0,
   });
 }
 

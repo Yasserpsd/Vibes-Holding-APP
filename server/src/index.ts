@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { guardProcess } from './runtime.js';
 import { loadConfig, loadDotEnv } from './config.js';
 import { ensureAboutSeed } from './content/about.js';
 import { ensureGoldenSeed } from './content/golden.js';
@@ -66,6 +67,9 @@ const shutdown = async (signal: string): Promise<void> => {
 };
 process.once('SIGTERM', () => void shutdown('SIGTERM'));
 process.once('SIGINT', () => void shutdown('SIGINT'));
+
+// A failed background task is logged and counted; it no longer ends the process (runtime.ts).
+guardProcess(app.log);
 
 try {
   await app.listen({ port: config.PORT, host: config.HOST });

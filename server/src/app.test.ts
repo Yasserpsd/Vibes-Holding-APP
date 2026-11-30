@@ -94,7 +94,9 @@ test('the health detail needs a dashboard session and reports the cached feed', 
   assert.equal(res.statusCode, 200, res.body);
   assert.equal(res.headers['cache-control'], 'no-store');
   const body = res.json();
-  assert.deepEqual(Object.keys(body).sort(), ['env', 'ok', 'time', ...HEALTH_DETAIL_KEYS].sort());
+  assert.deepEqual(Object.keys(body).sort(), ['env', 'ok', 'runtime', 'time', ...HEALTH_DETAIL_KEYS].sort());
+  // 2026-11-30: since when the process runs and the background failures it survived — a restart is visible from the dashboard.
+  assert.deepEqual(Object.keys(body.runtime).sort(), ['lastRejection', 'stalls', 'startedAt', 'unhandledRejections', 'uptimeMinutes']);
   assert.equal(body.projectsBank.count, 3);
   // The plugin test rig (phase D) reads this field before and after a Projects Bank webhook.
   assert.equal(body.projectsBank.updatedAt, snapshot.fetchedAt);
