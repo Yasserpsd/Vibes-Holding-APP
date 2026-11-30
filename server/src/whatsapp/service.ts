@@ -7,7 +7,7 @@ import { riyadhDay } from '../riyadh.js';
 import type { KV } from '../store.js';
 import type { NewTemplate, WaTemplate, WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
-import { amountText, firstName, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, UTILITY_ONLY, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
+import { amountText, firstName, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, UTILITY_ONLY, VERIFY_TEMPLATE, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
 
 /** What every send answers. `error` explains a fallback too (channel `email`/`none` + why WhatsApp was not used). */
 export type WaResult = { channel: 'whatsapp' | 'email' | 'none'; messageId?: string; error?: string };
@@ -303,7 +303,7 @@ export class WhatsappService {
     const rows: { name: string; language: string; status: string; category: string | null; body: string }[] = [];
     for (const kind of WA_KINDS) {
       // M287: the management message also shows its five typed notices.
-      const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? Object.values(NOTICE_TEMPLATES) : [])].filter((name): name is string => Boolean(name));
+      const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? [...Object.values(NOTICE_TEMPLATES), VERIFY_TEMPLATE] : [])].filter((name): name is string => Boolean(name));
       const listed = [...(await this.templatesOf(kind, true))];
       for (const name of extra) listed.push(...(await this.templatesOf(kind, true, name)));
       for (const template of listed) {
