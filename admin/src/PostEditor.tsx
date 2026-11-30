@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, type PostNotice, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostPaid, type PostPersona, type PostPollInput, type PostUnverifiedCount, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
+import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, type PostNotice, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostGroup, type PostPaid, type PostPersona, type PostPollInput, type PostUnverifiedCount, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
 import { formatNumber } from './format';
 import { capturePoster, DEFAULT_UPLOAD_CONFIG, fileProblem, megabytes, typedFile, typeNames } from './media';
 
@@ -13,7 +13,10 @@ export const PERSONA_LABELS: { key: PostPersona; label: string }[] = [
   { key: 'investor', label: 'المستثمر' },
 ];
 
-export const personaLabel = (key: string): string => PERSONA_LABELS.find((entry) => entry.key === key)?.label ?? key;
+/** M310: «العضوية الشرفية» — chosen like a category; its members hear nothing that does not name it (M232). */
+export const GROUP_LABELS: { key: PostGroup; label: string }[] = [...PERSONA_LABELS, { key: 'honorary', label: 'العضوية الشرفية' }];
+
+export const personaLabel = (key: string): string => GROUP_LABELS.find((entry) => entry.key === key)?.label ?? key;
 
 /** M273: the two payment states a message may be addressed to, in the owner's wording. */
 export const PAID_LABELS: { key: PostPaid; label: string }[] = [
@@ -22,16 +25,26 @@ export const PAID_LABELS: { key: PostPaid; label: string }[] = [
 ];
 export const paidLabel = (key: PostPaid): string => PAID_LABELS.find((entry) => entry.key === key)?.label ?? key;
 
-/** M273: an audience as its two filters — payment and category (null = all of them); null for a list of named members. M275: or the Success Partners alone. */
-export function audienceSegment(audience: PostAudience): { paid: PostPaid | null; persona: PostPersona | null; partners: boolean } | null {
-  if (audience.type === 'all') return { paid: null, persona: null, partners: false };
-  if (audience.type === 'persona') return { paid: audience.paid ?? null, persona: audience.persona, partners: false };
-  if (audience.type === 'paid') return { paid: audience.paid, persona: null, partners: false };
-  if (audience.type === 'partners') return { paid: null, persona: null, partners: true };
+/**
+ * M273: an audience as its two filters — payment and category (empty = all categories); null for a list of named
+ * members. M275: or the Success Partners alone. M310: several groups at once, «العضوية الشرفية» among them.
+ */
+export function audienceSegment(audience: PostAudience): { paid: PostPaid | null; groups: PostGroup[]; partners: boolean } | null {
+  if (audience.type === 'all') return { paid: null, groups: [], partners: false };
+  if (audience.type === 'persona') return { paid: audience.paid ?? null, groups: [audience.persona], partners: false };
+  if (audience.type === 'groups') return { paid: audience.paid ?? null, groups: audience.groups, partners: false };
+  if (audience.type === 'paid') return { paid: audience.paid, groups: [], partners: false };
+  if (audience.type === 'partners') return { paid: null, groups: [], partners: true };
   return null;
 }
-const segmentAudience = (paid: PostPaid | null, persona: PostPersona | null): PostAudience =>
-  persona ? { type: 'persona', persona, ...(paid ? { paid } : {}) } : paid ? { type: 'paid', paid } : { type: 'all' };
+/** One category alone is still saved as before (installed builds and older rows know it); several, or the honorary group, as `groups`. */
+const segmentAudience = (paid: PostPaid | null, groups: PostGroup[]): PostAudience => {
+  const ordered = GROUP_LABELS.map((entry) => entry.key).filter((key) => groups.includes(key));
+  const [only] = ordered;
+  if (ordered.length === 1 && only && only !== 'honorary') return { type: 'persona', persona: only, ...(paid ? { paid } : {}) };
+  if (ordered.length) return { type: 'groups', groups: ordered, ...(paid ? { paid } : {}) };
+  return paid ? { type: 'paid', paid } : { type: 'all' };
+};
 
 /**
  * M296: the ready wording of the reminder for the accounts whose number is not proven on WhatsApp. It fills an empty
@@ -282,8 +295,15 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
   });
   const segment = audienceSegment(audience);
   // Each row changes its own filter over the latest choice, so two quick taps never undo each other.
-  const pickPaid = (paid: PostPaid | null) => setAudience((now) => segmentAudience(paid, audienceSegment(now)?.persona ?? null));
-  const pickPersona = (persona: PostPersona | null) => setAudience((now) => segmentAudience(audienceSegment(now)?.paid ?? null, persona));
+  const pickPaid = (paid: PostPaid | null) => setAudience((now) => segmentAudience(paid, audienceSegment(now)?.groups ?? []));
+  // M310: each group chip toggles; «الكل» clears them. Leaving the Success Partners starts from no group.
+  const toggleGroup = (group: PostGroup | null) =>
+    setAudience((now) => {
+      const was = audienceSegment(now);
+      const groups = was && !was.partners ? was.groups : [];
+      return segmentAudience(was?.paid ?? null, group === null ? [] : groups.includes(group) ? groups.filter((key) => key !== group) : [...groups, group]);
+    });
+  const onlyHonorary = segment !== null && segment.groups.length === 1 && segment.groups[0] === 'honorary';
   // An event is a post with a date and a place: the websites' feed and the assistant hear it like any other post.
   const [kind, setKind] = useState<PostKind>(post?.kind ?? 'post');
   const [eventDay, setEventDay] = useState(() => eventFields(post?.event).day);
@@ -695,7 +715,8 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
                 <div className="audience-rows">
                   {/* M273: two filters over each other — payment, then category; «الكل» in both is everyone. */}
                   {/* M275: a Success Partner's membership is given, never paid, so the payment row does not apply. */}
-                  {segment.partners ? null : (
+                  {/* M310: the honorary members are given their membership — the payment row is for the categories. */}
+                  {segment.partners || onlyHonorary ? null : (
                     <div className="audience-row">
                       <span className="muted">حالة الدفع</span>
                       <div className="chips" role="group" aria-label="حالة الدفع">
@@ -709,9 +730,9 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
                   <div className="audience-row">
                     <span className="muted">الفئة</span>
                     <div className="chips" role="group" aria-label="الفئة">
-                      <button type="button" className={segment.persona === null && !segment.partners ? 'chip on' : 'chip'} aria-pressed={segment.persona === null && !segment.partners} onClick={() => pickPersona(null)}>الكل</button>
-                      {PERSONA_LABELS.map((entry) => (
-                        <button key={entry.key} type="button" className={segment.persona === entry.key ? 'chip on' : 'chip'} aria-pressed={segment.persona === entry.key} onClick={() => pickPersona(entry.key)}>{entry.label}</button>
+                      <button type="button" className={segment.groups.length === 0 && !segment.partners ? 'chip on' : 'chip'} aria-pressed={segment.groups.length === 0 && !segment.partners} onClick={() => toggleGroup(null)}>الكل</button>
+                      {GROUP_LABELS.map((entry) => (
+                        <button key={entry.key} type="button" className={segment.groups.includes(entry.key) ? 'chip on' : 'chip'} aria-pressed={segment.groups.includes(entry.key)} onClick={() => toggleGroup(entry.key)}>{entry.label}</button>
                       ))}
                       <button type="button" className={segment.partners ? 'chip on' : 'chip'} aria-pressed={segment.partners} onClick={() => setAudience({ type: 'partners' })}>شركاء النجاح</button>
                     </div>
@@ -725,6 +746,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
                 />
               ) : null}
               <AudienceReach audience={audience} />
+              {segment && !segment.partners ? <p className="muted hint">اختر فئة أو أكثر. «العضوية الشرفية» لا تصلها إلا الرسائل التي تختارها لها هنا، ولا تنطبق عليها حالة الدفع.</p> : null}
               {audience.type === 'partners' ? <p className="muted hint">«شركاء النجاح» = كل من يحمل عضوية شركاء النجاح الآن، أيًّا كانت فئته.</p> : null}
               {audience.type === 'unverified' ? <p className="muted hint">«غير الموثّقين» = كل حساب لم يوثّق رقمه على واتساب بعد. يقرأ العضو نصّك داخل التطبيق، ويصله على واتساب إشعار ثابت النص يطلب توثيق الرقم (وإشعار الحساب العام إلى أن تعتمد Meta قالب التوثيق): إشعار واحد لكل رقم كل أسبوع مهما تكرّر الإرسال، ولا يُرسل بين 10 مساءً و8 صباحًا.</p> : null}
               {audience.type === 'all' ? <p className="muted hint">«الكل» في الصفّين = للجميع: تظهر الرسالة لكل الأعضاء والزوار.</p> : null}

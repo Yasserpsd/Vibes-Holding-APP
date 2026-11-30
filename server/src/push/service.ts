@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { RequestError } from '../auth/guard.js';
 import { PERSONAS } from '../auth/service.js';
+import { fitsGroups, namesHonorary, type GroupSpec } from '../posts/groups.js';
 import type { AppLang } from '../lang.js';
 import { arabicDay, englishDay, formatAmount, formatAmountEn, riyadhDateTime, riyadhDateTimeEn } from '../mail/notify.js';
 import { CHANGE_TITLE } from '../requests/mail.js';
@@ -108,7 +109,7 @@ export class PushService {
    * M232 (owner: «عزل كامل»): the devices a broadcast may reach — every token except the honorary members'. A token
    * that never said (registered before M232) is asked about once, through the hub, and the answer is stored.
    */
-  private async reach(): Promise<PushToken[]> {
+  private async reach(withHonorary = false): Promise<PushToken[]> {
     let tokens = await this.load();
     const unknown = [...new Set(tokens.filter((entry) => entry.honorary == null).map((entry) => entry.contactId))];
     if (unknown.length && this.honoraryLookup) {
@@ -132,7 +133,8 @@ export class PushService {
         tokens = await this.load();
       }
     }
-    return tokens.filter((entry) => entry.honorary !== true);
+    // M310: a message whose groups name «العضوية الشرفية» reaches them too; its caller picks the devices.
+    return withHonorary ? tokens : tokens.filter((entry) => entry.honorary !== true);
   }
 
   /** M232: how many devices a broadcast to everyone would reach (honorary members' devices stay out). */
@@ -244,15 +246,16 @@ export class PushService {
    * M273: devices of one category and/or one payment state, as the account stood at the last registration (null = any).
    * A device whose payment state is not known yet fits neither «دفع» nor «لم يدفع».
    */
-  async tokensForSegment(persona: string | null, member: boolean | null): Promise<string[]> {
-    return (await this.reach())
-      .filter((entry) => (persona === null || entry.persona === persona) && (member === null || (entry.member ?? null) === member))
+  async tokensForSegment(persona: GroupSpec, member: boolean | null): Promise<string[]> {
+    // M310: several groups; an honorary member's device only when they name his group (no payment filter for him).
+    return (await this.reach(namesHonorary(persona)))
+      .filter((entry) => fitsGroups(persona, { persona: entry.persona, honorary: entry.honorary === true }) && (entry.honorary === true || member === null || (entry.member ?? null) === member))
       .map((entry) => entry.token);
   }
 
   /** M273: the devices of the given accounts (an honorary member's devices stay out, as everywhere). */
-  async tokensForAccounts(accounts: ReadonlySet<number>): Promise<string[]> {
-    return (await this.reach()).filter((entry) => accounts.has(entry.contactId)).map((entry) => entry.token);
+  async tokensForAccounts(accounts: ReadonlySet<number>, /** M310 */ withHonorary = false): Promise<string[]> {
+    return (await this.reach(withHonorary)).filter((entry) => accounts.has(entry.contactId)).map((entry) => entry.token);
   }
 
   /** M158: signed-in devices and distinct accounts per platform — the downloads card before the store keys exist. */
@@ -345,11 +348,13 @@ export class PushService {
    * a hundred members with a hundred names are still one request. Honorary members' devices stay out.
    */
   async broadcastPersonal(
-    choose: (device: { contactId: number; persona: string | null; lang: AppLang | null; name: string | null; nameEn: string | null; member: boolean | null }) => PushMessage | null,
+    choose: (device: { contactId: number; persona: string | null; lang: AppLang | null; name: string | null; nameEn: string | null; member: boolean | null; /** M310 */ honorary: boolean }) => PushMessage | null,
+    /** M310: the message names «العضوية الشرفية» — their devices are offered to `choose` too. */
+    withHonorary = false,
   ): Promise<PushOutcome> {
     const items: { to: string; message: PushMessage }[] = [];
-    for (const entry of await this.reach()) {
-      const message = choose({ contactId: entry.contactId, persona: entry.persona ?? null, lang: entry.lang ?? null, name: entry.name ?? null, nameEn: entry.nameEn ?? null, member: entry.member ?? null });
+    for (const entry of await this.reach(withHonorary)) {
+      const message = choose({ contactId: entry.contactId, persona: entry.persona ?? null, lang: entry.lang ?? null, name: entry.name ?? null, nameEn: entry.nameEn ?? null, member: entry.member ?? null, honorary: entry.honorary === true });
       if (message) items.push({ to: entry.token, message });
     }
     return this.deliverItems(items, { personal: true, devices: items.length });

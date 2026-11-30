@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { Persona } from '../auth/service.js';
 import type { KV } from '../store.js';
+import { AUDIENCE_GROUPS, fitsGroups, namesHonorary, type AudienceGroup } from './groups.js';
 import { NOTICE_TYPES, type NoticeType } from '../whatsapp/templates.js';
 
 /**
@@ -53,6 +54,16 @@ export const audienceSchema = z.discriminatedUnion('type', [
   // M273: a category may be narrowed to whoever paid / did not pay; `paid` alone is every category of that payment state.
   z.object({ type: z.literal('persona'), persona: z.enum(['neutral', 'entrepreneur', 'investor']), paid: z.enum(['paid', 'unpaid']).optional() }),
   z.object({ type: z.literal('paid'), paid: z.enum(['paid', 'unpaid']) }),
+  // M310: several groups at once — categories and/or «العضوية الشرفية»; `paid` narrows the categories only.
+  z.object({
+    type: z.literal('groups'),
+    groups: z
+      .array(z.enum(AUDIENCE_GROUPS))
+      .min(1, 'اختر فئة واحدة على الأقل')
+      .max(AUDIENCE_GROUPS.length)
+      .refine((list) => new Set(list).size === list.length, 'الفئة مكررة'),
+    paid: z.enum(['paid', 'unpaid']).optional(),
+  }),
   // M275: whoever holds the Success Partners membership now; it follows the membership, nobody chooses it.
   z.object({ type: z.literal('partners') }),
   // M296: every account whose number is not proven on WhatsApp yet (whatsapp/unverified.ts names them).
@@ -178,6 +189,7 @@ export type PostAudience =
   | { type: 'all' }
   | { type: 'persona'; persona: Persona; paid?: PaidState }
   | { type: 'paid'; paid: PaidState }
+  | { type: 'groups'; groups: AudienceGroup[]; paid?: PaidState }
   | { type: 'partners' }
   | { type: 'unverified' }
   | { type: 'member'; contactId: number; name: string }
@@ -185,22 +197,31 @@ export type PostAudience =
 
 /** M273 (owner, 2026-11-25: «ابعت لكل اللي دفعو او لكل اللي مدفعوش»): `paid` = the annual membership is active now; `unpaid` = never paid or expired. */
 export type PaidState = 'paid' | 'unpaid';
-export type AudienceFilter = { persona: Persona | null; paid: PaidState | null; /** M275 */ partners: boolean };
+/** `persona`: one category, several groups (M310), or null = any category. */
+export type AudienceFilter = { persona: Persona | readonly AudienceGroup[] | null; paid: PaidState | null; /** M275 */ partners: boolean };
 
 /** M273: the category filter of an audience (a persona, a payment state, both, or the Success Partners); null when it is for everyone or for named members. */
 export function audienceFilter(audience: PostAudience): AudienceFilter | null {
   if (audience.type === 'persona') return { persona: audience.persona, paid: audience.paid ?? null, partners: false };
+  if (audience.type === 'groups') return { persona: audience.groups, paid: audience.paid ?? null, partners: false };
   if (audience.type === 'paid') return { persona: null, paid: audience.paid, partners: false };
   if (audience.type === 'partners') return { persona: null, paid: null, partners: true };
   return null;
 }
 
 /** M273: does this account fit the filter? An unknown payment state (`paid: null`) fits neither «دفع» nor «لم يدفع»; M275: an unknown membership kind is no partner. */
-export function fitsFilter(filter: AudienceFilter, who: { persona: string | null; paid: boolean | null; partner?: boolean }): boolean {
-  if (filter.partners && who.partner !== true) return false;
-  if (filter.persona && who.persona !== filter.persona) return false;
-  if (filter.paid && who.paid !== (filter.paid === 'paid')) return false;
+export function fitsFilter(filter: AudienceFilter, who: { persona: string | null; paid: boolean | null; partner?: boolean; /** M310 */ honorary?: boolean }): boolean {
+  const honorary = who.honorary === true;
+  if (filter.partners && (honorary || who.partner !== true)) return false;
+  if (!fitsGroups(filter.persona, { persona: who.persona, honorary })) return false;
+  // M310: an honorary member is given his membership — the payment filter is for the categories.
+  if (!honorary && filter.paid && who.paid !== (filter.paid === 'paid')) return false;
   return true;
+}
+
+/** M310: does the audience name «العضوية الشرفية»? Only then may an honorary member's device or inbox be reached. */
+export function reachesHonorary(audience: PostAudience): boolean {
+  return namesHonorary(audienceFilter(audience)?.persona);
 }
 
 /** M238: the accounts a message is addressed to by name (one member or a chosen list); empty for everyone / a category. */
@@ -223,8 +244,9 @@ export function audienceOf(post: Pick<Post, 'audience'>): PostAudience {
 /** M29: a post for everyone is for guests too; a targeted one only for its persona or its member. */
 export function canSee(post: Pick<Post, 'audience'>, viewer: PostViewer): boolean {
   const audience = audienceOf(post);
-  // M232 (owner: «عزل كامل»): an honorary member reads nothing the management sends — not even what is for everyone.
-  if (viewer?.honorary) return false;
+  // M232 (owner: «عزل كامل»): an honorary member reads nothing the management sends — not even what is for everyone —
+  // except (M310) a message whose groups name «العضوية الشرفية».
+  if (viewer?.honorary) return reachesHonorary(audience);
   if (audience.type === 'all') return true;
   if (!viewer) return false;
   // M296: read only while the number is still unproven; once proven the reminder has done its work.

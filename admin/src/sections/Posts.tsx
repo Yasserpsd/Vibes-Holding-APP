@@ -60,6 +60,8 @@ function AudiencePill({ post }: { post: Post }) {
   // M273: «لم يدفع · رائد الأعمال» — the payment state first, then the category when one is chosen.
   if (audience.type === 'persona') return audience.paid ? <Pill tone="gold">{paidLabel(audience.paid)} · {personaLabel(audience.persona)}</Pill> : <Pill tone="gold">لفئة {personaLabel(audience.persona)}</Pill>;
   if (audience.type === 'paid') return <Pill tone="gold">{paidLabel(audience.paid)}</Pill>;
+  // M310: «لفئات محايد، العضوية الشرفية»
+  if (audience.type === 'groups') return <Pill tone="gold">{audience.paid ? `${paidLabel(audience.paid)} · ` : 'لفئات '}{audience.groups.map(personaLabel).join('، ')}</Pill>;
   if (audience.type === 'partners') return <Pill tone="blue">شركاء النجاح</Pill>;
   // M296
   if (audience.type === 'unverified') return <Pill tone="gold">لغير الموثّقين على واتساب</Pill>;
@@ -528,7 +530,7 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
     const audience = audienceOf(post);
     // M296: a second press for the unproven numbers shows the same figures as the first, and asks.
     if (audience.type === 'unverified') return void remindUnverified(post);
-    const target = audience.type === 'all' ? 'جميع الأعضاء' : audience.type === 'persona' ? `فئة ${personaLabel(audience.persona)}${audience.paid ? ` (${paidLabel(audience.paid)})` : ''}` : audience.type === 'paid' ? `كل من حالته «${paidLabel(audience.paid)}»` : audience.type === 'partners' ? 'شركاء النجاح' : audience.type === 'member' ? `العضو ${audience.name || `#${audience.contactId}`}` : `الأعضاء المحددين (${audience.members.length})`;
+    const target = audience.type === 'all' ? 'جميع الأعضاء' : audience.type === 'persona' ? `فئة ${personaLabel(audience.persona)}${audience.paid ? ` (${paidLabel(audience.paid)})` : ''}` : audience.type === 'groups' ? `فئات ${audience.groups.map(personaLabel).join('، ')}${audience.paid ? ` (${paidLabel(audience.paid)})` : ''}` : audience.type === 'paid' ? `كل من حالته «${paidLabel(audience.paid)}»` : audience.type === 'partners' ? 'شركاء النجاح' : audience.type === 'member' ? `العضو ${audience.name || `#${audience.contactId}`}` : `الأعضاء المحددين (${audience.members.length})`;
     const who = post.kind === 'poll' ? 'لمن لم يصوّت بعد' : 'لمن لم يفتح الرسالة بعد';
     const lines = [
       `إرسال تذكير بهذا المنشور إلى ${target}؟`,

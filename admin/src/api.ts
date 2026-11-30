@@ -94,7 +94,9 @@ export type PostReach = { members: number | null; devices: number; /** M296: onl
 /** M296: who a WhatsApp reminder for the unproven numbers would reach this minute — figures to read, never to type. */
 export type PostUnverifiedCount = { accounts: number; ready: number; held: number; unreachable: number; days: number; night: boolean; whatsapp: boolean };
 export type PostUnverifiedRun = { at: string; state: 'running' | 'done' | 'stopped'; sent: number; skipped: number; unreachable: number; failed: number };
-export type PostAudience = { type: 'all' } | { type: 'persona'; persona: PostPersona; paid?: PostPaid } | { type: 'paid'; paid: PostPaid } | { type: 'partners' } | { type: 'unverified' } | { type: 'member'; contactId: number; name: string } | { type: 'members'; members: PostMember[] };
+/** M310: a category or «العضوية الشرفية»; a message may name several. */
+export type PostGroup = PostPersona | 'honorary';
+export type PostAudience = { type: 'all' } | { type: 'persona'; persona: PostPersona; paid?: PostPaid } | { type: 'paid'; paid: PostPaid } | { type: 'groups'; groups: PostGroup[]; paid?: PostPaid } | { type: 'partners' } | { type: 'unverified' } | { type: 'member'; contactId: number; name: string } | { type: 'members'; members: PostMember[] };
 /** M238: one chosen member of a message's list. */
 export type PostMember = { contactId: number; name: string };
 export const MAX_AUDIENCE_MEMBERS = 50;

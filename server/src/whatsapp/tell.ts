@@ -1,5 +1,6 @@
 import { hubCall, type HubClient } from '../hub/types.js';
 import type { PushService } from '../push/service.js';
+import { fitsGroups, type GroupSpec } from '../posts/groups.js';
 import { riyadhDay, riyadhHour } from '../riyadh.js';
 import { normalizePhone } from './phone.js';
 import type { WhatsappService } from './service.js';
@@ -39,16 +40,18 @@ export async function tellMember(deps: TellDeps, contactId: number, kind: Notice
 
 /**
  * M273: does this account of the hub's registry belong to a broadcast's audience? Only verified accounts (member, unpaid,
- * expired), never an honorary one (M232); `persona` narrows to one category, `paid` to whoever holds an active
- * membership («دفع») or does not («لم يدفع»: never paid, or expired). One rule for WhatsApp and for the dashboard's count.
+ * expired), never an honorary one (M232) unless the groups name «العضوية الشرفية» (M310); `persona` narrows to one
+ * category or several groups, `paid` to whoever holds an active membership («دفع») or does not («لم يدفع»: never paid,
+ * or expired) — an honorary member is given his membership, so the payment filter does not apply to him. One rule for
+ * WhatsApp and for the dashboard's count.
  */
-export function accountInAudience(account: { state?: unknown; honorary?: unknown; persona?: unknown; partner?: unknown }, persona: string | null, paid: 'paid' | 'unpaid' | null = null, partners = false): boolean {
+export function accountInAudience(account: { state?: unknown; honorary?: unknown; persona?: unknown; partner?: unknown }, persona: GroupSpec, paid: 'paid' | 'unpaid' | null = null, partners = false): boolean {
   if (account.state !== 'member' && account.state !== 'unpaid' && account.state !== 'expired') return false;
-  if (account.honorary === 1) return false;
+  const honorary = account.honorary === 1;
   // M275: «شركاء النجاح» — only an account whose Success Partners membership is running.
-  if (partners && account.partner !== 1) return false;
-  if (persona && account.persona !== persona) return false;
-  return !paid || (account.state === 'member') === (paid === 'paid');
+  if (partners && (honorary || account.partner !== 1)) return false;
+  if (!fitsGroups(persona, { persona: account.persona, honorary })) return false;
+  return honorary || !paid || (account.state === 'member') === (paid === 'paid');
 }
 
 /** One broadcast never sends more than this: the number's daily limit at Meta is 2,000 and the rest of the day needs room. */
@@ -60,7 +63,7 @@ export const BROADCAST_CAP = 1500;
  * unverified sign-up or a lead. Each account hears it once (`ref`), in the language its app runs in (Arabic when it has
  * no device here). Meta bills every one of these messages. Runs in the background and never throws.
  */
-export async function tellAudience(deps: TellDeps & { log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void } }, input: { uuid: string; persona: string | null; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; ref: string; /** M287: the notice's own template */ template?: string | null }): Promise<{ sent: number; skipped: number }> {
+export async function tellAudience(deps: TellDeps & { log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void } }, input: { uuid: string; persona: GroupSpec; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; ref: string; /** M287: the notice's own template */ template?: string | null }): Promise<{ sent: number; skipped: number }> {
   const out = { sent: 0, skipped: 0 };
   try {
     if (!deps.whatsapp?.enabled) return out;
@@ -102,7 +105,7 @@ export type RemindDeps = Omit<TellDeps, 'whatsapp'> & {
   whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'toldToday'>;
   log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void };
 };
-export type RemindInput = { uuid: string; persona: string | null; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number; /** M287 */ template?: string | null };
+export type RemindInput = { uuid: string; persona: GroupSpec; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number; /** M287 */ template?: string | null };
 
 /**
  * M269 (owner, 2026-11-23): the dashboard's «إرسال تذكير» — WhatsApp says again that a management message waits, only
