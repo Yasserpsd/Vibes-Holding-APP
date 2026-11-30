@@ -630,7 +630,9 @@ async function runCheck() {
       // The member's home: the two picture tiles side by side, «دليل الأعضاء» beside «لقاء مع المؤسس».
       const tile = await scrollTo(`the home tile «${D('title')}» beside «${ar['founder.title']}»`, (nodes) => (written(nodes, ar['founder.title'], pkg) ? written(nodes, D('title'), pkg) : null), 10);
       link('directory/me');
-      const form = await waitFor(`the form of «${D('me.title')}»`, (nodes) => (has(nodes, D('me.headline'), pkg) ? fieldsOn(nodes)[0] : null), 90);
+      // M308: the page opens on the show / hide switch and its explanation; the form sits under them.
+      await waitFor(`«${D('me.title')}» with its switch «${D('visible.title')}»`, (nodes) => written(nodes, D('visible.title'), pkg), 90);
+      const form = await reach(`the form of «${D('me.title')}»`, (nodes) => (has(nodes, D('me.headline'), pkg) ? fieldsOn(nodes)[0] : null), 6);
       tap(form.found);
       await sleep(1500);
       const line = await typeName('أبحث عن فرص شراكة في المشاريع الناشئة', 'Looking for new partnerships', notes);

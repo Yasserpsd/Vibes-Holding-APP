@@ -188,10 +188,8 @@ function MyCard({ data }: { data: MyDirectory }) {
         </FadeInView>
       ) : null}
 
-      {/* M308: what every member reads (the name and the category), then what the introduced member reads. */}
+      {/* M308: the whole card is what the introduced member reads; the caption says what everyone else reads. */}
       <Text style={styles.section}>{t('directory.me.preview')}</Text>
-      <MemberCard card={{ ...preview, jobTitle: '', headline: '', interests: [] }} />
-      <Text style={styles.section}>{t('directory.me.previewFull')}</Text>
       <MemberCard card={preview} large />
 
       <FormField label={t('directory.me.headline')} hint={t('directory.me.headlineHint')} required value={headline} onChangeText={setHeadline} maxLength={HEADLINE_MAX} multiline error={headlineError} />
