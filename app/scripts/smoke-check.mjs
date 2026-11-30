@@ -237,7 +237,7 @@ async function runCheck() {
   const stamp = String(Date.now()).slice(-5);
   const phone = `05527${stamp}`;
   const NOT_FOUND = ['المنشور غير موجود', ar['errors.code.not_found'], ar['notFound.message']];
-  const state = { postId: '', title: `رسالة فحص ما قبل البناء ${stamp}`, token: '' };
+  const state = { postId: '', title: `رسالة فحص ما قبل البناء ${stamp}`, token: '', events: [] };
   const results = [];
   const passed = new Set();
   POPUPS.push({ title: ar['home.intro.title'], close: ar['home.intro.later'] });
@@ -670,82 +670,75 @@ async function runCheck() {
       const A = (key) => ar[`agenda.${key}`];
       const notes = [];
       const day = (ahead) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
-      const made = [];
       const make = async (title, seats, ahead) => {
         const { event } = await api('POST', '/api/admin/agenda', { title: `${title} ${stamp}`, blurb: 'فعالية من فحص ما قبل البناء.', date: day(ahead), time: '19:00', endTime: '21:00', place: 'مقر النادي بالرياض', mode: 'hq', feeSar: 0, seats, open: true }, state.token);
-        made.push(event.id);
+        state.events.push(event.id);
         return event;
       };
       const sheet = async (id) => api('GET', `/api/admin/agenda/${id}/registrations`, null, state.token);
-      // The two events leave with the step, passed or not: left in the API they would raise the home's event notice
-      // over the next run's screens.
-      try {
-        const full = await make('ملتقى فحص قائمة الانتظار', 1, 6);
-        const open = await make('لقاء فحص دعوة الضيف', 0, 8);
-        await api('POST', `/api/agenda/${full.id}/register`, { attendance: 'hq' }, helper.token);
+      const full = await make('ملتقى فحص قائمة الانتظار', 1, 6);
+      const open = await make('لقاء فحص دعوة الضيف', 0, 8);
+      await api('POST', `/api/agenda/${full.id}/register`, { attendance: 'hq' }, helper.token);
 
-        link(`agenda/${full.id}`);
-        const join = await waitFor(`«${A('full')}» with «${A('joinWaitlist')}»`, (nodes) => (has(nodes, full.title, pkg) && has(nodes, A('full'), pkg) ? written(nodes, A('joinWaitlist'), pkg) : null), 90);
-        tap(join.found);
-        const place = A('waiting').replace('{place}', '1');
-        await waitFor(`«${place}» with «${A('leaveWaitlist')}»`, (nodes) => has(nodes, place, pkg) && written(nodes, A('leaveWaitlist'), pkg), 40);
-        const line = (await sheet(full.id)).waitlist ?? [];
-        if (!line.some((entry) => endsWithNumber(entry.phone))) throw new StepFailed(`the dashboard's waiting list of the full event does not hold ${phone}: ${JSON.stringify(line).slice(0, 200)}`);
+      link(`agenda/${full.id}`);
+      const join = await waitFor(`«${A('full')}» with «${A('joinWaitlist')}»`, (nodes) => (has(nodes, full.title, pkg) && has(nodes, A('full'), pkg) ? written(nodes, A('joinWaitlist'), pkg) : null), 90);
+      tap(join.found);
+      const place = A('waiting').replace('{place}', '1');
+      await waitFor(`«${place}» with «${A('leaveWaitlist')}»`, (nodes) => has(nodes, place, pkg) && written(nodes, A('leaveWaitlist'), pkg), 40);
+      const line = (await sheet(full.id)).waitlist ?? [];
+      if (!line.some((entry) => endsWithNumber(entry.phone))) throw new StepFailed(`the dashboard's waiting list of the full event does not hold ${phone}: ${JSON.stringify(line).slice(0, 200)}`);
 
+      link(`agenda/${open.id}`);
+      const booked = (nodes) => (has(nodes, A('confirmed'), pkg) && written(nodes, A('guestInvite'), pkg) ? written(nodes, A('cancelBooking'), pkg) : null);
+      const book = async () => {
+        const button = await waitFor(`«${A('confirmAttendance')}» on «${open.title}»`, (nodes) => (has(nodes, open.title, pkg) ? written(nodes, A('confirmAttendance'), pkg) : null), 90);
+        tap(button.found);
+        return await waitFor(`«${A('confirmed')}» with «${A('guestInvite')}» and «${A('cancelBooking')}»`, booked, 40);
+      };
+      const seat = await book();
+      // His own cancel of a seat he paid nothing for: Android's own dialog, then the sentence and the booking button again.
+      tap(seat.found);
+      const sure = await waitFor(`the question «${A('cancelConfirm')}»`, (nodes) => (has(nodes, A('cancelConfirm')) ? nodes.find((node) => node.cls.endsWith('Button') && node.text === clean(A('cancelBooking'))) : null), 30);
+      tap(sure.found);
+      await waitFor(`«${A('cancelDone')}»`, (nodes) => has(nodes, A('cancelDone'), pkg) && written(nodes, A('confirmAttendance'), pkg), 40);
+      const gone = (await sheet(open.id)).cancelled ?? [];
+      if (!gone.some((entry) => endsWithNumber(entry.phone) && entry.cancelledBy === 'member')) throw new StepFailed(`the dashboard does not list the member's own cancel: ${JSON.stringify(gone).slice(0, 200)}`);
+
+      // Booked again, then a guest: the request, the team's approval through the dashboard API, the guest's ticket.
+      const again = await book();
+      tap(written(again.nodes, A('guestInvite'), pkg));
+      const form = await waitFor('the guest form', (nodes) => (fieldsOn(nodes).length >= 2 && written(nodes, A('guestSend'), pkg) ? fieldsOn(nodes)[0] : null), 30);
+      tap(form.found);
+      await sleep(1500);
+      const guest = await typeName('ماجد الحربي', 'Majed Alharbi', notes);
+      await hideKeyboard();
+      const mobile = await waitFor('the guest mobile field', (nodes) => fieldsOn(nodes)[1], 20);
+      tap(mobile.found);
+      await sleep(1200);
+      typeLatin('0556677889');
+      await sleep(700);
+      await hideKeyboard();
+      const send = await reach(`«${A('guestSend')}»`, (nodes) => written(nodes, A('guestSend'), pkg), 4);
+      tap(send.found);
+      const pending = A('guestPending').replace('{name}', guest);
+      await waitFor(`«${pending}»`, (nodes) => has(nodes, pending, pkg), 40);
+      const asked = ((await sheet(open.id)).guests ?? []).find((entry) => endsWithNumber(entry.hostPhone) && entry.state === 'pending');
+      if (!asked) throw new StepFailed('the dashboard lists no pending guest request of this account');
+      await api('POST', `/api/admin/agenda/${open.id}/guests/${asked.id}/decision`, { approve: true }, state.token);
+      // The page keeps its copy for some seconds: it is opened again until it tells the approval.
+      const approved = A('guestApproved').replace('{name}', guest);
+      let ticket = null;
+      for (let turn = 0; turn < 8 && !ticket; turn += 1) {
         link(`agenda/${open.id}`);
-        const booked = (nodes) => (has(nodes, A('confirmed'), pkg) && written(nodes, A('guestInvite'), pkg) ? written(nodes, A('cancelBooking'), pkg) : null);
-        const book = async () => {
-          const button = await waitFor(`«${A('confirmAttendance')}» on «${open.title}»`, (nodes) => (has(nodes, open.title, pkg) ? written(nodes, A('confirmAttendance'), pkg) : null), 90);
-          tap(button.found);
-          return await waitFor(`«${A('confirmed')}» with «${A('guestInvite')}» and «${A('cancelBooking')}»`, booked, 40);
-        };
-        const seat = await book();
-        // His own cancel of a seat he paid nothing for: Android's own dialog, then the sentence and the booking button again.
-        tap(seat.found);
-        const sure = await waitFor(`the question «${A('cancelConfirm')}»`, (nodes) => (has(nodes, A('cancelConfirm')) ? nodes.find((node) => node.cls.endsWith('Button') && node.text === clean(A('cancelBooking'))) : null), 30);
-        tap(sure.found);
-        await waitFor(`«${A('cancelDone')}»`, (nodes) => has(nodes, A('cancelDone'), pkg) && written(nodes, A('confirmAttendance'), pkg), 40);
-        const gone = (await sheet(open.id)).cancelled ?? [];
-        if (!gone.some((entry) => endsWithNumber(entry.phone) && entry.cancelledBy === 'member')) throw new StepFailed(`the dashboard does not list the member's own cancel: ${JSON.stringify(gone).slice(0, 200)}`);
-
-        // Booked again, then a guest: the request, the team's approval through the dashboard API, the guest's ticket.
-        const again = await book();
-        tap(written(again.nodes, A('guestInvite'), pkg));
-        const form = await waitFor('the guest form', (nodes) => (fieldsOn(nodes).length >= 2 && written(nodes, A('guestSend'), pkg) ? fieldsOn(nodes)[0] : null), 30);
-        tap(form.found);
-        await sleep(1500);
-        const guest = await typeName('ماجد الحربي', 'Majed Alharbi', notes);
-        await hideKeyboard();
-        const mobile = await waitFor('the guest mobile field', (nodes) => fieldsOn(nodes)[1], 20);
-        tap(mobile.found);
-        await sleep(1200);
-        typeLatin('0556677889');
-        await sleep(700);
-        await hideKeyboard();
-        const send = await reach(`«${A('guestSend')}»`, (nodes) => written(nodes, A('guestSend'), pkg), 4);
-        tap(send.found);
-        const pending = A('guestPending').replace('{name}', guest);
-        await waitFor(`«${pending}»`, (nodes) => has(nodes, pending, pkg), 40);
-        const asked = ((await sheet(open.id)).guests ?? []).find((entry) => endsWithNumber(entry.hostPhone) && entry.state === 'pending');
-        if (!asked) throw new StepFailed('the dashboard lists no pending guest request of this account');
-        await api('POST', `/api/admin/agenda/${open.id}/guests/${asked.id}/decision`, { approve: true }, state.token);
-        // The page keeps its copy for some seconds: it is opened again until it tells the approval.
-        const approved = A('guestApproved').replace('{name}', guest);
-        let ticket = null;
-        for (let turn = 0; turn < 8 && !ticket; turn += 1) {
-          link(`agenda/${open.id}`);
-          ticket = await waitFor(`«${approved}» with «${A('guestTicket')}»`, (nodes) => (has(nodes, approved, pkg) ? written(nodes, A('guestTicket'), pkg) : null), 9).catch((error) => {
-            if (!(error instanceof StepFailed) || error.message.includes('crash screen')) throw error;
-            return null;
-          });
-        }
-        if (!ticket) throw new StepFailed(`«${approved}» did not appear on the event page within 70s of the approval. On screen: ${shown(readScreen() ?? [], pkg)}`);
-        tap(ticket.found);
-        const code = await waitFor(`the guest's ticket («${ar['ticket.guestKind']}», «${guest}», its barcode)`, (nodes) => (has(nodes, ar['ticket.guestKind'], pkg) && has(nodes, guest, pkg) && has(nodes, ar['ticket.guestOf'], pkg) ? nodes.find((node) => node.pkg === pkg && node.desc === clean(ar['ticket.qr']) && node.w >= 300) : null), 40);
-        return `full event → «${A('joinWaitlist')}» → «${place}», on the dashboard's list too · «${open.title}»: «${A('confirmed')}» → «${A('cancelBooking')}» → «${A('cancelDone')}» (dashboard: cancelled by the member) → booked again → guest «${guest}» → «${pending}» → approved through the dashboard API → «${approved}» → «${ar['ticket.guestKind']}» with its barcode ${size(code.found)}${notes.length ? ` [${notes.join('; ')}]` : ''}`;
-      } finally {
-        for (const id of made) await api('DELETE', `/api/admin/agenda/${id}`, {}, state.token).catch(() => null);
+        ticket = await waitFor(`«${approved}» with «${A('guestTicket')}»`, (nodes) => (has(nodes, approved, pkg) ? written(nodes, A('guestTicket'), pkg) : null), 9).catch((error) => {
+          if (!(error instanceof StepFailed) || error.message.includes('crash screen')) throw error;
+          return null;
+        });
       }
+      if (!ticket) throw new StepFailed(`«${approved}» did not appear on the event page within 70s of the approval. On screen: ${shown(readScreen() ?? [], pkg)}`);
+      tap(ticket.found);
+      const code = await waitFor(`the guest's ticket («${ar['ticket.guestKind']}», «${guest}», its barcode)`, (nodes) => (has(nodes, ar['ticket.guestKind'], pkg) && has(nodes, guest, pkg) && has(nodes, ar['ticket.guestOf'], pkg) ? nodes.find((node) => node.pkg === pkg && node.desc === clean(ar['ticket.qr']) && node.w >= 300) : null), 40);
+      return `full event → «${A('joinWaitlist')}» → «${place}», on the dashboard's list too · «${open.title}»: «${A('confirmed')}» → «${A('cancelBooking')}» → «${A('cancelDone')}» (dashboard: cancelled by the member) → booked again → guest «${guest}» → «${pending}» → approved through the dashboard API → «${approved}» → «${ar['ticket.guestKind']}» with its barcode ${size(code.found)}${notes.length ? ` [${notes.join('; ')}]` : ''}`;
     },
     ['2'],
   );
@@ -768,6 +761,9 @@ async function runCheck() {
         });
       const lines = told(top.nodes);
       if (!lines.length && !has(top.nodes, R('empty'), pkg)) throw new StepFailed(`the recap shows neither a number nor «${R('empty')}»: ${shown(top.nodes, pkg)}`);
+      // Step 9 left ONE confirmed seat (booked, cancelled, booked again): the recap must count exactly that.
+      const seats = `1 ${clean(R('line.meetups'))}`;
+      if (passed.has('9') && !lines.includes(seats)) throw new StepFailed(`the recap does not tell «${seats}» after step 9's confirmed seat: ${lines.join(' · ') || R('empty')}`);
       const renew = await scrollTo(`«${R('renew')}» under the recap`, (nodes) => written(nodes, R('renew'), pkg), 5);
 
       link('recap?view=year');
@@ -784,6 +780,9 @@ async function runCheck() {
     ['2'],
   );
 
+  // Step 9's two events leave with the run, whatever happened: left in the API they would raise the home's event
+  // notice over the next run's screens, and step 10 has read its recap by now.
+  for (const id of state.events) await api('DELETE', `/api/admin/agenda/${id}`, {}, state.token).catch(() => null);
   if (clipboardBefore) hostClipboard(clipboardBefore);
   if (closedPopups.length) console.log(`NOTE     popups closed on the way: ${closedPopups.map((title) => `«${title}»`).join(', ')}`);
   const skipped = results.filter((result) => result.verdict === 'SKIPPED').length;
