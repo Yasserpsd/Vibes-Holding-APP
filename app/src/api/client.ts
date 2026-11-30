@@ -8,6 +8,11 @@ import { whatsappGateHolds } from '@/lib/whatsappGate';
 /** M253: one refused field of the body the app sent — which one, which line of it, and the sentence for under it. */
 export type FieldProblem = { field: string; path: string; index?: number; message: string };
 
+/** Requests that ran into the deadline (the server was reached or awaited for the whole wait), as opposed to a connection that failed at once. */
+const TIMED_OUT = new WeakSet<object>();
+/** True when this failure was the deadline, not a connection refused on the spot. */
+export const timedOut = (error: unknown): boolean => typeof error === 'object' && error !== null && TIMED_OUT.has(error);
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -115,7 +120,9 @@ export async function apiRequest<T>(method: Method, path: string, options: Reque
     });
   } catch {
     // No connection, or no answer before the deadline.
-    throw new ApiError(t('errors.network'), 0, 'network');
+    const failure = new ApiError(t('errors.network'), 0, 'network');
+    if (controller.signal.aborted) TIMED_OUT.add(failure);
+    throw failure;
   } finally {
     clearTimeout(deadline);
   }

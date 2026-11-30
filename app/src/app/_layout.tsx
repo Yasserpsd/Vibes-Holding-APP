@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { AppState, View } from 'react-native';
 
-import { ApiError } from '@/api/client';
+import { ApiError, timedOut } from '@/api/client';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { GuestGate, GuestGateProvider } from '@/auth/GuestGate';
 import { GlobalTabBar } from '@/components/GlobalTabBar';
@@ -70,7 +70,15 @@ const queryClient = new QueryClient({
       staleTime: 60_000,
       // One more try for a lost connection, a 5xx, a deadline (408) or a rate limit (429). Any other 4xx is final:
       // asking again for a 401 / 403 / 404 / 426 only doubles the call and delays the error state by a second.
-      retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429),
+      // Owner, 2026-11-30 («يوصل نوتفكيشن… افتح يطلعلي تعذّر الاتصال بالخادم»; the server's log shows no failed and no
+      // slow request at those minutes): a phone woken by a notification often has no route for the first seconds
+      // (the radio, a VPN, the system's battery saver), the request fails at once and one retry a second later
+      // failed too. A connection refused on the spot now gets three more tries over about seven seconds
+      // (1 s, 2 s, 4 s) before the error state; a request that waited the whole deadline keeps its single retry.
+      retry: (failures, error) => {
+        if (error instanceof ApiError && error.status === 0 && !timedOut(error)) return failures < 3;
+        return failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429);
+      },
     },
   },
 });
