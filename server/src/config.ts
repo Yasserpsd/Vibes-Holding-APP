@@ -52,7 +52,10 @@ const envSchema = z.object({
   MEMBERSHIP_REMINDER_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   // M299: the renewal reminders and the unused-hours notice (renewal/service.ts), app notifications only; `off`
   // stops the daily sweep at once. The recap page does not depend on it.
-  RENEWAL_REMINDERS: z.enum(['off', 'on']).default('on'),
+  // 2026-11-30 (coordinator, before the first push): the DEFAULT is off. The reminders and the anniversary greeting
+  // open screens that exist only in the next store build (`/recap`, the renewal button), and the server is pushed
+  // before that build is in the stores. The owner sets RENEWAL_REMINDERS=on on Railway once the build is live.
+  RENEWAL_REMINDERS: z.enum(['off', 'on']).default('off'),
   // M259: sign-in with a WhatsApp code and no password. On wherever the WhatsApp code is on and the hub knows the
   // op (plugin 2.31.0); `off` hides it at once. The codes one account may ask for in a day are capped.
   CODE_LOGIN: z.enum(['off', 'on']).default('on'),

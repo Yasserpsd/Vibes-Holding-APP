@@ -17,7 +17,7 @@ import { MemoryKV } from './store.js';
 // M305, on M299's renewal code: the club's greeting on the anniversary of joining, and «عامك مع النادي» with the
 // text the member may share. The sweep is driven through `run(now)`; the mock hub's own clock is the real one, so
 // every instant is placed against the first day derived from what the hub answered (`membershipStart`).
-const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0' });
+const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', RENEWAL_REMINDERS: 'on' });
 const HOUR = 3_600_000;
 
 type Pushed = { to: string; title: string; body: string; data: Record<string, string> };

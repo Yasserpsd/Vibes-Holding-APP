@@ -15,7 +15,7 @@ import { MemoryKV } from './store.js';
 // Every rule here answers the M252 incident (four notices at once): once per reminder, one a day, never at night,
 // no backlog on a first run. Time is driven through `run(now)`; the mock hub's own clock is the real one, so each
 // instant is placed against the end date the hub answered.
-const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0' });
+const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', RENEWAL_REMINDERS: 'on' });
 const HOUR = 3_600_000;
 
 type Pushed = { to: string; title: string; body: string; data: Record<string, string> };
