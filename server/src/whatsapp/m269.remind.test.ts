@@ -10,7 +10,7 @@ import { quietHour, remindAudience, type RemindDeps } from './tell.js';
 // at most ONE management notice a day per number, never at night; the status list knows who the notice reached.
 
 const silentLog = { info() {}, warn() {}, error() {} };
-const TEMPLATES: WaTemplate[] = [{ name: 'club_admin_message', language: 'ar', status: 'APPROVED', components: [{ type: 'BODY', text: 'مرحبًا {{1}}، وصلتك رسالة جديدة من إدارة Investors Club.' }] }];
+const TEMPLATES: WaTemplate[] = [{ name: 'club_inbox_notice', language: 'ar', status: 'APPROVED', components: [{ type: 'BODY', text: 'مرحبًا {{1}}، وصلتك رسالة جديدة من إدارة Investors Club.' }] }];
 const account = (id: number, phone: string, extra: object = {}) => ({ id, name: 'ماجد العمري', phone, state: 'member', persona: 'investor', honorary: 0, ...extra });
 const ACCOUNTS = [account(1, '0500000001'), account(2, '0500000002'), account(3, '0500000003'), account(4, '0500000004', { honorary: 1 }), account(5, '0500000003'), account(6, '0500000006', { state: 'lead' })];
 

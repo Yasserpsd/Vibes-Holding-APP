@@ -11,8 +11,8 @@ import { RETRY_DELAYS_MS, WhatsappService } from './service.js';
 
 const silentLog = { info() {}, warn() {}, error() {} };
 const TEMPLATES: WaTemplate[] = [
-  { name: 'club_admin_message', language: 'ar', status: 'APPROVED', components: [{ type: 'BODY', text: 'مرحبًا {{1}}، وصلتك رسالة جديدة من إدارة Investors Club.' }] },
-  { name: 'club_admin_message', language: 'en', status: 'APPROVED', components: [{ type: 'BODY', text: 'Hello {{1}}, you have a new message from the Investors Club management.' }] },
+  { name: 'club_inbox_notice', language: 'ar', status: 'APPROVED', components: [{ type: 'BODY', text: 'مرحبًا {{1}}، وصلتك رسالة جديدة من إدارة Investors Club.' }] },
+  { name: 'club_inbox_notice', language: 'en', status: 'APPROVED', components: [{ type: 'BODY', text: 'Hello {{1}}, you have a new message from the Investors Club management.' }] },
 ];
 
 class RecordingMailer implements Mailer {
@@ -100,7 +100,7 @@ test('m251: a retry that arrives ends the chain; other failures and delivered no
 
   clock.now += 2 * HOUR;
   assert.deepEqual(await service.retryRefused(), { retried: 1, mailed: 0 });
-  assert.deepEqual(sent[3], { to: '966503844438', template: 'club_admin_message', language: 'en', body: ['Majed'] });
+  assert.deepEqual(sent[3], { to: '966503844438', template: 'club_inbox_notice', language: 'en', body: ['Majed'] });
   await service.ingestWebhook(status('wamid.4', 'delivered'));
 
   clock.now += 48 * HOUR;
@@ -121,18 +121,18 @@ test('m251: every member of a chosen list has his own ref, so none is answered �
   assert.equal(sent.length, 3);
 });
 
-test('m251: the Utility template carries the notice where Meta approved it; the older one carries the other language', async () => {
+test('M307: the old account notice is never sent, even while Meta still lists it approved', async () => {
   const notice = (language: string, status: string): WaTemplate => ({ name: 'club_account_notice', language, status, components: [{ type: 'BODY', text: 'Hello {{1}}, there is a new notice on your account.' }] });
-  const { service, sent, clock } = build([notice('ar', 'APPROVED'), notice('en', 'PENDING')]);
+  const { service, sent, clock } = build([notice('ar', 'APPROVED'), notice('en', 'APPROVED')]);
   await service.sendNotice('admin_message', { phone: '0503844438', lang: 'ar', name: 'ماجد العمري', ref: 'post:p4:7' });
   await service.sendNotice('admin_message', { phone: '0503844439', lang: 'en', name: 'Salem', ref: 'post:p4:8' });
-  assert.deepEqual(sent.map((entry) => `${entry.template}/${entry.language}`), ['club_account_notice/ar', 'club_admin_message/en']);
+  assert.deepEqual(sent.map((entry) => `${entry.template}/${entry.language}`), ['club_inbox_notice/ar', 'club_inbox_notice/en']);
 
-  // A refusal of the older template is tried again on whatever the kind uses at that moment.
+  // A refusal is tried again on the same one notice.
   await service.ingestWebhook(status('wamid.2', 'failed', 131049));
   clock.now += 2 * HOUR;
   assert.deepEqual(await service.retryRefused(), { retried: 1, mailed: 0 });
-  assert.equal(sent[2]?.template, 'club_admin_message');
+  assert.equal(sent[2]?.template, 'club_inbox_notice');
 });
 
 test('m252: a number refused on several messages hears ONE notice, never one per message, and none at night', async () => {

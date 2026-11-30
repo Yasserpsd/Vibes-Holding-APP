@@ -27,7 +27,10 @@ export const TEMPLATE_NAMES: Record<WaKind, string> = {
   // M235 (filed at Meta 2026-11-14, Utility, ar + en; wording in scripts/m235-wa-templates.json).
   // Meta re-classed club_admin_message as MARKETING the day it was filed (a message the management starts). M237: the
   // answer to the member's OWN message has its own template, filed as Utility.
-  admin_message: 'club_admin_message',
+  // M307 (owner, 2026-11-30: «امسح القديم تماما وخلي الجديد فقط»): ONE notice for a management message, his wording
+  // («لديك إشعار جديد من نادي المستثمرين®…», scripts/m307-wa-templates.json, filed as Marketing so Meta does not
+  // re-class it). club_admin_message and club_account_notice are no longer sent by anything.
+  admin_message: 'club_inbox_notice',
   admin_reply: 'club_admin_reply',
   pb_credit: 'club_pb_credit',
   account_deleted: 'club_account_deleted',
@@ -122,21 +125,21 @@ export function amountText(amount: number, currency: string | null | undefined, 
 }
 
 /**
- * M251 (2026-11-18): Meta re-classed club_admin_message as Marketing and drops some of its sends (131049). The notice
- * was filed again as `club_account_notice` and approved as Utility; it is used wherever the member's language is
- * approved, and the older template carries the rest (scripts/m251-wa-templates.json).
+ * M251: a kind's newer template, used wherever Meta approved it in the member's language while the kind's own carries
+ * the rest. Empty since M307: the old account notice (club_account_notice) is gone and no kind has a second template.
  */
-export const PREFERRED_TEMPLATES: Partial<Record<WaKind, string>> = { admin_message: 'club_account_notice' };
+export const PREFERRED_TEMPLATES: Partial<Record<WaKind, string>> = {};
 
 /**
  * M287 (owner, 2026-11-29): the dashboard picks what the WhatsApp notice of a management message says — a message,
  * a meetup, an event, a partnership opportunity or an important update (scripts/m287-wa-templates.json). Until Meta
- * approves the chosen one in the member's language, the notice goes out as before (club_account_notice).
+ * approves the chosen one in the member's language, the notice goes out on the plain one (club_inbox_notice, M307).
  */
 export const NOTICE_TYPES = ['message', 'meetup', 'event', 'opportunity', 'update'] as const;
 export type NoticeType = (typeof NOTICE_TYPES)[number];
 export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
-  message: 'club_notice_message',
+  // M307: the plain message is the kind's own template (club_notice_message was deleted at Meta, 2026-11-29).
+  message: TEMPLATE_NAMES.admin_message,
   meetup: 'club_notice_meetup',
   event: 'club_notice_event',
   opportunity: 'club_notice_opportunity',
@@ -145,15 +148,15 @@ export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
 };
 
 /**
- * M287: templates used only while Meta files them as UTILITY. The plain management message is the one most messages
- * use; as MARKETING Meta drops part of its sends (131049, M251), so the approved Utility club_account_notice carries it.
+ * M287: templates used only while Meta files them as UTILITY. Since M307 the plain management message is Marketing by
+ * the owner's choice, so only the verify reminder is left here.
  */
-export const UTILITY_ONLY: ReadonlySet<string> = new Set([NOTICE_TEMPLATES.message, 'club_verify_number']);
+export const UTILITY_ONLY: ReadonlySet<string> = new Set(['club_verify_number']);
 
 /**
  * M296b (owner, 2026-11-30: «نفذ»): the reminder to unverified accounts says what it wants — «يحتاج حسابك إلى توثيق رقم
  * جوالك» — on its own template (scripts/m296-wa-templates.json, filed as UTILITY). Until Meta approves it in the
- * member's language, or if Meta re-classes it as Marketing, the notice rides club_account_notice as before.
+ * member's language, or if Meta re-classes it as Marketing, the notice rides the plain one (club_inbox_notice, M307).
  */
 export const VERIFY_TEMPLATE = 'club_verify_number';
 

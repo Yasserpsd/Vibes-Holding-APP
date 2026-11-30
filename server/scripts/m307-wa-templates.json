@@ -1,0 +1,4 @@
+[
+  { "name": "club_inbox_notice", "language": "ar", "category": "MARKETING", "body": "مرحبًا {{1}}، لديك إشعار جديد من نادي المستثمرين®. اطّلع عليه في صندوق الوارد داخل التطبيق.", "bodyExamples": ["أحمد"] },
+  { "name": "club_inbox_notice", "language": "en", "category": "MARKETING", "body": "Hi {{1}}, you have a new notification from Investors Club®. Check your inbox in the App.", "bodyExamples": ["Ahmed"] }
+]

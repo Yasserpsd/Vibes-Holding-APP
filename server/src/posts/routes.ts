@@ -59,7 +59,7 @@ const UNVERIFIED_KIND = { error: { code: 'unverified_kind', message: 'تذكير
 const UNVERIFIED_NIGHT = { error: { code: 'unverified_night', message: 'لا تُرسل رسائل واتساب بين 10 مساءً و8 صباحًا بتوقيت الرياض. أرسل التذكير بعد 8 صباحًا، أو جدوِله لوقت آخر.' } };
 const UNVERIFIED_RUNNING = { error: { code: 'unverified_running', message: 'تذكير سابق لغير الموثّقين ما زال يُرسل الآن. انتظر حتى ينتهي ثم أعد المحاولة.' } };
 const UNVERIFIED_DASHBOARD = { error: { code: 'unverified_dashboard', message: 'تذكير غير الموثّقين يُرسل من لوحة التحكم فقط.' } };
-/** M296: the reminder rides the plain account notice (Utility), whatever «رسالة الواتس اب» says — never a Marketing one by choice. */
+/** M296: the reminder asks for its own Utility template, whatever «رسالة الواتس اب» says; until Meta approves it, the plain notice (M307) carries it. */
 const UNVERIFIED_TEMPLATE = VERIFY_TEMPLATE;
 const ALREADY_PUBLISHED = { error: { code: 'already_published', message: 'نُشرت هذه الرسالة في موعدها قبل حفظ تعديلك، فلم يُحفظ. حدّث الصفحة ثم عدّلها من جديد.' } };
 

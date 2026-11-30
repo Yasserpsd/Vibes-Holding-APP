@@ -10,7 +10,7 @@ import { buildBodyParams, TEMPLATE_NAMES } from './whatsapp/templates.js';
 
 /** Meta's Graph API as the server sees it: every club template approved in ar + en, every send accepted and kept. */
 /** How many variables each new template holds. */
-const VARIABLES: Record<string, number> = { club_admin_message: 1, club_admin_reply: 1, club_pb_credit: 3, club_account_deleted: 1, club_affiliate_update: 2, club_payout_update: 2, club_affiliate_bonus: 3, club_affiliate_cycle: 3 };
+const VARIABLES: Record<string, number> = { club_inbox_notice: 1, club_admin_reply: 1, club_pb_credit: 3, club_account_deleted: 1, club_affiliate_update: 2, club_payout_update: 2, club_affiliate_bonus: 3, club_affiliate_cycle: 3 };
 const sent: { to: string; template: string; language: string; params: string[] }[] = [];
 const graph: typeof fetch = async (input, init) => {
   const url = String(input);
@@ -82,7 +82,7 @@ test('a reply and a message from the management to one member are announced on W
   assert.equal(message.statusCode, 201, message.body);
   for (let i = 0; i < 100 && sent.length === before; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(sent.length, before + 1);
-  assert.equal(sent.at(-1)?.template, 'club_notice_message'); // M287: the typed notice (a plain message), approved here in both languages
+  assert.equal(sent.at(-1)?.template, 'club_inbox_notice'); // M307: the one notice of a plain management message
   assert.equal(JSON.stringify(sent).includes('نص الرسالة'), false, 'the words of a message never leave the app');
 
   // M236: a message for everyone reaches every verified account once, the member above included.
@@ -91,7 +91,7 @@ test('a reply and a message from the management to one member are announced on W
   for (let i = 0; i < 200 && !sent.slice(before + 1).some((entry) => entry.to === '966558323502'); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   const wave = sent.slice(before + 1);
   assert.ok(wave.length >= 2, 'the admin and the member at least');
-  assert.ok(wave.every((entry) => entry.template === 'club_notice_message'));
+  assert.ok(wave.every((entry) => entry.template === 'club_inbox_notice'));
   assert.equal(new Set(wave.map((entry) => entry.to)).size, wave.length, 'one message per number');
   assert.equal(wave.filter((entry) => entry.to === '966558323502').length, 1);
 });

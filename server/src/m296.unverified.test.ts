@@ -33,8 +33,8 @@ const fetchStub: typeof fetch = async (input, init) => {
   if (!url.startsWith('https://graph.facebook.com/')) return json({});
   if (url.includes('/message_templates')) {
     const name = new URL(url).searchParams.get('name') ?? '';
-    if (name === 'club_notice_message' || (name === 'club_verify_number' && verifyTemplate === 'absent')) return json({ data: [] });
-    return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: name === 'club_verify_number' ? verifyTemplate : name === 'club_login_code' ? 'AUTHENTICATION' : name === 'club_admin_message' ? 'MARKETING' : 'UTILITY', components: [{ type: 'BODY', text: '{{1}}' }] })) });
+    if (name === 'club_verify_number' && verifyTemplate === 'absent') return json({ data: [] });
+    return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: name === 'club_verify_number' ? verifyTemplate : name === 'club_login_code' ? 'AUTHENTICATION' : name === 'club_inbox_notice' ? 'MARKETING' : 'UTILITY', components: [{ type: 'BODY', text: '{{1}}' }] })) });
   }
   const message = JSON.parse(String(init?.body ?? '{}')) as { to: string; template: { name: string; language: { code: string }; components?: { type: string; parameters: { text: string }[] }[] } };
   const refusal = refused.get(message.to);
@@ -183,16 +183,16 @@ test('m296: the count shown before sending — unproven numbers only, never the 
   assert.equal((await send('POST', '/api/admin/posts/reach', { audience: { type: 'unverified' } })).statusCode, 401);
 });
 
-test('m296: the first press — one notice per unproven number on the Utility account notice, the message only in their inboxes', async () => {
+test('m296: the first press — one notice per unproven number on the plain notice, the message only in their inboxes', async () => {
   clock(0, '10:00');
-  // «رسالة الواتس اب: تحديث مهم» (a Marketing template) is chosen on purpose: this audience never rides it.
+  // «رسالة الواتس اب: تحديث مهم» is chosen on purpose: the reminder never rides the post's own choice.
   const created = await publish({ notice: 'update' });
   assert.equal(created.statusCode, 201, created.body);
   firstPost = created.json().post.id as string;
   assert.deepEqual(await runOf(firstPost), { sent: 2, skipped: 0, unreachable: 1, failed: 0 });
 
-  assert.deepEqual(noticesTo(unprovenA.wa).map((entry) => entry.template), ['club_account_notice']);
-  assert.deepEqual(noticesTo(unprovenB.wa).map((entry) => entry.template), ['club_account_notice']);
+  assert.deepEqual(noticesTo(unprovenA.wa).map((entry) => entry.template), ['club_inbox_notice']);
+  assert.deepEqual(noticesTo(unprovenB.wa).map((entry) => entry.template), ['club_inbox_notice']);
   for (const account of [admin, proven, reviewer, vouched]) assert.equal(noticesTo(account.wa).length, 0, `no notice to ${account.wa}`);
   assert.equal(notices(), 2);
 
@@ -331,7 +331,7 @@ test('m296: a scheduled reminder follows the same rules at its moment; other kin
   assert.equal(inApp.json().error.code, 'unverified_dashboard');
 });
 
-test('m296b: once Meta approves «club_verify_number» as Utility the reminder says it outright; re-classed as Marketing it rides the account notice again', async () => {
+test('m296b: once Meta approves «club_verify_number» as Utility the reminder says it outright; re-classed as Marketing it rides the plain notice again', async () => {
   clock(20, '10:00');
   verifyTemplate = 'UTILITY';
   const before = noticesTo(unprovenB.wa).length;
@@ -345,5 +345,5 @@ test('m296b: once Meta approves «club_verify_number» as Utility the reminder s
   assert.equal((await press(firstPost)).statusCode, 200);
   await runOf(firstPost);
   assert.equal(noticesTo(unprovenB.wa).length, before + 2);
-  assert.equal(noticesTo(unprovenB.wa).at(-1)?.template, 'club_account_notice');
+  assert.equal(noticesTo(unprovenB.wa).at(-1)?.template, 'club_inbox_notice');
 });

@@ -29,7 +29,7 @@ const fetchStub: typeof fetch = async (input, init) => {
     return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: name === 'club_membership_active' ? '{{1}} {{2}}' : '{{1}}' }] })) });
   }
   const message = JSON.parse(String(init?.body ?? '{}')) as { to: string; template: { name: string } };
-  if (['club_notice_message', 'club_account_notice', 'club_admin_message'].includes(message.template.name)) whatsappTo.push(message.to);
+  if (['club_inbox_notice'].includes(message.template.name)) whatsappTo.push(message.to);
   return json({ messages: [{ id: `wamid.${whatsappTo.length}` }] });
 };
 

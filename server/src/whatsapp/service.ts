@@ -303,7 +303,7 @@ export class WhatsappService {
     const rows: { name: string; language: string; status: string; category: string | null; body: string }[] = [];
     for (const kind of WA_KINDS) {
       // M287: the management message also shows its five typed notices.
-      const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? [...Object.values(NOTICE_TEMPLATES), VERIFY_TEMPLATE] : [])].filter((name): name is string => Boolean(name));
+      const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? [...Object.values(NOTICE_TEMPLATES), VERIFY_TEMPLATE] : [])].filter((name, index, all): name is string => Boolean(name) && name !== TEMPLATE_NAMES[kind] && all.indexOf(name) === index);
       const listed = [...(await this.templatesOf(kind, true))];
       for (const name of extra) listed.push(...(await this.templatesOf(kind, true, name)));
       for (const template of listed) {
