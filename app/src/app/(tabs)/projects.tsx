@@ -69,9 +69,12 @@ export default function ProjectsScreen() {
   const [stage, setStage] = useState<string | undefined>();
   // M107 «حسب اهتماماتي»: keeps only the projects matching my saved interests.
   const [mine, setMine] = useState(false);
+  // M298 «أتابعها»: keeps only the projects this account follows — the one place that lists them.
+  const [following, setFollowing] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // The «حسب اهتماماتي» filter belongs to a signed-in account: signing out drops it with the chip.
   const mineOn = mine && signedIn;
+  const followingOn = following && signedIn;
   const q = useDebounced(search.trim());
   // Tab screens keep the floating «اسأل المستشار» button above the tab bar.
   useAdvisorScreen({ type: 'screen', id: 'projects', title: t('tabs.projects') }, true);
@@ -83,7 +86,7 @@ export default function ProjectsScreen() {
   );
 
   const filters = useProjectFilters();
-  const list = useProjectsList({ q, sort, sector, stage, mine: mineOn ? '1' : undefined });
+  const list = useProjectsList({ q, sort, sector, stage, mine: mineOn ? '1' : undefined, following: followingOn ? '1' : undefined });
   const total = list.data?.pages[0]?.total;
   const sorts = discoverFirst(filters.data?.sorts ?? DEFAULT_SORTS);
   const sectorOptions = filters.data?.sectors ?? [];
@@ -91,7 +94,7 @@ export default function ProjectsScreen() {
   // The «كل القطاعات» tile carries the bank's own total (the same number as the count pill), never the sum
   // of the sector counts: a project without a sector made the two disagree (258 beside 259).
   const bankCount = useProjectsCount();
-  const unfiltered = !q && !sector && !stage && !mineOn;
+  const unfiltered = !q && !sector && !stage && !mineOn && !followingOn;
   const bankTotal = bankCount.data ?? (unfiltered ? total : undefined);
   // Coming back to the tab asks for the list again once it is older than five minutes.
   const { dataUpdatedAt, refetch } = list;
@@ -153,6 +156,7 @@ export default function ProjectsScreen() {
         <View style={styles.sortRow}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sortScroll} contentContainerStyle={styles.chips}>
             {signedIn ? <Chip label={t('projects.mine')} selected={mineOn} onPress={() => setMine((value) => !value)} /> : null}
+            {signedIn ? <Chip label={t('projects.following')} selected={followingOn} onPress={() => setFollowing((value) => !value)} /> : null}
             {sorts.map((option) => (
               <Chip key={option.key} label={tOptional(`projects.sort.${option.key}`) ?? option.label} selected={sort === option.key} onPress={() => setSort(option.key)} />
             ))}
@@ -249,7 +253,7 @@ export default function ProjectsScreen() {
             error={list.error}
             onRetry={() => list.refetch()}
             empty={!list.isPending && !list.error}
-            emptyText={t('projects.empty')}
+            emptyText={followingOn && !q && !sector && !stage && !mineOn ? t('projects.followingEmpty') : t('projects.empty')}
           />
         }
         ListFooterComponent={

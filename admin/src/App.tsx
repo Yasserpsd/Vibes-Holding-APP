@@ -20,6 +20,7 @@ import { Paylinks } from './sections/Paylinks';
 import { Payments } from './sections/Payments';
 import { Posts } from './sections/Posts';
 import { Ratings } from './sections/Ratings';
+import { Directory } from './sections/Directory';
 import { Security } from './sections/Security';
 import { SignupIssues } from './sections/SignupIssues';
 import { Threads } from './sections/Threads';
@@ -47,6 +48,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'ratings', label: 'تقييمات المشاريع', icon: 'ratings' },
   { key: 'partners', label: 'شركاؤنا', icon: 'partners' },
   { key: 'cards', label: 'طلبات الكروت', icon: 'cards' },
+  // M295: who chose to appear in the app's members directory, and the introduction requests.
+  { key: 'directory', label: 'دليل الأعضاء', icon: 'people' },
   { key: 'invites', label: 'الدعوات', icon: 'invites' },
   { key: 'affiliates', label: 'ممثلو نادي المستثمرين', icon: 'partners' },
   { key: 'inbox', label: 'رسائل الأعضاء', icon: 'inbox' },
@@ -299,6 +302,7 @@ export function App() {
             {section === 'ratings' ? <Ratings /> : null}
             {section === 'partners' ? <Partners /> : null}
             {section === 'cards' ? <CardRequests /> : null}
+            {section === 'directory' ? <Directory /> : null}
             {section === 'invites' ? <Invites /> : null}
             {section === 'affiliates' ? <Affiliates /> : null}
             {section === 'inbox' ? <MemberMail /> : null}

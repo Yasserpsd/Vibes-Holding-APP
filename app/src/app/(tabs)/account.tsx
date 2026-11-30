@@ -1,14 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useCallback, useState, type ComponentProps, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Image, RefreshControl, Switch, Text, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { Image, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { displayProfile, useAuthConfig, useMembershipContent, type Me } from '@/api/auth';
 import { QuickEntryForm } from '@/components/QuickEntryForm';
 import { useStoreConfig } from '@/api/membership';
-import { companionApi } from '@/api/push';
 import { useAuth } from '@/auth/AuthProvider';
 import { hasSecureStorage } from '@/auth/storage';
 import { AppButton } from '@/components/AppButton';
@@ -187,6 +186,7 @@ export default function AccountScreen() {
           <MenuRow icon="business-outline" label={t('account.menu.hq')} onPress={() => router.push('/hq')} />
           <MenuRow icon="chatbubbles-outline" label={t('account.menu.contact')} onPress={() => router.push('/contact' as Href)} />
           <MenuRow icon="people-circle-outline" label={t('founder.title')} onPress={() => router.push('/founder' as Href)} />
+          <MenuRow icon="people-outline" label={t('directory.title')} onPress={() => router.push('/directory' as Href)} />
           <MenuRow icon="play-circle-outline" label={t('account.menu.videos')} onPress={() => router.push('/videos')} />
         </MenuGroup>
       </FadeInView>
@@ -199,8 +199,8 @@ export default function AccountScreen() {
 
       <FadeInView delay={entranceDelay(6, 90)}>
         <MenuGroup title={t('account.group.preferences')} icon="options-outline">
-          {/* M87b: the daily advisor message, on or off — server-side, follows the account. */}
-          <CompanionToggleRow />
+          {/* M297: which kinds of notification reach this account — one screen, a switch per kind. */}
+          <MenuRow icon="notifications-outline" label={t('account.menu.notifications')} onPress={() => router.push('/notification-settings' as Href)} />
           {languageChoiceOffered(me?.isAdmin === true) ? <MenuRow icon="language-outline" label={t('account.menu.language')} onPress={chooseLanguage} /> : null}
           {/* M196: light or dark, the member's call. */}
           <MenuRow icon="contrast-outline" label={t('account.menu.theme')} onPress={chooseTheme} />
@@ -275,33 +275,6 @@ function ProfileHeader({ me }: { me: Me }) {
           {me.phone}
         </Text>
       </View>
-    </View>
-  );
-}
-
-/** M87b: «رسالة المستشار اليومية» — the switch flips the server-side mute (the wave then skips this member). */
-function CompanionToggleRow() {
-  const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ['companion', 'me'], queryFn: companionApi.me, staleTime: 5 * 60_000 });
-  const toggle = useMutation({
-    mutationFn: (muted: boolean) => companionApi.setMuted(muted),
-    onSuccess: (answer) => queryClient.setQueryData(['companion', 'me'], answer),
-  });
-  const muted = toggle.isPending ? !(query.data?.muted ?? false) : (query.data?.muted ?? false);
-  return (
-    <View style={styles.row}>
-      <PopIn delay={80}>
-        <Ionicons name="sparkles-outline" size={22} color={colors.gold} />
-      </PopIn>
-      <Text style={styles.rowLabel}>{t('account.companion')}</Text>
-      <Switch
-        value={!muted}
-        disabled={query.isLoading || toggle.isPending}
-        onValueChange={(on) => toggle.mutate(!on)}
-        trackColor={{ false: colors.surfaceElevated, true: colors.goldDark }}
-        thumbColor={muted ? colors.textMuted : colors.gold}
-        accessibilityLabel={t('account.companion')}
-      />
     </View>
   );
 }

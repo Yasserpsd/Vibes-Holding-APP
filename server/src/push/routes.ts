@@ -17,6 +17,8 @@ const registerSchema = z.object({
   appVersion: z.string().max(40).optional(),
 });
 const unregisterSchema = z.object({ token: z.string().min(10).max(200) });
+/** M297: `{ kinds: { management: false } }` — only the switches that moved; a kind this server does not know is ignored. */
+const prefsSchema = z.object({ kinds: z.record(z.string().min(1).max(40), z.boolean()).refine((kinds) => Object.keys(kinds).length <= 30) });
 const testSchema = z.object({
   contactId: z.coerce.number().int().positive().optional(),
   title: z.string().min(1).max(80).default('إشعار تجريبي'),
@@ -56,6 +58,29 @@ export const pushRoutes: FastifyPluginAsync<PushRoutesOptions> = async (app, { s
       if (!input) return;
       await service.unregister(current.session.contactId, input.token);
       return { ok: true };
+    }),
+  );
+
+  // M297 «إعدادات الإشعارات»: the kinds of notification this ACCOUNT hears. Any signed-in account, member or not.
+  app.get(
+    '/api/push/prefs',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      void reply.header('cache-control', 'no-store');
+      return await service.prefs.view(current.session.contactId);
+    }),
+  );
+
+  app.put(
+    '/api/push/prefs',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const input = parse(prefsSchema, request.body, reply);
+      if (!input) return;
+      void reply.header('cache-control', 'no-store');
+      return await service.prefs.change(current.session.contactId, input.kinds);
     }),
   );
 

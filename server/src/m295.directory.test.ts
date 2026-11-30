@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+
+import { buildApp, type BuiltApp } from './app.js';
+import type { Me } from './auth/service.js';
+import { loadConfig } from './config.js';
+import { DIRECTORY_DAILY_REQUESTS, DIRECTORY_KEY, DirectoryService, fold } from './directory/service.js';
+import { MOCK_CODE, MockHubClient } from './hub/mock.js';
+import type { HubBody, HubClient, HubOp, HubResponse } from './hub/types.js';
+import type { Mail, Mailer } from './mail/mailer.js';
+import { DAY_MS } from './riyadh.js';
+import { MemoryKV } from './store.js';
+
+// M295 (owner, 2026-11-29: «سرية تامة… محدش يقدر يوصل للتاني غير برغبته»): the members directory, the introduction
+// request and the QR card. These tests are the proof of the rule: EVERY answer a directory route gives is kept with
+// who asked for it, and `sealed()` reads them all — nobody's phone or e-mail is in an answer given to someone else,
+// except the one detail its owner ticked, to the one member he accepted (or who accepted him), after the acceptance.
+const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', NOTIFY_EMAIL: 'team@example.com', PUBLIC_URL: 'https://api.example.test' });
+
+type PushMessage = { to: string; title: string; body: string; data: Record<string, string> };
+const pushed: PushMessage[] = [];
+const fetchStub: typeof fetch = async (input, init) => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  if (String(input) === 'https://exp.host/--/api/v2/push/send') {
+    const messages = JSON.parse(String(init?.body)) as PushMessage[];
+    pushed.push(...messages);
+    return json({ data: messages.map(() => ({ status: 'ok', id: 'ticket' })) });
+  }
+  return json({});
+};
+
+class CaptureMailer implements Mailer {
+  readonly configured = true;
+  readonly sent: Mail[] = [];
+  async send(mail: Mail): Promise<boolean> {
+    this.sent.push(mail);
+    return true;
+  }
+}
+
+const kv = new MemoryKV();
+/** The mock hub makes every verified account an admin; here only the team's own account is one. */
+class LeveledHub implements HubClient {
+  readonly mode = 'mock' as const;
+  private readonly inner = new MockHubClient();
+  async call(op: HubOp, body: HubBody): Promise<HubResponse> {
+    // The hub's own wipe is not what is tested here (m216 does): it answers done, and the server's part runs.
+    if (op === 'admin_delete') return { ok: true, already: false, email: '', lang: 'ar' } as unknown as HubResponse;
+    const response = await this.inner.call(op, body);
+    const contact = response.contact;
+    if (contact && !contact.email.startsWith('m295.admin@')) return { ...response, contact: { ...contact, is_admin: 0, role: 'member' } };
+    const account = (response as unknown as { account?: { email?: string; role?: string } }).account;
+    if (op === 'admin_member' && account && !String(account.email ?? '').startsWith('m295.admin@')) return { ...response, account: { ...account, role: 'member' } } as unknown as HubResponse;
+    return response;
+  }
+}
+const hub = new LeveledHub();
+const mailer = new CaptureMailer();
+let built: BuiltApp;
+let app: BuiltApp['app'];
+
+type Person = { key: string; token: string; me: Me; phone: string; email: string; device: string };
+const people: Person[] = [];
+const who = (key: string): Person => {
+  const found = people.find((person) => person.key === key);
+  assert.ok(found, `account ${key}`);
+  return found;
+};
+
+let caller = 0;
+const raw = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: Record<string, unknown>, token?: string, lang?: string) =>
+  app.inject({ method, url, ...(payload ? { payload } : {}), remoteAddress: `10.95.0.${(caller += 1) % 250}`, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(lang ? { 'x-app-lang': lang } : {}) } });
+
+/** Every directory answer, with who it was given to. */
+const answers: { viewer: string; url: string; body: string; cache: string }[] = [];
+async function as(viewer: string | null, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: Record<string, unknown>, lang?: string) {
+  const response = await raw(method, url, payload, viewer ? who(viewer).token : undefined, lang);
+  answers.push({ viewer: viewer ?? 'guest', url: `${method} ${url}`, body: response.body, cache: String(response.headers['cache-control'] ?? '') });
+  return response;
+}
+
+type Allowed = [viewer: string, owner: string, what: 'phone' | 'email'];
+/** The rule itself, over every answer so far. `allowed` = the details that passed by an acceptance. */
+function sealed(allowed: Allowed[] = []): void {
+  for (const answer of answers) {
+    assert.equal(answer.cache, 'no-store', `${answer.url}: Cache-Control`);
+    assert.ok(!/wa\.me|api\.whatsapp|whatsapp:\/\/|mailto:|tel:/i.test(answer.body), `${answer.url} → ${answer.viewer}: a contact link`);
+    assert.ok(!answer.body.includes('contactId'), `${answer.url} → ${answer.viewer}: a contact id field`);
+    for (const person of people) {
+      if (person.key === answer.viewer) continue;
+      const may = (what: 'phone' | 'email') => allowed.some(([viewer, owner, kind]) => viewer === answer.viewer && owner === person.key && kind === what);
+      // The number without its leading zero: found whether it is written local, with 966 or with +966.
+      if (!may('phone')) assert.ok(!answer.body.includes(person.phone.slice(1)), `${answer.url} → ${answer.viewer}: the phone of ${person.key}`);
+      if (!may('email')) assert.ok(!answer.body.toLowerCase().includes(person.email), `${answer.url} → ${answer.viewer}: the e-mail of ${person.key}`);
+    }
+  }
+}
+
+async function signUp(key: string, name: string, email: string, phone: string, jobTitle: string, persona = 'investor'): Promise<Person> {
+  const registered = await raw('POST', '/api/auth/register', { name, country: 'sa', phone, email, password: 'secret123', persona, jobTitle });
+  assert.equal(registered.statusCode, 200, registered.body);
+  const verified = await raw('POST', '/api/auth/verify', { pendingToken: registered.json().pendingToken, code: MOCK_CODE });
+  assert.equal(verified.statusCode, 200, verified.body);
+  const person: Person = { key, token: verified.json().token as string, me: verified.json().me as Me, phone, email, device: `ExponentPushToken[m295-device-${key}]` };
+  const device = await raw('POST', '/api/push/tokens', { token: person.device, platform: 'android' }, person.token);
+  assert.equal(device.statusCode, 200, device.body);
+  people.push(person);
+  return person;
+}
+
+const join = (key: string, headline: string, over: Record<string, unknown> = {}) => as(key, 'PUT', '/api/directory/me', { headline, interests: [], ...over });
+type Card = { id: string; name: string; persona: string; personaLabel: string; jobTitle: string; headline: string; interests: { key: string; label: string }[] };
+const listFor = async (key: string | null, query = ''): Promise<Card[]> => {
+  const response = await as(key, 'GET', `/api/directory${query}`);
+  assert.equal(response.statusCode, 200, response.body);
+  return response.json().members as Card[];
+};
+const cardIdOf = async (key: string): Promise<string> => ((await as(key, 'GET', '/api/directory/me')).json().card as { id: string }).id;
+const tokenOf = async (key: string): Promise<string> => ((await as(key, 'GET', '/api/directory/me')).json().card as { url: string }).url.split('/c/')[1] as string;
+const ask = async (from: string, to: string, over: Record<string, unknown> = {}) => as(from, 'POST', '/api/directory/requests', { to: await cardIdOf(to), ...over });
+type Line = { id: string; state: string; member: { id: string | null; name: string }; note: string; decidedAt: string | null; contact: { whatsapp?: string; email?: string } | null; viaManagement: boolean };
+const requestsFor = async (key: string): Promise<{ incoming: Line[]; outgoing: Line[] }> => (await as(key, 'GET', '/api/directory/requests')).json() as { incoming: Line[]; outgoing: Line[] };
+const pushesTo = (key: string) => pushed.filter((message) => message.to === who(key).device);
+const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+const teamMails = () => mailer.sent.filter((mail) => mail.subject.includes('قبول طلب تعارف'));
+
+before(async () => {
+  built = await buildApp({ config, kv, hub, mailer, fetchImpl: fetchStub });
+  app = built.app;
+  // The mock hub's first account is the admin; «+member@» makes an account an active member.
+  await signUp('admin', 'ناصر العلي', 'm295.admin@gmail.com', '0558329510', 'مدير النادي');
+  await signUp('a', 'سلمان الدوسري', 'm295.a+member@gmail.com', '0558329511', 'مدير استثمار');
+  await signUp('b', 'خالد الشمري', 'm295.b+member@gmail.com', '0558329512', 'مؤسس شركة تقنية', 'entrepreneur');
+  await signUp('c', 'فهد المطيري', 'm295.c+member@gmail.com', '0558329513', 'مستشار مالي');
+  await signUp('l1', 'ماجد الحربي', 'm295.l1+member@gmail.com', '0558329514', 'مطور عقاري');
+  await signUp('l2', 'تركي العنزي', 'm295.l2+member@gmail.com', '0558329515', 'مدير مصنع');
+  await signUp('l3', 'بندر الزهراني', 'm295.l3+member@gmail.com', '0558329516', 'مستثمر ملائكي');
+  await signUp('l4', 'ياسر الغامدي', 'm295.l4+member@gmail.com', '0558329517', 'رائد أعمال');
+  await signUp('n', 'هاني السبيعي', 'm295.n@gmail.com', '0558329518', 'محاسب');
+  assert.equal(who('a').me.membership.status, 'active');
+  assert.equal(who('n').me.membership.status, 'unactivated');
+});
+
+after(async () => {
+  await app.close();
+});
+
+test('m295: nobody is listed until he chooses to be, and a card holds only what he published', async () => {
+  // Eight accounts exist and none chose to appear: the directory is empty for a member.
+  assert.deepEqual(await listFor('b'), []);
+  const mine = (await as('a', 'GET', '/api/directory/me')).json();
+  assert.deepEqual([mine.eligible, mine.listed, mine.profile, mine.card], [true, false, null, null]);
+
+  // He joins with one line and two interests; nothing is ticked to pass unless he ticks it.
+  const joined = await join('a', 'أبحث عن شركاء في مشاريع التقنية المالية', { interests: ['invest', 'tech', 'not-a-key'] });
+  assert.equal(joined.statusCode, 200, joined.body);
+  assert.deepEqual(joined.json().profile, { headline: 'أبحث عن شركاء في مشاريع التقنية المالية', interests: ['invest', 'tech'], share: { whatsapp: false, email: false } });
+
+  const cards = await listFor('b');
+  assert.equal(cards.length, 1);
+  const card = cards[0] as Card;
+  assert.deepEqual(Object.keys(card).sort(), ['headline', 'id', 'interests', 'jobTitle', 'name', 'persona', 'personaLabel']);
+  assert.deepEqual([card.name, card.persona, card.personaLabel, card.jobTitle, card.headline], ['سلمان الدوسري', 'investor', 'مستثمر', 'مدير استثمار', 'أبحث عن شركاء في مشاريع التقنية المالية']);
+  assert.deepEqual(card.interests.map((interest) => interest.key), ['invest', 'tech']);
+  // The card's id is random: not the hub contact id, not the membership number.
+  assert.match(card.id, /^[0-9a-f-]{36}$/);
+  assert.notEqual(card.id, String(who('a').me.id));
+  assert.ok(!JSON.stringify(cards).includes(who('a').me.cardNumber));
+
+  // He is not in his own list; the English app reads the category and the interests in English, his words as written.
+  assert.deepEqual(await listFor('a'), []);
+  const english = (await as('b', 'GET', '/api/directory', undefined, 'en')).json().members[0] as Card;
+  assert.deepEqual([english.personaLabel, english.interests[0]?.label, english.headline], ['Investor', 'Investment, Finance & Markets', card.headline]);
+
+  // The one card page, and what it says of the two of them: nothing yet.
+  const page = await as('b', 'GET', `/api/directory/members/${card.id}`);
+  assert.equal(page.statusCode, 200, page.body);
+  assert.deepEqual([page.json().relation, page.json().contact, page.json().card.name], ['none', null, 'سلمان الدوسري']);
+  sealed();
+});
+
+test('m295: a guest and an account without a membership get a locked answer with no member in it', async () => {
+  const id = await cardIdOf('a');
+  const token = await tokenOf('a');
+  for (const viewer of [null, 'n'] as const) {
+    const reason = viewer ? 'membership' : 'guest';
+    const list = await as(viewer, 'GET', '/api/directory?q=سلمان');
+    assert.deepEqual(list.json(), { locked: true, reason, members: [] });
+    // A real card id, a real QR token and a wrong one all read the same: the lock, and nothing else.
+    for (const url of [`/api/directory/members/${id}`, `/api/directory/card/${token}`, `/api/directory/card/${'0'.repeat(32)}`]) {
+      const answer = await as(viewer, 'GET', url);
+      assert.deepEqual(answer.json(), { locked: true, reason }, url);
+      assert.ok(!answer.body.includes('سلمان'));
+    }
+    const asked = await as(viewer, 'POST', '/api/directory/requests', { to: id });
+    assert.equal(asked.statusCode, viewer ? 403 : 401, asked.body);
+  }
+  // No membership, no listing either.
+  const refused = await join('n', 'محاسب قانوني أبحث عن عملاء');
+  assert.equal(refused.statusCode, 403, refused.body);
+  assert.equal((await as('n', 'GET', '/api/directory/me')).json().eligible, false);
+  assert.equal((await as(null, 'GET', '/api/directory/me')).statusCode, 401);
+  assert.equal((await as(null, 'GET', '/api/directory/requests')).statusCode, 401);
+  sealed();
+});
+
+test('m295: search and filters read only what the members published', async () => {
+  await join('c', 'مستشار مالي للشركات الناشئة', { interests: ['startups'], share: { whatsapp: true, email: true } });
+  await join('l1', 'أطوّر مشاريع سكنية في الرياض', { interests: ['realestate'] });
+  await join('l2', 'مصنع أغذية يبحث عن موزعين', { interests: ['industry'] });
+  await join('l3', 'أستثمر في المراحل المبكرة', { interests: ['startups', 'invest'] });
+  await join('l4', 'أبني منصة تجارة إلكترونية', { interests: ['trade'] });
+  const names = async (query: string) => (await listFor('b', query)).map((card) => card.name).sort();
+  assert.equal((await listFor('b')).length, 6);
+  // A name, a job, a word of the line; alef and ta marbuta written either way.
+  assert.deepEqual(await names(`?q=${encodeURIComponent('سلمان')}`), ['سلمان الدوسري']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('عقاري')}`), ['ماجد الحربي']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('اغذيه')}`), ['تركي العنزي']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('لا أحد بهذا الاسم')}`), []);
+  assert.deepEqual(await names('?interest=startups'), ['بندر الزهراني', 'فهد المطيري']);
+  assert.equal(fold('أَغْذِيَة'), 'اغذيه');
+  // A phone or an e-mail finds nobody: they are not part of a card.
+  assert.deepEqual(await names(`?q=${who('a').phone}`), []);
+  assert.deepEqual(await names(`?q=${who('a').phone.slice(1)}`), []);
+  assert.deepEqual(await names(`?q=${encodeURIComponent(who('c').email)}`), []);
+  assert.deepEqual(await names('?q=gmail'), []);
+  sealed();
+});
+
+test('m295: a request tells the member in the app; a detail passes only after he accepts, and only the one its owner ticked', async () => {
+  // «a» ticks his e-mail only; «b» sends with a note and ticks his WhatsApp number.
+  await join('a', 'أبحث عن شركاء في مشاريع التقنية المالية', { interests: ['invest', 'tech'], share: { whatsapp: false, email: true } });
+  const sent = await ask('b', 'a', { note: 'التقينا في لقاء الأعضاء الأخير', share: { whatsapp: true, email: false } });
+  assert.equal(sent.statusCode, 201, sent.body);
+  await settle();
+  assert.equal(pushesTo('a').length, 1);
+  assert.deepEqual([pushesTo('a')[0]?.title, pushesTo('a')[0]?.data.screen], ['طلب تعارف جديد', '/directory/requests']);
+  assert.ok(pushesTo('a')[0]?.body.includes('خالد الشمري'));
+  assert.ok(!JSON.stringify(pushesTo('a')).includes(who('b').phone.slice(1)));
+
+  // Waiting: each side reads the other's name and the note, and no detail at all.
+  const waitingA = (await requestsFor('a')).incoming;
+  assert.equal(waitingA.length, 1);
+  assert.deepEqual([waitingA[0]?.state, waitingA[0]?.member.name, waitingA[0]?.note, waitingA[0]?.contact], ['pending', 'خالد الشمري', 'التقينا في لقاء الأعضاء الأخير', null]);
+  const waitingB = (await requestsFor('b')).outgoing;
+  assert.deepEqual([waitingB[0]?.state, waitingB[0]?.member.name, waitingB[0]?.contact, waitingB[0]?.decidedAt], ['pending', 'سلمان الدوسري', null, null]);
+  assert.equal((await as('b', 'GET', `/api/directory/members/${await cardIdOf('a')}`)).json().relation, 'sent');
+  assert.equal((await as('a', 'GET', '/api/directory')).json().me.incoming, 1);
+  // The number «b» ticked is on the server already — and in no answer to «a» before the acceptance.
+  assert.ok(JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').phone.slice(1)));
+  sealed();
+
+  // Only the member it was sent to can answer it.
+  const id = waitingA[0]?.id as string;
+  assert.equal((await as('c', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 404);
+  assert.equal((await as('b', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 404);
+
+  const accepted = await as('a', 'POST', `/api/directory/requests/${id}/accept`);
+  assert.equal(accepted.statusCode, 200, accepted.body);
+  await settle();
+  // «a» now reads the WhatsApp number «b» ticked, and not his e-mail; «b» reads the e-mail «a» ticked, and not his number.
+  const doneA = (await requestsFor('a')).incoming[0] as Line;
+  assert.equal(doneA.state, 'accepted');
+  assert.deepEqual(Object.keys(doneA.contact ?? {}), ['whatsapp']);
+  assert.ok(doneA.contact?.whatsapp?.endsWith(who('b').phone.slice(1)));
+  const doneB = (await requestsFor('b')).outgoing[0] as Line;
+  assert.deepEqual([doneB.state, doneB.contact, doneB.viaManagement], ['accepted', { email: who('a').email }, false]);
+  assert.equal((await as('b', 'GET', `/api/directory/members/${await cardIdOf('a')}`)).json().relation, 'accepted');
+
+  // The requester is told in the app; the management is mailed with names and membership numbers, no detail.
+  assert.equal(pushesTo('b').length, 1);
+  assert.equal(pushesTo('b')[0]?.title, 'قُبل طلب التعارف');
+  assert.equal(teamMails().length, 1);
+  const mail = teamMails()[0] as Mail;
+  assert.ok(mail.text?.includes('خالد الشمري') && mail.text.includes('سلمان الدوسري') && mail.text.includes(who('a').me.cardNumber));
+  for (const person of [who('a'), who('b')]) assert.ok(!`${mail.text}${mail.html}`.includes(person.phone.slice(1)) && !`${mail.text}${mail.html}`.includes(person.email));
+
+  // A second press changes nothing and tells nobody again.
+  assert.equal((await as('a', 'POST', `/api/directory/requests/${id}/decline`)).statusCode, 200);
+  await settle();
+  assert.equal((await requestsFor('b')).outgoing[0]?.state, 'accepted');
+  assert.deepEqual([pushesTo('b').length, teamMails().length], [1, 1]);
+  // Everyone else still reads neither of them; the two details passed to exactly one account each.
+  await listFor('c');
+  await listFor('l1', `?q=${encodeURIComponent('سلمان')}`);
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});
+
+test('m295: a decline is silent to the requester and blocks a repeat', async () => {
+  const before_ = { pushes: pushesTo('b').length, mails: teamMails().length };
+  // «c» ticked both details, «b» offers both of his — a decline passes none of the four. (His e-mail is in no other request.)
+  assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').email));
+  assert.equal((await ask('b', 'c', { note: 'أرغب في استشارة مالية', share: { whatsapp: true, email: true } })).statusCode, 201);
+  const again = await ask('b', 'c');
+  assert.equal(again.statusCode, 409, again.body);
+  const waitingSentence = again.json().error.message as string;
+  const id = (await requestsFor('c')).incoming[0]?.id as string;
+  const picture = async () => {
+    const line = (await requestsFor('b')).outgoing.find((entry) => entry.member.name === 'فهد المطيري') as Line;
+    const page = (await as('b', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json();
+    return JSON.stringify([line, page.relation, page.contact, page.requestId]);
+  };
+  const waiting = await picture();
+
+  assert.equal((await as('c', 'POST', `/api/directory/requests/${id}/decline`)).statusCode, 200);
+  await settle();
+  // The requester's two screens read exactly as they did while he was waiting: no word, no date, no notice, no mail.
+  assert.equal(await picture(), waiting);
+  assert.deepEqual({ pushes: pushesTo('b').length, mails: teamMails().length }, before_);
+  // A repeat is refused with the very sentence a waiting request gets.
+  const repeat = await ask('b', 'c', { note: 'محاولة ثانية' });
+  assert.equal(repeat.statusCode, 409, repeat.body);
+  assert.equal(repeat.json().error.message, waitingSentence);
+  // It left the decliner's list, what the requester had offered is wiped, and an acceptance afterwards opens nothing.
+  assert.deepEqual((await requestsFor('c')).incoming, []);
+  assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes(who('b').email));
+  assert.equal((await as('c', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 200);
+  assert.equal(await picture(), waiting);
+  // The decliner himself may still ask the other way.
+  await join('b', 'أبني حلول دفع للمتاجر', { interests: ['tech'] });
+  assert.equal((await ask('c', 'b')).statusCode, 201);
+  assert.equal((await ask('b', 'c')).statusCode, 409);
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});
+
+test('m295: the daily limit of requests, and a new day', async () => {
+  assert.equal(DIRECTORY_DAILY_REQUESTS, 5);
+  // «b» sent two today (to «a» and to «c»): three more pass, the sixth is refused.
+  for (const key of ['l1', 'l2', 'l3']) assert.equal((await ask('b', key)).statusCode, 201, key);
+  assert.deepEqual((await as('b', 'GET', '/api/directory/me')).json().daily, { limit: 5, left: 0 });
+  const sixth = await ask('b', 'l4');
+  assert.equal(sixth.statusCode, 429, sixth.body);
+  assert.equal(sixth.json().error.code, 'daily_limit');
+  const english = await as('b', 'POST', '/api/directory/requests', { to: await cardIdOf('l4') }, 'en');
+  assert.equal(english.json().error.message, 'You have reached the daily limit of 5 introduction requests. You can send new ones tomorrow.');
+  assert.equal((await requestsFor('l4')).incoming.length, 0);
+  // The limit is each member's own, and tomorrow his count starts again (the service's own clock, one day on).
+  assert.equal((await ask('c', 'l4')).statusCode, 201);
+  const service = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL });
+  await service.ask(who('b').me, { to: await cardIdOf('l4'), note: '', share: { whatsapp: false, email: false } }, Date.now() + DAY_MS);
+  assert.equal((await requestsFor('l4')).incoming.length, 2);
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});
+
+test('m295: leaving the directory removes the member at once, from every answer', async () => {
+  const id = await cardIdOf('l1');
+  const token = await tokenOf('l1');
+  const find = async () => (await listFor('b', `?q=${encodeURIComponent('ماجد')}`)).length;
+  assert.equal(await find(), 1);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 200);
+  assert.ok((await requestsFor('b')).outgoing.some((line) => line.member.name === 'ماجد الحربي'));
+
+  const left = await as('l1', 'DELETE', '/api/directory/me');
+  assert.deepEqual([left.statusCode, left.json().listed, left.json().profile, left.json().card], [200, false, null, null]);
+  // The very next answers: not in the list, not in the search, no card page, the QR opens nothing, no request to him…
+  assert.equal(await find(), 0);
+  assert.ok(!(await listFor('c')).some((card) => card.id === id));
+  assert.equal((await as('b', 'GET', `/api/directory/members/${id}`)).statusCode, 404);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
+  assert.equal((await as('c', 'POST', '/api/directory/requests', { to: id })).statusCode, 404);
+  assert.ok(!(await requestsFor('b')).outgoing.some((line) => line.member.name === 'ماجد الحربي'));
+  for (const answer of answers.slice(answers.findIndex((entry) => entry.url === 'DELETE /api/directory/me' && entry.viewer === 'l1') + 1)) {
+    if (answer.viewer !== 'l1') assert.ok(!answer.body.includes('ماجد الحربي'), `${answer.url} → ${answer.viewer}`);
+  }
+  // …and nothing of what he published is kept: his record is deleted, not switched off.
+  const stored = (await kv.get<{ profiles: { name: string; headline: string }[] }>(DIRECTORY_KEY))?.profiles ?? [];
+  assert.ok(!stored.some((profile) => profile.name === 'ماجد الحربي' || profile.headline.includes('مشاريع سكنية')));
+  // Joining again is a new choice: a new card id and a new QR; the old ones stay dead.
+  await join('l1', 'عدت إلى الدليل');
+  assert.notEqual(await cardIdOf('l1'), id);
+  assert.notEqual(await tokenOf('l1'), token);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});
+
+test('m295: the QR carries an opaque token; a revoked one opens nothing', async () => {
+  const mine = (await as('l2', 'GET', '/api/directory/me')).json().card as { id: string; url: string; qr: string };
+  const token = mine.url.split('/c/')[1] as string;
+  // Random hex on this server's own address: no contact id, no name, no number in it.
+  assert.match(mine.url, /^https:\/\/api\.example\.test\/c\/[a-f0-9]{32}$/);
+  assert.ok(mine.qr.startsWith('data:image/png;base64,'));
+  assert.notEqual(token, mine.id.replace(/-/g, ''));
+
+  // The page a phone's camera opens: it hands the token to the app and names nobody.
+  const page = await raw('GET', `/c/${token}`);
+  assert.equal(page.statusCode, 200);
+  assert.equal(page.headers['cache-control'], 'no-store');
+  assert.ok(page.body.includes(`investorsclub-preview://directory/card/${token}`));
+  assert.ok(!page.body.includes('تركي') && !page.body.includes(who('l2').phone.slice(1)) && !page.body.includes(who('l2').email));
+  assert.equal((await raw('GET', '/c/not-a-token')).statusCode, 404);
+  assert.equal((await raw('GET', `/c/${token}"><script>`)).statusCode, 404);
+
+  // In the app: a member sees the card with the request button's state; the holder is told it is his own.
+  const opened = await as('c', 'GET', `/api/directory/card/${token}`);
+  assert.deepEqual([opened.statusCode, opened.json().self, opened.json().card.name, opened.json().relation], [200, false, 'تركي العنزي', 'none']);
+  assert.deepEqual((await as('l2', 'GET', `/api/directory/card/${token}`)).json(), { locked: false, self: true });
+  assert.equal((await as('c', 'POST', '/api/directory/requests', { to: opened.json().card.id })).statusCode, 201);
+
+  // He draws a new QR: the old token opens nothing, the new one opens his card.
+  const renewed = await as('l2', 'POST', '/api/directory/me/token');
+  const fresh = (renewed.json().card as { url: string }).url.split('/c/')[1] as string;
+  assert.notEqual(fresh, token);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${fresh}`)).statusCode, 200);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${'f'.repeat(32)}`)).statusCode, 404);
+  // An account that is not listed has no QR to renew.
+  assert.equal((await as('n', 'POST', '/api/directory/me/token')).statusCode, 404);
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});
+
+test('m295: nobody ticked a detail → the management makes the introduction, and marks it', async () => {
+  // «l4» ticked nothing; «c» asked him with nothing ticked either.
+  const id = (await requestsFor('l4')).incoming.find((line) => line.member.name === 'فهد المطيري')?.id as string;
+  const mails = teamMails().length;
+  assert.equal((await as('l4', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 200);
+  await settle();
+  const mine = (await requestsFor('c')).outgoing.find((line) => line.member.name === 'ياسر الغامدي') as Line;
+  assert.deepEqual([mine.state, mine.contact, mine.viaManagement], ['accepted', {}, true]);
+  const theirs = (await requestsFor('l4')).incoming.find((line) => line.id === id) as Line;
+  assert.deepEqual([theirs.contact, theirs.viaManagement], [{}, true]);
+  assert.equal(teamMails().length, mails + 1);
+  assert.ok(teamMails().at(-1)?.text?.includes('يتولى فريق النادي التعريف بينهما'));
+
+  const admin = who('admin').token;
+  const board = (await raw('GET', '/api/admin/directory', undefined, admin)).json() as { members: { contactId: number; name: string; visible: boolean }[]; requests: { id: string; state: string; fromName: string; toName: string; fromShared: string[]; toShared: string[]; introducedAt: string | null }[] };
+  const row = board.requests.find((entry) => entry.id === id);
+  assert.deepEqual([row?.state, row?.fromName, row?.toName, row?.fromShared, row?.toShared, row?.introducedAt], ['accepted', 'فهد المطيري', 'ياسر الغامدي', [], [], null]);
+  // The dashboard names which detail passed, never the detail; the declined request shows its true state there.
+  const first = board.requests.find((entry) => entry.fromName === 'خالد الشمري' && entry.toName === 'سلمان الدوسري');
+  assert.deepEqual([first?.fromShared, first?.toShared], [['whatsapp'], ['email']]);
+  assert.equal(board.requests.find((entry) => entry.fromName === 'خالد الشمري' && entry.toName === 'فهد المطيري')?.state, 'declined');
+  for (const person of people) assert.ok(!JSON.stringify(board).includes(person.phone.slice(1)) && !JSON.stringify(board).includes(person.email), person.key);
+  const marked = await raw('POST', `/api/admin/directory/requests/${id}/introduced`, undefined, admin);
+  assert.equal(marked.statusCode, 200, marked.body);
+  assert.ok((marked.json().requests as { id: string; introducedAt: string | null; introducedBy: string | null }[]).find((entry) => entry.id === id)?.introducedBy);
+  // A member's session opens none of it.
+  assert.equal((await raw('GET', '/api/admin/directory', undefined, who('b').token)).statusCode, 403);
+  assert.equal((await raw('POST', `/api/admin/directory/members/${who('a').me.id}/hidden`, { hidden: true }, who('b').token)).statusCode, 403);
+  assert.equal((await raw('GET', '/api/admin/directory')).statusCode, 401);
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});
+
+test('m295: the team hides a member, and a lapsed membership or a deleted account takes the card down', async () => {
+  const admin = who('admin').token;
+  const id = await cardIdOf('l3');
+  const token = await tokenOf('l3');
+  const seen = async () => (await listFor('c')).some((card) => card.id === id);
+  assert.equal(await seen(), true);
+  const hidden = await raw('POST', `/api/admin/directory/members/${who('l3').me.id}/hidden`, { hidden: true }, admin);
+  assert.equal(hidden.statusCode, 200, hidden.body);
+  assert.equal((hidden.json().members as { contactId: number; hidden: boolean; visible: boolean; hiddenBy: string }[]).find((row) => row.contactId === who('l3').me.id)?.hiddenBy, 'ناصر العلي');
+  assert.equal(await seen(), false);
+  assert.equal((await as('c', 'GET', `/api/directory/members/${id}`)).statusCode, 404);
+  assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
+  assert.equal((await as('c', 'POST', '/api/directory/requests', { to: id })).statusCode, 404);
+  // He is told, and leaving then joining again does not undo the team's decision.
+  assert.deepEqual([(await as('l3', 'GET', '/api/directory/me')).json().hidden, (await as('l3', 'GET', '/api/directory/me')).json().listed], [true, true]);
+  await as('l3', 'DELETE', '/api/directory/me');
+  await join('l3', 'أستثمر في المراحل المبكرة');
+  assert.equal((await listFor('c')).some((card) => card.name === 'بندر الزهراني'), false);
+  await raw('POST', `/api/admin/directory/members/${who('l3').me.id}/hidden`, { hidden: false }, admin);
+  assert.equal((await listFor('c')).some((card) => card.name === 'بندر الزهراني'), true);
+  assert.equal((await raw('POST', '/api/admin/directory/members/99999999/hidden', { hidden: true }, admin)).statusCode, 404);
+
+  // A membership that ended: the card is not shown (the service's own clock, past every end date).
+  const service = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL });
+  assert.ok((await service.browse(who('c').me, {}, 'ar')).length >= 4);
+  assert.deepEqual(await service.browse(who('c').me, {}, 'ar', Date.now() + 800 * DAY_MS), []);
+  assert.equal(await service.cardByToken(who('c').me, await tokenOf('l2'), 'ar', Date.now() + 800 * DAY_MS), null);
+  // The member's own next visit follows his account: an ended membership takes his card down for everyone.
+  await service.sync({ ...who('l2').me, membership: { ...who('l2').me.membership, status: 'expired', daysLeft: null } });
+  assert.equal((await listFor('c')).some((card) => card.name === 'تركي العنزي'), false);
+  await service.sync(who('l2').me);
+  assert.equal((await listFor('c')).some((card) => card.name === 'تركي العنزي'), true);
+
+  // A deleted account: its card, its mark and every request it took part in are gone.
+  await service.forgetContact(who('a').me.id);
+  const state = JSON.stringify(await kv.get(DIRECTORY_KEY));
+  assert.ok(!state.includes('سلمان الدوسري') && !state.includes(who('a').email));
+  assert.equal((await listFor('c')).some((card) => card.name === 'سلمان الدوسري'), false);
+  assert.ok(!(await requestsFor('b')).outgoing.some((line) => line.member.name === 'سلمان الدوسري'));
+  // The same through the dashboard's own «حذف الحساب»: the directory forgets the account with that one action.
+  assert.ok(JSON.stringify(await kv.get(DIRECTORY_KEY)).includes('ياسر الغامدي'));
+  const removed = await raw('POST', `/api/admin/accounts/${who('l4').me.id}/delete`, { note: 'طلب العضو حذف حسابه', confirm: true }, admin);
+  assert.equal(removed.statusCode, 200, removed.body);
+  assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes('ياسر الغامدي'));
+  assert.equal((await listFor('c')).some((card) => card.name === 'ياسر الغامدي'), false);
+  assert.ok(!(await requestsFor('c')).outgoing.some((line) => line.member.name === 'ياسر الغامدي'));
+  sealed([['a', 'b', 'phone'], ['b', 'a', 'email']]);
+});

@@ -54,6 +54,8 @@ export type Post = {
   schedule?: PostSchedule | null;
   /** M293: published on its schedule, but its WhatsApp notice could not start. */
   whatsappSkipped?: boolean;
+  /** M296: the newest WhatsApp reminder of a message for the accounts whose number is unproven, with its figures. */
+  unverifiedRun?: PostUnverifiedRun;
   /** Posts stored before bridge v2 have neither key: they are plain posts. */
   kind?: PostKind;
   event?: PostEvent | null;
@@ -88,8 +90,11 @@ export type PollResults = { options: { id: string; label: string; votes: number 
 export type PostPersona = 'neutral' | 'entrepreneur' | 'investor';
 /** M273: «مدفوع» = the annual membership is active now; «لم يدفع» = never paid or expired. Alone, or narrowing one category. */
 export type PostPaid = 'paid' | 'unpaid';
-export type PostReach = { members: number | null; devices: number };
-export type PostAudience = { type: 'all' } | { type: 'persona'; persona: PostPersona; paid?: PostPaid } | { type: 'paid'; paid: PostPaid } | { type: 'partners' } | { type: 'member'; contactId: number; name: string } | { type: 'members'; members: PostMember[] };
+export type PostReach = { members: number | null; devices: number; /** M296: only for the «غير الموثّقين» audience; null when the registry cannot be read now. */ unverified?: PostUnverifiedCount | null };
+/** M296: who a WhatsApp reminder for the unproven numbers would reach this minute — figures to read, never to type. */
+export type PostUnverifiedCount = { accounts: number; ready: number; held: number; unreachable: number; days: number; night: boolean; whatsapp: boolean };
+export type PostUnverifiedRun = { at: string; state: 'running' | 'done' | 'stopped'; sent: number; skipped: number; unreachable: number; failed: number };
+export type PostAudience = { type: 'all' } | { type: 'persona'; persona: PostPersona; paid?: PostPaid } | { type: 'paid'; paid: PostPaid } | { type: 'partners' } | { type: 'unverified' } | { type: 'member'; contactId: number; name: string } | { type: 'members'; members: PostMember[] };
 /** M238: one chosen member of a message's list. */
 export type PostMember = { contactId: number; name: string };
 export const MAX_AUDIENCE_MEMBERS = 50;
@@ -117,7 +122,14 @@ export type HqVisit = {
   /** M109a: the hours-wallet booking parts; a plain visit carries none. */
   space?: 'office' | 'meeting' | null;
   hours?: number | null;
+  /** M294: a cancelled booking — the member himself, or the team from this dashboard. */
+  cancelledBy?: 'member' | 'team';
+  /** M294: still ahead (pending or confirmed, not started) — the team may cancel it. */
+  cancellable?: boolean;
 };
+
+/** M294: one place in the waiting line of a full HQ time, as the dashboard lists it. */
+export type HqWaiting = { id: string; contactId: number; name: string; phone: string; date: string; time: string; endTime: string; space: 'office' | 'meeting' | null; hours: number; place: number; state: 'waiting' | 'offered'; holdUntil: string | null; createdAt: string };
 
 /** M109d: a member's «طلب تغيير الصفة» as the dashboard reviews it. */
 export type PersonaChangeRequest = {
@@ -133,6 +145,13 @@ export type PersonaChangeRequest = {
   decidedAt: string | null;
   decidedBy: string | null;
   adminNote: string | null;
+};
+
+/** M295: the members directory as the dashboard reads it — names of the chosen details, never the details. */
+export type DirectoryAdmin = {
+  members: { contactId: number; name: string; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { whatsapp: boolean; email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
+  requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null }[];
+  dailyLimit: number;
 };
 
 export type CardRequest = {
@@ -430,6 +449,8 @@ export type AgendaEventInput = {
   /** M107: the unified interest keys this event suits. */
   interests?: string[];
   open: boolean;
+  /** M294: the in-person seats (0 or absent = no limit); a full event offers the waiting list. */
+  seats?: number;
   /** M191: the workshop's recordings (Bunny Stream videos), playable in the app by active annual members only. */
   recordings?: AgendaRecording[];
   /** M192: the slides shown at the workshop (uploaded PDFs), members-only like the recordings. */
@@ -441,7 +462,7 @@ export type AgendaEvent = AgendaEventInput & {
   id: string;
   createdAt: string;
   updatedAt: string;
-  counts: { hq: number; online: number; confirmed: number; awaitingPayment: number };
+  counts: { hq: number; online: number; confirmed: number; awaitingPayment: number; /** M294 */ waiting?: number };
   /** M43: the event's English — AI once, the owner's edit wins (`enAuto: false`). */
   en?: { title: string; blurb: string; place: string | null } | null;
   enAuto?: boolean;
@@ -464,6 +485,10 @@ export type AgendaRegistration = {
   discountCode?: string | null;
   amountSar?: number;
 };
+/** M294: the waiting line of a full event in order, and the bookings that were cancelled. */
+export type AgendaWaiting = { id: string; contactId: number; name: string; phone: string; email: string; createdAt: string; place: number; state: 'waiting' | 'offered'; holdUntil: string | null };
+export type AgendaCancelled = AgendaRegistration & { cancelledAt: string; cancelledBy: 'member' | 'team' };
+export type AgendaSeats = { registrations: AgendaRegistration[]; waitlist?: AgendaWaiting[]; cancelled?: AgendaCancelled[]; seats?: { limit: number; taken: number } };
 
 /** M176: the automatic monthly code (NOVDEAL…) — mirrors server/src/discounts/service.ts. */
 export type MonthlyDiscountSettings = { enabled: boolean; percent: number; suffix: string };
@@ -687,6 +712,10 @@ export const api = {
   cardRequests: () => call<{ requests: CardRequest[] }>('GET', '/api/admin/card-requests'),
   cardRequestDone: (id: string) => call<{ request: CardRequest }>('POST', `/api/admin/card-requests/${id}/done`),
   cardRequestStatus: (id: string, status: RequestStatus, note = '') => call<{ request: CardRequest }>('POST', `/api/admin/card-requests/${id}/status`, { status, note }),
+  // M295: the members directory and its introduction requests.
+  directory: () => call<DirectoryAdmin>('GET', '/api/admin/directory'),
+  directoryHide: (contactId: number, hidden: boolean) => call<DirectoryAdmin>('POST', `/api/admin/directory/members/${contactId}/hidden`, { hidden }),
+  directoryIntroduced: (id: string) => call<DirectoryAdmin>('POST', `/api/admin/directory/requests/${id}/introduced`),
   memberRequests: () => call<{ requests: LedgerEntry[] }>('GET', '/api/admin/requests'),
   memberRequestStatus: (id: string, status: RequestStatus, note = '') => call<{ request: LedgerEntry }>('POST', `/api/admin/requests/${id}/status`, { status, note }),
   workshopStatus: (id: string, status: RequestStatus, note = '') => call<{ registration: WorkshopRegistration }>('POST', `/api/admin/workshops/${id}/status`, { status, note }),
@@ -779,6 +808,10 @@ export const api = {
   // M7/M109a «حجوزات المقر»: approve confirms the slot (pass + push + hours deducted); reject frees it.
   hqVisits: (status?: 'pending' | 'confirmed' | 'rejected' | 'cancelled') => call<{ visits: HqVisit[] }>('GET', `/api/admin/hq/visits${status ? `?status=${status}` : ''}`),
   decideHqVisit: (id: string, status: 'confirmed' | 'rejected', note = '') => call<{ visit: HqVisit }>('POST', `/api/admin/hq/visits/${id}/decision`, { status, note }),
+  // M294: the team cancels a booking that is still ahead; the waiting lines of the full times and the removal of a name.
+  cancelHqVisit: (id: string, note = '') => call<{ visit: HqVisit }>('POST', `/api/admin/hq/visits/${id}/cancel`, { note }),
+  hqWaitlist: () => call<{ waitlist: HqWaiting[] }>('GET', '/api/admin/hq/waitlist'),
+  removeHqWaiting: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/hq/waitlist/${id}`),
   // M109d «طلبات تغيير الصفة»: approve applies the persona at the hub and pushes to the member.
   personaRequests: () => call<{ requests: PersonaChangeRequest[] }>('GET', '/api/admin/persona-requests'),
   decidePersonaRequest: (id: string, action: 'approve' | 'reject', note = '') =>
@@ -795,7 +828,10 @@ export const api = {
   createAgendaEvent: (input: AgendaEventInput & { english?: { title: string; blurb: string; place: string } | null }) => call<{ event: AgendaEvent }>('POST', '/api/admin/agenda', input),
   updateAgendaEvent: (id: string, input: Partial<AgendaEventInput> & { english?: { title: string; blurb: string; place: string } | null }) => call<{ event: AgendaEvent }>('PUT', `/api/admin/agenda/${id}`, input),
   deleteAgendaEvent: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/agenda/${id}`),
-  agendaRegistrations: (id: string) => call<{ registrations: AgendaRegistration[] }>('GET', `/api/admin/agenda/${id}/registrations`),
+  agendaRegistrations: (id: string) => call<AgendaSeats>('GET', `/api/admin/agenda/${id}/registrations`),
+  // M294: the team removes a confirmed booking, or takes a name out of the waiting line.
+  removeAgendaRegistration: (id: string, rowId: string) => call<{ ok: true }>('DELETE', `/api/admin/agenda/${id}/registrations/${rowId}`),
+  removeAgendaWaiting: (id: string, rowId: string) => call<{ ok: true }>('DELETE', `/api/admin/agenda/${id}/waitlist/${rowId}`),
   notifyAgendaEvent: (id: string) => call<{ ok: true; sent: number; failed: number; dropped: number }>('POST', `/api/admin/agenda/${id}/notify`, {}),
   // M107 «أكواد الخصم» والاهتمامات.
   discounts: () => call<{ codes: DiscountCode[] }>('GET', '/api/admin/discounts'),

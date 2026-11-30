@@ -32,6 +32,14 @@ const bookSchema = z.object({
 const statusSchema = z.object({ status: z.enum(['pending', 'confirmed', 'rejected', 'cancelled']).optional() });
 const decisionSchema = z.object({ status: z.enum(['confirmed', 'rejected']), note: z.string().trim().max(300).default('') });
 const verifySchema = z.object({ code: z.string().trim().min(6).max(120) });
+// M294: the waiting line of a full time — the same parts as a booking, without purpose or note.
+const waitSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'التاريخ غير صالح'),
+  time: z.string().regex(/^\d{2}:\d{2}$/, 'الوقت غير صالح'),
+  space: spaceSchema.optional(),
+  hours: z.number().int().min(1, 'اختر مدة الحجز').max(12).optional(),
+});
+const cancelSchema = z.object({ note: z.string().trim().max(300).default('') });
 
 /** HQ page for everyone; booking, passes and the admin decisions need a session (admins: hub admin accounts). */
 export const hqRoutes: FastifyPluginAsync<HqRoutesOptions> = async (app, { service, auth, english }) => {
@@ -72,7 +80,9 @@ export const hqRoutes: FastifyPluginAsync<HqRoutesOptions> = async (app, { servi
       if (!current) return;
       const query = parse(dateSchema, request.query, reply);
       if (!query) return;
-      return service.slots(query.date, Date.now(), { space: query.space ?? null, hours: query.hours });
+      // M294: the grid is the viewer's own (a place held for him is his; his place in a line rides on its time).
+      reply.header('cache-control', 'no-store');
+      return service.slots(query.date, Date.now(), { space: query.space ?? null, hours: query.hours, contactId: current.session.contactId });
     }),
   );
 
@@ -119,6 +129,41 @@ export const hqRoutes: FastifyPluginAsync<HqRoutesOptions> = async (app, { servi
     }),
   );
 
+  // M294: the waiting line — his own places, join a full time (the answer is his place), leave one.
+  app.get(
+    '/api/hq/waitlist',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      reply.header('cache-control', 'no-store');
+      return { waitlist: await service.myWaiting(current.session.contactId) };
+    }),
+  );
+
+  app.post(
+    '/api/hq/waitlist',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const body = parse(waitSchema, request.body, reply);
+      if (!body) return;
+      const me = await auth.me(current.session);
+      return reply.code(201).send({ waitlist: await service.joinWaitlist(me, body, Date.now(), langOf(request)) });
+    }),
+  );
+
+  app.delete(
+    '/api/hq/waitlist/:id',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      await service.leaveWaitlist(current.session.contactId, params.id);
+      return { ok: true };
+    }),
+  );
+
   app.get(
     '/api/hq/visits/:id/pass',
     guard(async (request, reply) => {
@@ -152,6 +197,41 @@ export const hqRoutes: FastifyPluginAsync<HqRoutesOptions> = async (app, { servi
       const body = parse(decisionSchema, request.body, reply);
       if (!body) return;
       return { visit: await service.decide(params.id, body.status, { id: admin.me.id, name: admin.me.name }, body.note) };
+    }),
+  );
+
+  // M294: the team cancels a booking that is still ahead, sees every waiting line in order, and takes a name out of one.
+  app.post(
+    '/api/admin/hq/visits/:id/cancel',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      const body = parse(cancelSchema, request.body ?? {}, reply);
+      if (!body) return;
+      return { visit: await service.adminCancel(params.id, { id: admin.me.id, name: admin.me.name }, body.note) };
+    }),
+  );
+
+  app.get(
+    '/api/admin/hq/waitlist',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      return { waitlist: await service.adminWaitlist() };
+    }),
+  );
+
+  app.delete(
+    '/api/admin/hq/waitlist/:id',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      if (!(await service.adminRemoveWaiting(params.id))) return reply.code(404).send({ error: { code: 'not_found', message: 'هذا الاسم ليس في قائمة الانتظار' } });
+      return { ok: true };
     }),
   );
 

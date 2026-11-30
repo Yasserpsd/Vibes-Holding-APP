@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api, type Post, type PostAudience, type PostKind, type PostFollow, type PostFollowRow, type PostSchedule, type PostWhatsapp, type PostWhatsappRow } from '../api';
 import { formatDateTime, formatEventDate, formatNumber } from '../format';
-import { paidLabel, personaLabel, PostEditor } from '../PostEditor';
+import { paidLabel, personaLabel, PostEditor, unverifiedConfirm } from '../PostEditor';
 import { Async, messageOf, Pill, SectionHead, sessionOver, useLoad, useShell } from '../ui';
 
 const audienceOf = (post: Post): PostAudience => post.audience ?? { type: 'all' };
@@ -36,6 +36,23 @@ function PostCover({ post }: { post: Post }) {
   );
 }
 
+/**
+ * M296: where the WhatsApp reminder of a message for the unproven numbers stands — the newest send and its figures
+ * (sent, left alone because reminded inside the week, no reachable number, failed). Read-only.
+ */
+function UnverifiedRun({ post }: { post: Post }) {
+  const run = post.unverifiedRun;
+  if (!run || audienceOf(post).type !== 'unverified') return null;
+  if (run.state === 'running') return <p className="muted" aria-live="polite">{`تذكير واتساب: جارٍ الإرسال… أُرسل حتى الآن ${formatNumber(run.sent)}`}</p>;
+  const figures = `تذكير واتساب (${formatDateTime(run.at)}): أُرسل ${formatNumber(run.sent)} · تُخطّي ${formatNumber(run.skipped)} · بلا رقم يصله واتساب ${formatNumber(run.unreachable)} · تعذّر ${formatNumber(run.failed)}`;
+  return (
+    <p className="muted" aria-live="polite">
+      {figures}
+      {run.state === 'stopped' ? ' · توقّف الإرسال قبل اكتماله، أعد التذكير لاحقًا' : ''}
+    </p>
+  );
+}
+
 /** M29: who the message is for, named on its row. Nothing shows for a public post. */
 function AudiencePill({ post }: { post: Post }) {
   const audience = audienceOf(post);
@@ -44,6 +61,8 @@ function AudiencePill({ post }: { post: Post }) {
   if (audience.type === 'persona') return audience.paid ? <Pill tone="gold">{paidLabel(audience.paid)} · {personaLabel(audience.persona)}</Pill> : <Pill tone="gold">لفئة {personaLabel(audience.persona)}</Pill>;
   if (audience.type === 'paid') return <Pill tone="gold">{paidLabel(audience.paid)}</Pill>;
   if (audience.type === 'partners') return <Pill tone="blue">شركاء النجاح</Pill>;
+  // M296
+  if (audience.type === 'unverified') return <Pill tone="gold">لغير الموثّقين على واتساب</Pill>;
   if (audience.type === 'member') return <Pill tone="gold">لعضو: {audience.name || `#${audience.contactId}`}</Pill>;
   const [first] = audience.members;
   if (audience.members.length === 1 && first) return <Pill tone="gold">لعضو: {first.name || `#${first.contactId}`}</Pill>;
@@ -445,6 +464,14 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
 
   const devices = state.data?.devices ?? 0;
   const loaded = state.data?.posts ?? [];
+  // M296: while a reminder for the unproven numbers is being sent (or was started a moment ago), its figures are read again.
+  const sending = loaded.some((post) => audienceOf(post).type === 'unverified' && post.status === 'published' && (post.unverifiedRun ? post.unverifiedRun.state === 'running' : Date.now() - Date.parse(post.publishedAt ?? '') < 90_000));
+  const reloadPosts = state.reload;
+  useEffect(() => {
+    if (!sending || editing) return undefined;
+    const timer = window.setTimeout(reloadPosts, 4000);
+    return () => window.clearTimeout(timer);
+  }, [sending, editing, reloadPosts, state.data]);
   const mine = new Map(saved.map((post) => [post.id, post]));
   const rows = loaded.map((entry) => {
     const own = mine.get(entry.id);
@@ -478,9 +505,29 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
     }
   }
 
+  /** M296: the reminder button on a message for the unproven numbers — count, confirm, send; the figures land on the card. */
+  async function remindUnverified(post: Post) {
+    setBusyId(post.id);
+    try {
+      const count = (await api.postReach({ type: 'unverified' })).unverified ?? null;
+      if (!count) return notify('error', 'تعذّر حساب غير الموثّقين الآن، فلم يُرسل شيء. أعد المحاولة بعد قليل.');
+      // At night the server refuses with its own sentence, so nothing is asked.
+      if (!count.night && !window.confirm(unverifiedConfirm(count))) return;
+      const result = await api.notifyPost(post.id);
+      notify(result.whatsapp === 'started' ? 'ok' : 'error', result.whatsapp === 'started' ? 'بدأ إرسال تذكير واتساب، وتظهر أعداده على الرسالة عند اكتماله.' : 'واتساب: غير مفعّل على هذا الخادم.');
+      state.reload();
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   /** M269: «إرسال تذكير» — the app's notification and a WhatsApp notice, only to whoever did not open the message yet. */
   async function push(post: Post) {
     const audience = audienceOf(post);
+    // M296: a second press for the unproven numbers shows the same figures as the first, and asks.
+    if (audience.type === 'unverified') return void remindUnverified(post);
     const target = audience.type === 'all' ? 'جميع الأعضاء' : audience.type === 'persona' ? `فئة ${personaLabel(audience.persona)}${audience.paid ? ` (${paidLabel(audience.paid)})` : ''}` : audience.type === 'paid' ? `كل من حالته «${paidLabel(audience.paid)}»` : audience.type === 'partners' ? 'شركاء النجاح' : audience.type === 'member' ? `العضو ${audience.name || `#${audience.contactId}`}` : `الأعضاء المحددين (${audience.members.length})`;
     const who = post.kind === 'poll' ? 'لمن لم يصوّت بعد' : 'لمن لم يفتح الرسالة بعد';
     const lines = [
@@ -574,10 +621,11 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
                 <BodyText post={post} />
                 <HubSync post={post} />
                 {post.status === 'published' && post.whatsappSkipped ? <Pill tone="danger">لم تُرسل رسالة واتساب عند النشر المجدول · أرسلها بزر التذكير</Pill> : null}
+                <UnverifiedRun post={post} />
                 <Tracking post={post} isAdmin={isAdmin}>{isAdmin ? <WhatsappDelivery post={post} /> : null}</Tracking>
                 {/* M278: the reminder leads, «تعديل» beside it, and «حذف» waits behind «⋯». */}
                 <div className="card-actions">
-                  {post.kind === 'popup' ? null : <button className="remind" type="button" onClick={() => void push(post)} disabled={busyId === post.id || post.status !== 'published'}>🔔 {post.kind === 'poll' ? 'تذكير من لم يصوّت' : 'تذكير من لم يفتح'}</button>}
+                  {post.kind === 'popup' ? null : <button className="remind" type="button" onClick={() => void push(post)} disabled={busyId === post.id || post.status !== 'published'}>🔔 {post.kind === 'poll' ? 'تذكير من لم يصوّت' : audienceOf(post).type === 'unverified' ? 'تذكير غير الموثّقين' : 'تذكير من لم يفتح'}</button>}
                   <button type="button" onClick={() => setEditing(post)} disabled={busyId === post.id}>✎ تعديل</button>
                   <details className="more-menu">
                     <summary aria-label="المزيد" title="المزيد">⋯</summary>

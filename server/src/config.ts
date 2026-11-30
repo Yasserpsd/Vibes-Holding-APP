@@ -48,6 +48,9 @@ const envSchema = z.object({
   // leaves only once Meta approved the template `club_membership_reminder`; `off` stops it at once.
   MEMBERSHIP_REMINDER: z.enum(['off', 'on']).default('on'),
   MEMBERSHIP_REMINDER_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  // M299: the renewal reminders and the unused-hours notice (renewal/service.ts), app notifications only; `off`
+  // stops the daily sweep at once. The recap page does not depend on it.
+  RENEWAL_REMINDERS: z.enum(['off', 'on']).default('on'),
   // M259: sign-in with a WhatsApp code and no password. On wherever the WhatsApp code is on and the hub knows the
   // op (plugin 2.31.0); `off` hides it at once. The codes one account may ask for in a day are capped.
   CODE_LOGIN: z.enum(['off', 'on']).default('on'),

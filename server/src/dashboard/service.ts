@@ -186,6 +186,11 @@ export class DashboardService {
   /** Writes in flight and the answers of the finished ones, by action, account and requestId (single-instance server). */
   private readonly running = new Map<string, Promise<Record<string, unknown>>>();
   private readonly answered = new Map<string, Record<string, unknown>>();
+  /** M295: the members directory forgets a deleted account (its card, its requests). Set by app.ts once both exist. */
+  private directory: { forgetContact(contactId: number): Promise<void> } | null = null;
+  setDirectory(directory: { forgetContact(contactId: number): Promise<void> }): void {
+    this.directory = directory;
+  }
 
   private readonly links: PartnerProjectStore;
 
@@ -837,6 +842,7 @@ export class DashboardService {
       await this.deps.push.forgetContact(contactId);
       await this.deps.deletion?.cancel(contactId);
       await this.deps.postOpens?.forgetContact(contactId);
+      await this.directory?.forgetContact(contactId);
       await this.freeProject(contactId);
       this.bust('hub', 'pb');
       if (!result.already) {

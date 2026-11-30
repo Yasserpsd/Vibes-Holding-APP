@@ -101,7 +101,8 @@ function MiniEvent({ event, nearest, countdownMs, onPress }: { event: AgendaEven
             {event.title}
           </Text>
           <Text style={[styles.meta, past && styles.metaPast, plain && styles.goldPlain, plain && past && styles.mutedPlain]} numberOfLines={2}>
-            {watchable ? t('agenda.watchMeta') : past ? t('agenda.ended') : event.mine?.paid ? t('agenda.confirmed') : feeTag}
+            {/* M294: a seat held for him, or the seats being taken, replaces the fee line. */}
+            {watchable ? t('agenda.watchMeta') : past ? t('agenda.ended') : event.mine?.paid ? t('agenda.confirmed') : event.waitlist?.state === 'offered' ? t('agenda.seatHeldTag') : event.full ? t('agenda.fullTag') : feeTag}
           </Text>
           {countdownMs === undefined || watchable ? null : <CountdownPlate targetMs={countdownMs} />}
         </View>

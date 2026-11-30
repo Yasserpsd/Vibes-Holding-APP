@@ -249,6 +249,7 @@ export default function RootLayout() {
                 <Stack.Screen name="golden" options={{ ...detailHeader(), title: t('nav.golden') }} />
                 <Stack.Screen name="golden/[code]" options={{ ...detailHeader(), title: t('nav.goldenOffer') }} />
                 <Stack.Screen name="membership" options={{ ...detailHeader(), title: t('nav.membership') }} />
+                <Stack.Screen name="recap" options={{ ...detailHeader(), title: t('membership.recap.title') }} />
                 <Stack.Screen name="profile-edit" options={{ ...detailHeader(), title: t('nav.profileEdit') }} />
                 <Stack.Screen name="news/[id]" options={{ ...detailHeader(), title: t('nav.newsItem') }} />
                 <Stack.Screen name="news/decisions" options={{ ...detailHeader(), title: t('nav.decisions') }} />
@@ -270,6 +271,11 @@ export default function RootLayout() {
                 <Stack.Screen name="people/index" options={{ ...detailHeader(), title: t('nav.people') }} />
                 <Stack.Screen name="people/[id]" options={{ ...detailHeader(), title: t('nav.person') }} />
                 <Stack.Screen name="people/apply" options={{ ...detailHeader(), title: t('nav.peopleApply') }} />
+                <Stack.Screen name="directory/index" options={{ ...detailHeader(), title: t('nav.directory') }} />
+                <Stack.Screen name="directory/me" options={{ ...detailHeader(), title: t('nav.directoryMe') }} />
+                <Stack.Screen name="directory/member/[id]" options={{ ...detailHeader(), title: t('nav.directoryMember') }} />
+                <Stack.Screen name="directory/card/[token]" options={{ ...detailHeader(), title: t('nav.directoryMember') }} />
+                <Stack.Screen name="directory/requests" options={{ ...detailHeader(), title: t('nav.directoryRequests') }} />
                 <Stack.Screen name="guide" options={{ ...detailHeader(), title: t('nav.guide') }} />
                 <Stack.Screen name="workshops" options={{ ...detailHeader(), title: t('nav.workshops') }} />
                 <Stack.Screen name="meetups" options={{ ...detailHeader(), title: t('nav.meetups') }} />
@@ -289,6 +295,7 @@ export default function RootLayout() {
                 <Stack.Screen name="security" options={{ ...detailHeader(), title: t('security.title') }} />
                 <Stack.Screen name="security-extra" options={{ ...detailHeader(), title: t('security.extraTitle') }} />
                 <Stack.Screen name="security-sessions" options={{ ...detailHeader(), title: t('security.sessionsTitle') }} />
+                <Stack.Screen name="notification-settings" options={{ ...detailHeader(), title: t('notifications.settings.title') }} />
                 <Stack.Screen name="delete-account" options={{ ...detailHeader(), title: t('deleteAccount.title') }} />
                 {/* M116d: club pages inside the app (terms, privacy…) — the screen sets its own title. */}
                 <Stack.Screen name="webpage" options={{ ...detailHeader(), title: '' }} />

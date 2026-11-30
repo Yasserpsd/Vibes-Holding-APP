@@ -55,6 +55,8 @@ export const audienceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('paid'), paid: z.enum(['paid', 'unpaid']) }),
   // M275: whoever holds the Success Partners membership now; it follows the membership, nobody chooses it.
   z.object({ type: z.literal('partners') }),
+  // M296: every account whose number is not proven on WhatsApp yet (whatsapp/unverified.ts names them).
+  z.object({ type: z.literal('unverified') }),
   z.object({ type: z.literal('member'), contactId: z.coerce.number().int().positive(), name: z.string().trim().max(120).default('') }),
   // M238: a chosen list of members (1 to 50), each once.
   z.object({
@@ -177,6 +179,7 @@ export type PostAudience =
   | { type: 'persona'; persona: Persona; paid?: PaidState }
   | { type: 'paid'; paid: PaidState }
   | { type: 'partners' }
+  | { type: 'unverified' }
   | { type: 'member'; contactId: number; name: string }
   | { type: 'members'; members: { contactId: number; name: string }[] };
 
@@ -211,7 +214,7 @@ export type PostHubSync = { state: 'ok' | 'failed' | 'unsupported'; at: string; 
  * Who is reading the feed; null is a guest. M232: `honorary` = «عضوية شرفية» — such a member is kept apart from
  * everything the management sends, whatever his category; `name` / `nameEn` greet the reader of a message by name.
  */
-export type PostViewer = { contactId: number; persona: string; honorary?: boolean; /** M273: the annual membership is active now. */ paid?: boolean; /** M275 */ partner?: boolean; name?: string; nameEn?: string } | null;
+export type PostViewer = { contactId: number; persona: string; honorary?: boolean; /** M273: the annual membership is active now. */ paid?: boolean; /** M275 */ partner?: boolean; /** M296: his number is not proven on WhatsApp and nothing excuses him. */ unproven?: boolean; name?: string; nameEn?: string } | null;
 
 export function audienceOf(post: Pick<Post, 'audience'>): PostAudience {
   return post.audience ?? { type: 'all' };
@@ -224,6 +227,8 @@ export function canSee(post: Pick<Post, 'audience'>, viewer: PostViewer): boolea
   if (viewer?.honorary) return false;
   if (audience.type === 'all') return true;
   if (!viewer) return false;
+  // M296: read only while the number is still unproven; once proven the reminder has done its work.
+  if (audience.type === 'unverified') return viewer.unproven === true;
   const filter = audienceFilter(audience);
   if (filter) return fitsFilter(filter, { persona: viewer.persona, paid: viewer.paid ?? null, partner: viewer.partner });
   return audienceMemberIds(audience).includes(viewer.contactId);

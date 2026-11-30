@@ -70,7 +70,12 @@ export type PassState = 'upcoming' | 'active' | 'expired';
 
 export type Pass = { visit: Visit; name: string; code: string; qr: string; validFrom: string; validTo: string; state: PassState };
 
-export type Slot = { time: string; endTime: string; available: boolean };
+/** M294: my place in the waiting line of a full time (`waiting`), or the time held for me until `holdUntil` (`offered`). */
+export type HqWaitlist = { id: string; place: number; state: 'waiting' | 'offered'; holdUntil: string | null };
+export type HqWaiting = HqWaitlist & { date: string; time: string; endTime: string; space: HqSpace | null; hours: number };
+
+/** M294: `available` is for me (a time held for me is mine); `waitable` = full, and I may wait for it; an older server sends neither `waitable` nor `waitlist`. */
+export type Slot = { time: string; endTime: string; available: boolean; waitable?: boolean; waitlist?: HqWaitlist | null };
 
 export type VerifyResult = { valid: boolean; state: PassState | 'unknown'; visit: AdminVisit | null; text: string };
 
@@ -84,6 +89,10 @@ export const hqApi = {
     apiRequest<{ visit: Visit }>('POST', '/api/hq/visits', { body: input }),
   cancel: (id: string) => apiRequest<{ visit: Visit }>('POST', `/api/hq/visits/${encodeURIComponent(id)}/cancel`, { body: {} }),
   pass: (id: string) => apiGet<{ pass: Pass }>(`/api/hq/visits/${encodeURIComponent(id)}/pass`),
+  // M294: the waiting line of a full time — my places, join one, leave one.
+  waitlist: () => apiGet<{ waitlist: HqWaiting[] }>('/api/hq/waitlist'),
+  joinWaitlist: (input: { date: string; time: string; space?: HqSpace; hours?: number }) => apiRequest<{ waitlist: HqWaiting }>('POST', '/api/hq/waitlist', { body: input }),
+  leaveWaitlist: (id: string) => apiRequest<{ ok: true }>('DELETE', `/api/hq/waitlist/${encodeURIComponent(id)}`),
   adminVisits: (status?: VisitStatus) => apiGet<{ visits: AdminVisit[] }>('/api/admin/hq/visits', { status }),
   decide: (id: string, status: 'confirmed' | 'rejected', note: string) =>
     apiRequest<{ visit: AdminVisit }>('POST', `/api/admin/hq/visits/${encodeURIComponent(id)}/decision`, { body: { status, note } }),
@@ -105,9 +114,17 @@ export function useMyVisits(enabled: boolean) {
   return useQuery({ queryKey: ['hq', 'visits', account], queryFn: hqApi.myVisits, enabled, staleTime: 30_000 });
 }
 
+/** M294: my places in the waiting lines (a held one first). */
+export function useHqWaitlist(enabled: boolean) {
+  const account = useAccountKey();
+  return useQuery({ queryKey: ['hq', 'waitlist', account], queryFn: hqApi.waitlist, enabled, staleTime: 30_000 });
+}
+
 export function useHqSlots(date: string | null, space?: HqSpace | null, hours?: number) {
+  // M294: the grid is the viewer's own (a time held for him, his place in a line), so the key carries the account.
+  const account = useAccountKey();
   return useQuery({
-    queryKey: ['hq', 'slots', date, space ?? 'visit', hours ?? 1],
+    queryKey: ['hq', 'slots', date, space ?? 'visit', hours ?? 1, account],
     queryFn: () => hqApi.slots(date ?? '', space ?? undefined, space ? hours : undefined),
     enabled: Boolean(date),
     staleTime: 15_000,

@@ -229,7 +229,8 @@ export const marketAlertRoutes: FastifyPluginAsync<MarketAlertRoutesOptions> = a
       const quote = [...quotes].sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))[0];
       if (!quote) return reply.code(503).send({ error: { code: 'unavailable', message: 'لا توجد أسعار حاليًا' } });
       const message = alertMessage({ quote, direction: quote.changePct >= 0 ? 'up' : 'down', threshold: 0 }, 'ar');
-      const outcome = await push.send(admin.session.contactId, { ...message, title: `(تجربة) ${message.title}` });
+      // M297: the admin's own test always arrives, even if he silenced the advisor's messages for himself.
+      const outcome = await push.send(admin.session.contactId, { ...message, kind: 'system', title: `(تجربة) ${message.title}` });
       return { ok: true, ...outcome, message };
     }),
   );

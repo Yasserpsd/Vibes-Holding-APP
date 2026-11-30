@@ -1,0 +1,111 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { apiGet, apiRequest } from './client';
+
+// Mirrors server/src/directory (M295): the members directory, the introduction request and the QR card.
+// The privacy rule is the server's: a card holds only what its member published, and a contact detail reaches
+// this app only after an acceptance — and only the detail its owner ticked.
+
+export type DirectoryCard = {
+  /** The card's own random id: not an account number, and it opens nothing but this card. */
+  id: string;
+  name: string;
+  persona: string;
+  personaLabel: string;
+  jobTitle: string;
+  headline: string;
+  interests: { key: string; label: string }[];
+};
+
+export type ShareChoice = { whatsapp: boolean; email: boolean };
+export type SharedContact = { whatsapp?: string; email?: string };
+
+/** A guest (`guest`) or an account without an active membership (`membership`): no member is in the answer. */
+export type DirectoryLock = { locked: true; reason: 'guest' | 'membership' };
+
+export type DirectoryList =
+  | (DirectoryLock & { members: [] })
+  | { locked: false; members: DirectoryCard[]; me: { listed: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
+
+export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
+export type CardView = { card: DirectoryCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean };
+export type CardAnswer = DirectoryLock | ({ locked: false } & CardView);
+/** What a scanned QR opens; `self` = the member scanned his own code. */
+export type ScannedAnswer = DirectoryLock | { locked: false; self: true } | ({ locked: false; self: false } & CardView);
+
+export type MyDirectory = {
+  eligible: boolean;
+  listed: boolean;
+  /** The club's team stopped the card from showing. */
+  hidden: boolean;
+  account: { name: string; persona: string; personaLabel: string; jobTitle: string };
+  profile: { headline: string; interests: string[]; share: ShareChoice } | null;
+  card: { id: string; url: string; qr: string } | null;
+  incoming: number;
+  daily: { limit: number; left: number };
+};
+
+export type IntroRequest = {
+  id: string;
+  direction: 'incoming' | 'outgoing';
+  state: 'pending' | 'accepted';
+  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string };
+  note: string;
+  createdAt: string;
+  decidedAt: string | null;
+  contact: SharedContact | null;
+  viaManagement: boolean;
+};
+export type IntroRequests = { incoming: IntroRequest[]; outgoing: IntroRequest[] };
+
+export type JoinInput = { headline: string; interests: string[]; share: ShareChoice };
+
+export const directoryApi = {
+  join: (input: JoinInput) => apiRequest<MyDirectory>('PUT', '/api/directory/me', { body: input }),
+  leave: () => apiRequest<MyDirectory>('DELETE', '/api/directory/me'),
+  renewCode: () => apiRequest<MyDirectory>('POST', '/api/directory/me/token'),
+  ask: (to: string, note: string, share: ShareChoice) => apiRequest<{ ok: true }>('POST', '/api/directory/requests', { body: { to, note, share } }),
+  decide: (id: string, accept: boolean) => apiRequest<IntroRequests>('POST', `/api/directory/requests/${encodeURIComponent(id)}/${accept ? 'accept' : 'decline'}`),
+};
+
+export function useDirectory(filters: { q: string; interest: string }, enabled: boolean) {
+  return useQuery({
+    queryKey: ['directory', 'list', filters.q, filters.interest],
+    queryFn: () => apiGet<DirectoryList>('/api/directory', { q: filters.q, interest: filters.interest }),
+    enabled,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useMyDirectory(enabled: boolean) {
+  return useQuery({ queryKey: ['directory', 'me'], queryFn: () => apiGet<MyDirectory>('/api/directory/me'), enabled, staleTime: 30_000 });
+}
+
+export function useDirectoryMember(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['directory', 'member', id],
+    queryFn: () => apiGet<CardAnswer>(`/api/directory/members/${encodeURIComponent(id ?? '')}`),
+    enabled: enabled && Boolean(id),
+    retry: false,
+  });
+}
+
+export function useScannedCard(token: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['directory', 'scan', token],
+    queryFn: () => apiGet<ScannedAnswer>(`/api/directory/card/${encodeURIComponent(token ?? '')}`),
+    enabled: enabled && Boolean(token),
+    retry: false,
+  });
+}
+
+export function useIntroRequests(enabled: boolean) {
+  return useQuery({ queryKey: ['directory', 'requests'], queryFn: () => apiGet<IntroRequests>('/api/directory/requests'), enabled, staleTime: 15_000 });
+}
+
+/** Every directory screen reads again after a change (joined, left, asked, answered). */
+export function useDirectoryRefresh() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: ['directory'] });
+}

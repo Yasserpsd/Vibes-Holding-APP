@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, ScrollView, Text, View } from 'react-native';
 
-import { useAgendaEvent, useRegisterAgenda, type AgendaAttendance, type AgendaEvent } from '@/api/agenda';
+import { useAgendaEvent, useAgendaSeat, useRegisterAgenda, type AgendaAttendance, type AgendaEvent } from '@/api/agenda';
 import { markHappyMoment } from '@/components/RateUsPrompt';
 import { useMonthlyDeal } from '@/api/payments';
 import { useAuth } from '@/auth/AuthProvider';
@@ -25,7 +25,7 @@ import { WorkshopRecordings } from '@/components/WorkshopRecordings';
 import { EventDateBadge } from './index';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatEventDays, formatNumber } from '@/lib/format';
+import { formatEventDays, formatNumber, formatRiyadhDateTime } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { themedStyles } from '@/theme/styles';
@@ -56,6 +56,40 @@ export default function AgendaEventScreen() {
   // is final — the month's automatic code never rides along or shows on it.
   const supportedPrice = (event?.originalFeeSar ?? 0) > 0;
   const attendance: AgendaAttendance = event?.mode === 'online' ? 'online' : event?.mode === 'hq' ? 'hq' : chosen;
+  // M294: a full event offers the waiting list in place of the booking; a seat held for him books as usual.
+  const seat = useAgendaSeat();
+  const [howOpen, setHowOpen] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const waitlist = event?.waitlist ?? null;
+  const held = waitlist?.state === 'offered';
+  const seatFull = Boolean(event?.full) && attendance === 'hq' && !held;
+
+  const seatAction = (action: 'join' | 'leave' | 'cancel') => {
+    if (!event || seat.isPending) return;
+    setError(null);
+    setGated(false);
+    seat.mutate(
+      { eventId: event.id, action },
+      {
+        onSuccess: () => {
+          setCancelled(action === 'cancel');
+          void query.refetch();
+        },
+        onError: (cause) => {
+          setError(cause.message);
+          setGated(isProfileGate(cause));
+          // The line may have moved (a seat freed, a hold ended): show what is true now.
+          void query.refetch();
+        },
+      },
+    );
+  };
+
+  const confirmCancel = () =>
+    Alert.alert(t('agenda.cancelConfirm'), undefined, [
+      { text: t('common.close'), style: 'cancel' },
+      { text: t('agenda.cancelBooking'), style: 'destructive', onPress: () => seatAction('cancel') },
+    ]);
 
   const tap = (attendance: AgendaAttendance) => {
     if (!event || register.isPending) return;
@@ -77,6 +111,8 @@ export default function AgendaEventScreen() {
         onError: (cause) => {
           setError(cause.message);
           setGated(isProfileGate(cause));
+          // M294: the last seat may have just gone — the page then offers the waiting list.
+          void query.refetch();
           // The top button books from the head of the page; the refusal shows in the booking block below it.
           scrollRef.current?.scrollTo({ y: Math.max(0, bookingY - 16), animated: true });
         },
@@ -93,7 +129,8 @@ export default function AgendaEventScreen() {
   const dealOn = Boolean(event?.mustPay && myFee > 0 && deal && !supportedPrice);
   const payFee = dealOn && deal ? dealAmount(myFee, deal.percent) : myFee;
   const confirmLabel = event && event.mustPay && myFee > 0 ? t('agenda.withFee', { label: t('agenda.confirmAttendance'), fee: String(payFee) }) : t('agenda.confirmAttendance');
-  const canBook = Boolean(event && signedIn && event.open && !event.mine?.paid);
+  // M294: an in-person event with no seat for him has no «book now» on top; the waiting list sits in the booking block.
+  const canBook = Boolean(event && signedIn && event.open && !event.mine?.paid && !(event.full && event.mode === 'hq' && !held));
   // The top button books at once; a «both» event first needs his in-person/online choice, so it scrolls there.
   const topCta = () => {
     if (!event) return;
@@ -219,6 +256,9 @@ export default function AgendaEventScreen() {
               {/* M107: the confirmed attendee's QR ticket. */}
               <AppButton label={t('agenda.ticket')} icon="qr-code-outline" onPress={() => router.push(`/agenda/ticket/${event.id}` as Href)} />
               {event.onlineUrl ? <AppButton label={t('agenda.onlineLink')} icon="videocam-outline" variant="outline" onPress={() => void openLink(event.onlineUrl as string)} /> : null}
+              {/* M294: a seat he paid nothing for is his to cancel until the event starts. */}
+              {error ? <Notice tone="warning" text={error} support /> : null}
+              {event.cancellable ? <AppButton label={t('agenda.cancelBooking')} icon="close-circle-outline" variant="ghost" loading={seat.isPending} onPress={confirmCancel} /> : null}
             </>
           ) : !signedIn ? (
             <>
@@ -230,10 +270,12 @@ export default function AgendaEventScreen() {
             <Notice tone="info" text={t(isWatchable(event) ? 'agenda.recordedForYou' : 'agenda.closed')} />
           ) : (
             <View style={styles.booking} onLayout={(layout) => setBookingY(layout.nativeEvent.layout.y)}>
-              {event.mine && !event.mine.paid ? <Notice tone="warning" text={t('agenda.pendingPay')} /> : null}
-              {event.mustPay ? <Notice tone="info" text={t('agenda.payNote')} /> : null}
+              {cancelled ? <Notice tone="success" text={t('agenda.cancelDone')} /> : null}
+              {held && waitlist?.holdUntil ? <Notice tone="success" text={t('agenda.seatHeld', { when: formatRiyadhDateTime(waitlist.holdUntil) })} /> : null}
+              {event.mine && !event.mine.paid && !seatFull ? <Notice tone="warning" text={t('agenda.pendingPay')} /> : null}
+              {event.mustPay && !seatFull ? <Notice tone="info" text={t('agenda.payNote')} /> : null}
               {/* M176/M177 (owner): the month's code already applied — no field for another code. */}
-              {dealOn ? <MonthlyDealBadge amount={myFee} /> : null}
+              {dealOn && !seatFull ? <MonthlyDealBadge amount={myFee} /> : null}
               {error ? (
                 <FadeInView offset={8}>
                   {/* M109i: the complete-profile refusal comes with its own door to the editor. */}
@@ -250,12 +292,30 @@ export default function AgendaEventScreen() {
                   </View>
                 </View>
               ) : null}
-              <AppButton
-                label={confirmLabel}
-                icon={attendance === 'online' ? 'videocam-outline' : 'checkmark-circle-outline'}
-                loading={register.isPending}
-                onPress={() => tap(attendance)}
-              />
+              {seatFull ? (
+                // M294: the seats are taken — his place in line, or the door to it; the explanation opens on a tap.
+                <>
+                  <Notice tone={waitlist ? 'info' : 'warning'} text={waitlist ? t('agenda.waiting', { place: formatNumber(waitlist.place) }) : t('agenda.full')} />
+                  {event.mode === 'both' && !waitlist ? <Text style={styles.attendanceLabel}>{t('agenda.fullOnlineHint')}</Text> : null}
+                  <AppButton
+                    label={waitlist ? t('agenda.leaveWaitlist') : t('agenda.joinWaitlist')}
+                    icon={waitlist ? 'exit-outline' : 'hourglass-outline'}
+                    variant={waitlist ? 'outline' : 'primary'}
+                    loading={seat.isPending}
+                    onPress={() => seatAction(waitlist ? 'leave' : 'join')}
+                  />
+                  <AppButton label={t('agenda.waitHow')} icon={howOpen ? 'chevron-up-outline' : 'help-circle-outline'} variant="ghost" onPress={() => setHowOpen((open) => !open)} />
+                  {howOpen ? <Text style={styles.attendanceLabel}>{t('agenda.waitHowText')}</Text> : null}
+                </>
+              ) : (
+                <AppButton
+                  label={confirmLabel}
+                  icon={attendance === 'online' ? 'videocam-outline' : 'checkmark-circle-outline'}
+                  loading={register.isPending}
+                  onPress={() => tap(attendance)}
+                />
+              )}
+              {held ? <AppButton label={t('agenda.releaseSeat')} icon="exit-outline" variant="ghost" loading={seat.isPending} onPress={() => seatAction('leave')} /> : null}
             </View>
           )}
         </>

@@ -8,11 +8,12 @@ import type { Me } from '../auth/service.js';
 import { getHqContent, type HqContent } from '../content/hq.js';
 import { hqPhotos } from '../content/images.js';
 import type { AppLang } from '../lang.js';
-import type { Notifier, VisitLike } from '../mail/notify.js';
+import { arabicDay, englishDay, type Notifier, type VisitLike } from '../mail/notify.js';
 import type { PushService } from '../push/service.js';
 import { fromVisit } from '../requests/model.js';
 import type { MemberNotices } from '../requests/notices.js';
 import type { KV } from '../store.js';
+import { holdLive, holdOver, offersOpen, riyadhClock, viewOf, WAITLIST_HOLD_MS, type WaitlistSweep, type WaitlistView, type WaitOffer } from '../waitlist.js';
 
 /**
  * HQ visits: a paid member books a date, time and purpose; the club confirms; the app shows a QR
@@ -20,6 +21,8 @@ import type { KV } from '../store.js';
  * serialized in-process); the M7 dashboard moves them to a table if volume needs it.
  */
 export const HQ_VISITS_KEY = 'hq:visits';
+/** M294: the waiting lines of the full times, one document beside the visits. */
+export const HQ_WAITLIST_KEY = 'hq:waitlist';
 
 const RIYADH_OFFSET_MS = 3 * 3_600_000;
 const PASS_GRACE_MINUTES = 15;
@@ -56,7 +59,24 @@ export type Visit = {
   walletYear: string | null;
   /** M138: the app language at booking — the member's mails follow it. */
   lang?: AppLang;
+  /** M294: who cancelled it — the member himself, or the team from the dashboard (absent on older rows = the member). */
+  cancelledBy?: 'member' | 'team';
 };
+
+/**
+ * M294: one place in the waiting line of a full time: a plain visit waits for a head under `slotCapacity`, an
+ * hours-wallet space for its whole span. The stored order is the order of arrival.
+ */
+export type HqWaitEntry = WaitOffer & { id: string; contactId: number; name: string; phone: string; date: string; time: string; space: HqSpace | null; hours: number; lang?: AppLang; createdAt: string };
+
+/** M294: his own place as the app shows it, with the time it is for. */
+export type PublicHqWaiting = WaitlistView & { date: string; time: string; endTime: string; space: HqSpace | null; hours: number; createdAt: string };
+
+/** M294: the lines as the dashboard lists them. */
+export type AdminHqWaiting = PublicHqWaiting & { contactId: number; name: string; phone: string };
+
+type WaitDoc = { entries: HqWaitEntry[] };
+type SlotAsk = { date: string; time: string; space: HqSpace | null; hours: number };
 
 export type PublicVisit = {
   id: string;
@@ -78,7 +98,7 @@ export type PublicVisit = {
   hours: number;
 };
 
-export type AdminVisit = PublicVisit & { contactId: number; name: string; phone: string; email: string };
+export type AdminVisit = PublicVisit & { contactId: number; name: string; phone: string; email: string; /** M294: a cancelled booking — who cancelled it. */ cancelledBy?: 'member' | 'team' };
 
 export type PassState = 'upcoming' | 'active' | 'expired';
 
@@ -218,6 +238,23 @@ export class HqService {
     return run;
   }
 
+  // ── M294: the waiting lines ────────────────────────────────────────────────
+
+  private async loadWaiting(): Promise<HqWaitEntry[]> {
+    return (await this.deps.kv.get<WaitDoc>(HQ_WAITLIST_KEY))?.entries ?? [];
+  }
+
+  /** The visits and the lines change together under the visits' own lock: a place is counted and taken in one step. The lines are written only when they changed. */
+  private mutateBoth<T>(fn: (visits: Visit[], line: WaitDoc) => T): Promise<T> {
+    return this.mutate(async (visits) => {
+      const line: WaitDoc = { entries: await this.loadWaiting() };
+      const before = JSON.stringify(line.entries);
+      const result = fn(visits, line);
+      if (JSON.stringify(line.entries) !== before) await this.deps.kv.set(HQ_WAITLIST_KEY, line);
+      return result;
+    });
+  }
+
   private toPublic(visit: Visit, content: HqContent, now = Date.now()): PublicVisit {
     const minutes = durationMinutes(visit, content.hours.slotMinutes);
     const { start, end } = slotWindow(visit.date, visit.time, minutes);
@@ -242,7 +279,7 @@ export class HqService {
   }
 
   private toAdmin(visit: Visit, content: HqContent, now = Date.now()): AdminVisit {
-    return { ...this.toPublic(visit, content, now), contactId: visit.contactId, name: visit.name, phone: visit.phone, email: visit.email };
+    return { ...this.toPublic(visit, content, now), contactId: visit.contactId, name: visit.name, phone: visit.phone, email: visit.email, ...(visit.status === 'cancelled' ? { cancelledBy: visit.cancelledBy ?? 'member' } : {}) };
   }
 
   /** What the management's e-mail needs: who, when, and the booking time. */
@@ -289,32 +326,87 @@ export class HqService {
     );
   }
 
+  /** M294: the same time of the same kind (a plain visit, or one of the spaces); the duration is not part of it. */
+  private static sameSlot(a: Pick<SlotAsk, 'date' | 'time' | 'space'>, b: Pick<SlotAsk, 'date' | 'time' | 'space'>): boolean {
+    return a.date === b.date && a.time === b.time && (a.space ?? null) === (b.space ?? null);
+  }
+
+  /** M294: the wanted time fits the working day (a space's whole span must end before closing). */
+  private static insideDay(want: SlotAsk, content: HqContent): boolean {
+    return minutesOf(want.time) + content.hours.slotMinutes * (want.space ? Math.max(1, want.hours) : 1) <= minutesOf(content.hours.close);
+  }
+
+  /**
+   * M294: is there room for this booking beside the open bookings and the places of `ahead` (the held places and
+   * the earlier ones of the line)? A plain visit counts heads against `slotCapacity`; a space needs its whole span.
+   */
+  private static roomFor(want: SlotAsk, visits: Visit[], ahead: HqWaitEntry[], content: HqContent): boolean {
+    const { slotMinutes } = content.hours;
+    if (!HqService.insideDay(want, content)) return false;
+    if (want.space) {
+      const start = minutesOf(want.time);
+      const minutes = slotMinutes * Math.max(1, want.hours);
+      if (HqService.spanTaken(visits, want.date, want.space, start, minutes, slotMinutes)) return false;
+      return !ahead.some((entry) => entry.date === want.date && entry.space === want.space && spansOverlap(start, minutes, minutesOf(entry.time), slotMinutes * Math.max(1, entry.hours)));
+    }
+    const taken = visits.filter((visit) => isOpen(visit) && !visit.space && visit.date === want.date && visit.time === want.time).length;
+    const held = ahead.filter((entry) => !entry.space && entry.date === want.date && entry.time === want.time).length;
+    return taken + held < content.slotCapacity;
+  }
+
+  /**
+   * M294: whose places stand ahead of this viewer for the wanted time. Someone with a held place is behind the other
+   * held places only; someone waiting is behind the held places and those who joined before him; someone outside
+   * the line is behind the whole line. A hold that ran out counts for nothing.
+   */
+  private static aheadOf(contactId: number | null, want: SlotAsk, entries: HqWaitEntry[], now: number): HqWaitEntry[] {
+    const line = entries.filter((entry) => !holdOver(entry, now));
+    const mineAt = contactId === null ? -1 : line.findIndex((entry) => entry.contactId === contactId && HqService.sameSlot(entry, want));
+    const mine = mineAt >= 0 ? line[mineAt] : undefined;
+    const held = mine ? holdLive(mine, now) : false;
+    return line.filter((entry, index) => entry.contactId !== contactId && (holdLive(entry, now) || (!held && (mineAt < 0 || index < mineAt))));
+  }
+
+  /** M294: one entry as the app (and the dashboard) shows it: its place among those waiting for the same time. */
+  private static waitingView(entry: HqWaitEntry, entries: HqWaitEntry[], content: HqContent, now: number): PublicHqWaiting {
+    const line = entries.filter((other) => !holdOver(other, now) && HqService.sameSlot(other, entry));
+    const minutes = content.hours.slotMinutes * (entry.space ? Math.max(1, entry.hours) : 1);
+    return { ...viewOf(entry, line, now), date: entry.date, time: entry.time, endTime: timeOf(minutesOf(entry.time) + minutes), space: entry.space, hours: Math.max(1, entry.hours), createdAt: entry.createdAt };
+  }
+
   /**
    * The day's grid. Plain visits count heads against slotCapacity; an hours-wallet space
    * (`space` + wanted `hours`) marks a start time available only when its whole span is free
    * and still inside the working day — taken spans show as unselectable in the calendar.
+   * M294: `available` is for THIS viewer (a place held for him is his; the places of the line ahead of him are
+   * taken); a full time he may wait for is `waitable`, and `waitlist` is his own place in its line.
    */
   async slots(
     date: string,
     now = Date.now(),
-    options: { space?: HqSpace | null; hours?: number } = {},
-  ): Promise<{ date: string; slots: { time: string; endTime: string; available: boolean }[] }> {
+    options: { space?: HqSpace | null; hours?: number; contactId?: number | null } = {},
+  ): Promise<{ date: string; slots: { time: string; endTime: string; available: boolean; waitable: boolean; waitlist: WaitlistView | null }[] }> {
     const content = await this.content();
     if (!DATE.test(date) || !bookableDays(content, now).some((day) => day.date === date)) {
       throw new RequestError('bad_date', 'الموعد خارج فترة الحجز المتاحة');
     }
-    const visits = await this.load();
-    const { slotMinutes, close } = content.hours;
+    const [visits, entries] = await Promise.all([this.load(), this.loadWaiting()]);
+    const { slotMinutes } = content.hours;
     const space = options.space ?? null;
-    const minutes = slotMinutes * Math.max(1, options.hours ?? 1);
+    const hours = space ? Math.max(1, options.hours ?? 1) : 1;
+    const contactId = options.contactId ?? null;
     const slots = slotTimes(content).map((time) => {
-      if (space) {
-        const fits = minutesOf(time) + minutes <= minutesOf(close);
-        const available = fits && !HqService.spanTaken(visits, date, space, minutesOf(time), minutes, slotMinutes);
-        return { time, endTime: timeOf(minutesOf(time) + minutes), available };
-      }
-      const taken = visits.filter((visit) => isOpen(visit) && !visit.space && visit.date === date && visit.time === time).length;
-      return { time, endTime: timeOf(minutesOf(time) + slotMinutes), available: taken < content.slotCapacity };
+      const want: SlotAsk = { date, time, space, hours };
+      const available = HqService.roomFor(want, visits, HqService.aheadOf(contactId, want, entries, now), content);
+      const mine = contactId === null ? undefined : entries.find((entry) => entry.contactId === contactId && !holdOver(entry, now) && HqService.sameSlot(entry, want));
+      const view = mine ? HqService.waitingView(mine, entries, content, now) : null;
+      return {
+        time,
+        endTime: timeOf(minutesOf(time) + slotMinutes * hours),
+        available,
+        waitable: !available && HqService.insideDay(want, content) && slotWindow(date, time, slotMinutes).start.getTime() > now,
+        waitlist: view ? { id: view.id, place: view.place, state: view.state, holdUntil: view.holdUntil } : null,
+      };
     });
     return { date, slots };
   }
@@ -379,10 +471,13 @@ export class HqService {
     const total = content.walletHours ?? 24;
     const used = space && walletYear ? await this.usedHours(me.id, walletYear) : 0;
 
-    const visit = await this.mutate((visits) => {
+    // M294: the places of the line ahead of this member count as taken; a place held for him is his to book.
+    const want: SlotAsk = { date: input.date, time: input.time, space, hours };
+    const visit = await this.mutateBoth((visits, line) => {
       if (visits.some((visit) => visit.contactId === me.id && isOpen(visit) && visit.date === input.date)) {
         throw new RequestError('duplicate', 'لديك حجز في هذا اليوم بالفعل');
       }
+      const ahead = HqService.aheadOf(me.id, want, line.entries, now);
       if (space) {
         // The wallet check counts the ledger plus every pending reservation, inside the write lock.
         const reserved = visits
@@ -391,13 +486,14 @@ export class HqService {
         if (used + reserved + hours > total) {
           throw new RequestError('wallet_exhausted', `رصيد ساعاتك السنوي لا يكفي: المتبقي ${Math.max(0, total - used - reserved)} من ${total} ساعة`);
         }
-        if (HqService.spanTaken(visits, input.date, space, minutesOf(input.time), hours * slotMinutes, slotMinutes)) {
+        if (!HqService.roomFor(want, visits, ahead, content)) {
           throw new RequestError('full', 'هذا الوقت محجوز، اختر وقتًا آخر');
         }
-      } else {
-        const taken = visits.filter((visit) => isOpen(visit) && !visit.space && visit.date === input.date && visit.time === input.time).length;
-        if (taken >= content.slotCapacity) throw new RequestError('full', 'هذا الوقت مكتمل، اختر وقتًا آخر');
+      } else if (!HqService.roomFor(want, visits, ahead, content)) {
+        throw new RequestError('full', 'هذا الوقت مكتمل، اختر وقتًا آخر');
       }
+      // M294: a member with a booking that day cannot book another, so every place he waited for that day ends here.
+      line.entries = line.entries.filter((entry) => !(entry.contactId === me.id && entry.date === input.date));
       const visit: Visit = {
         id: randomUUID(),
         contactId: me.id,
@@ -438,6 +534,7 @@ export class HqService {
       if (!this.toPublic(visit, content, now).cancellable) throw new RequestError('not_cancellable', 'لا يمكن إلغاء هذا الحجز');
       const wasConfirmed = visit.status === 'confirmed';
       visit.status = 'cancelled';
+      visit.cancelledBy = 'member';
       return { visit, wasConfirmed };
     }).then(async ({ visit, wasConfirmed }) => {
       // M109a: cancelling a CONFIRMED hours booking before it starts gives the hours back.
@@ -446,6 +543,160 @@ export class HqService {
     });
     this.deps.notifier.hqVisitCancelled(this.toMail(visit, content));
     return this.toPublic(visit, content, now);
+  }
+
+  // ── M294: the waiting line of a full time ──────────────────────────────────
+
+  /** «انضم لقائمة الانتظار»: only for a time that is full for this member; one place per day (he can book one visit a day). */
+  async joinWaitlist(me: Me, input: { date: string; time: string; space?: HqSpace | null; hours?: number }, now = Date.now(), lang: AppLang = 'ar'): Promise<PublicHqWaiting> {
+    const content = await this.content();
+    if (HqService.accessOf(me) !== 'member') throw new RequestError('members_only', content.memberOnlyText, 403);
+    if (!DATE.test(input.date) || !bookableDays(content, now).some((day) => day.date === input.date)) {
+      throw new RequestError('bad_date', 'الموعد خارج فترة الحجز المتاحة');
+    }
+    if (!TIME.test(input.time) || !slotTimes(content).includes(input.time)) throw new RequestError('bad_time', 'الوقت خارج ساعات العمل');
+    const space = input.space ?? null;
+    const want: SlotAsk = { date: input.date, time: input.time, space, hours: space ? Math.max(1, Math.min(Math.trunc(input.hours ?? 1), 12)) : 1 };
+    if (!HqService.insideDay(want, content)) throw new RequestError('bad_span', 'المدة المطلوبة تتجاوز ساعات العمل، اختر وقتًا أبكر أو مدة أقصر');
+    if (slotWindow(want.date, want.time, content.hours.slotMinutes).start.getTime() <= now) throw new RequestError('bad_time', 'الوقت خارج ساعات العمل');
+    return this.mutateBoth((visits, line) => {
+      if (visits.some((visit) => visit.contactId === me.id && isOpen(visit) && visit.date === want.date)) {
+        throw new RequestError('duplicate', 'لديك حجز في هذا اليوم بالفعل');
+      }
+      // A hold that ran out is gone: joining again starts at the end of the line.
+      line.entries = line.entries.filter((entry) => !(entry.contactId === me.id && holdOver(entry, now)));
+      let mine = line.entries.find((entry) => entry.contactId === me.id && entry.date === want.date);
+      if (mine && !HqService.sameSlot(mine, want)) throw new RequestError('already_waiting', 'أنت في قائمة الانتظار لوقت آخر في هذا اليوم، غادرها أولًا لتنتظر وقتًا غيره');
+      if (!mine) {
+        if (HqService.roomFor(want, visits, HqService.aheadOf(me.id, want, line.entries, now), content)) throw new RequestError('not_full', 'هذا الوقت متاح الآن، يمكنك حجزه مباشرة', 409);
+        mine = { id: randomUUID(), contactId: me.id, name: me.name, phone: me.phone, date: want.date, time: want.time, space, hours: want.hours, lang, createdAt: new Date(now).toISOString(), offeredAt: null, holdUntil: null };
+        line.entries.push(mine);
+        this.deps.log.info({ entry: mine.id, date: mine.date, time: mine.time, space }, 'hq waiting list joined');
+      }
+      return HqService.waitingView(mine, line.entries, content, now);
+    });
+  }
+
+  /** «غادر القائمة»: a held place left this way goes to the next in line at the next sweep. */
+  async leaveWaitlist(contactId: number, id: string): Promise<boolean> {
+    return this.mutateBoth((_visits, line) => {
+      const before = line.entries.length;
+      line.entries = line.entries.filter((entry) => !(entry.id === id && entry.contactId === contactId));
+      return line.entries.length < before;
+    });
+  }
+
+  /** The member's own places (a held one first), for the HQ pages and «طلباتي». */
+  async myWaiting(contactId: number, now = Date.now()): Promise<PublicHqWaiting[]> {
+    const entries = await this.loadWaiting();
+    if (!entries.some((entry) => entry.contactId === contactId)) return [];
+    const content = await this.content();
+    return entries
+      .filter((entry) => entry.contactId === contactId && !holdOver(entry, now) && slotWindow(entry.date, entry.time, content.hours.slotMinutes).start.getTime() > now)
+      .map((entry) => HqService.waitingView(entry, entries, content, now))
+      .sort((a, b) => Number(b.state === 'offered') - Number(a.state === 'offered') || `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  }
+
+  /** The dashboard's list: every line, by time, each in its order. */
+  async adminWaitlist(now = Date.now()): Promise<AdminHqWaiting[]> {
+    const entries = await this.loadWaiting();
+    if (entries.length === 0) return [];
+    const content = await this.content();
+    return entries
+      .filter((entry) => !holdOver(entry, now))
+      .map((entry) => ({ ...HqService.waitingView(entry, entries, content, now), contactId: entry.contactId, name: entry.name, phone: entry.phone }))
+      .sort((a, b) => `${a.date}T${a.time}${a.space ?? ''}`.localeCompare(`${b.date}T${b.time}${b.space ?? ''}`) || a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /** The team takes one person out of a line. */
+  async adminRemoveWaiting(id: string): Promise<boolean> {
+    return this.mutateBoth((_visits, line) => {
+      const before = line.entries.length;
+      line.entries = line.entries.filter((entry) => entry.id !== id);
+      return line.entries.length < before;
+    });
+  }
+
+  /**
+   * The team removes a booking that is still ahead (pending or confirmed): the member hears one app notification,
+   * a confirmed hours booking gives its hours back, and the place goes to the line at the next sweep.
+   */
+  async adminCancel(id: string, admin: { id: number; name: string }, note: string, now = Date.now()): Promise<AdminVisit> {
+    const content = await this.content();
+    const { visit, wasConfirmed } = await this.mutate((visits) => {
+      const visit = visits.find((entry) => entry.id === id);
+      if (!visit) throw new RequestError('not_found', 'الحجز غير موجود', 404);
+      if (!this.toPublic(visit, content, now).cancellable) throw new RequestError('not_cancellable', 'لا يمكن إلغاء هذا الحجز');
+      const wasConfirmed = visit.status === 'confirmed';
+      visit.status = 'cancelled';
+      visit.cancelledBy = 'team';
+      visit.decidedAt = new Date(now).toISOString();
+      visit.decidedBy = admin.id;
+      visit.adminNote = note.trim().slice(0, 300) || null;
+      visit.passCode = null;
+      this.deps.log.info({ visit: visit.id, adminId: admin.id }, 'hq visit cancelled by the team');
+      return { visit, wasConfirmed };
+    });
+    if (wasConfirmed) await this.charge(visit, -Math.max(1, visit.hours ?? 1));
+    const mail = this.toMail(visit, content);
+    this.deps.push.requestChanged(fromVisit(visit, mail.endTime));
+    return this.toAdmin(visit, content, now);
+  }
+
+  /**
+   * The sweep the server runs every minute (and the tests drive with their own `now`): holds that ran out leave
+   * their line; then, between 08:00 and 22:00 Riyadh, every time that has room again is offered to the first still
+   * waiting for it — ONE notification each, the entry turning «offered» inside the write lock, so a second tick
+   * never repeats it. A line is dropped without a word once its time has come or its day left the booking window.
+   * Nothing here reads old bookings for people to notify: only someone who joined a line can ever hear from it.
+   */
+  async sweepWaitlist(now = Date.now()): Promise<WaitlistSweep> {
+    if ((await this.loadWaiting()).length === 0) return { offered: [], expired: [] };
+    const content = await this.content();
+    const { slotMinutes } = content.hours;
+    const bookable = new Set(bookableDays(content, now).map((day) => day.date));
+    const mayOffer = offersOpen(now);
+    const outcome = await this.mutateBoth((visits, line) => {
+      const expired: string[] = [];
+      const offers: HqWaitEntry[] = [];
+      line.entries = line.entries.filter((entry) => {
+        if (!bookable.has(entry.date) || slotWindow(entry.date, entry.time, slotMinutes).start.getTime() <= now) return false;
+        if (holdOver(entry, now)) {
+          expired.push(entry.id);
+          return false;
+        }
+        return !visits.some((visit) => visit.contactId === entry.contactId && isOpen(visit) && visit.date === entry.date);
+      });
+      if (!mayOffer) return { expired, offers };
+      const held = line.entries.filter((entry) => holdLive(entry, now));
+      for (const entry of line.entries) {
+        if (entry.holdUntil !== null) continue;
+        if (!HqService.roomFor(entry, visits, held.filter((other) => other.contactId !== entry.contactId), content)) continue;
+        entry.offeredAt = new Date(now).toISOString();
+        entry.holdUntil = new Date(Math.min(now + WAITLIST_HOLD_MS, slotWindow(entry.date, entry.time, slotMinutes).start.getTime())).toISOString();
+        held.push(entry);
+        offers.push({ ...entry });
+      }
+      return { expired, offers };
+    });
+    for (const entry of outcome.offers) this.offerNotice(entry, content);
+    return { offered: outcome.offers.map((entry) => entry.id), expired: outcome.expired };
+  }
+
+  /** The offer itself: one app notification (no WhatsApp, no mail), each device in its own language, opening the booking page on that time. */
+  private offerNotice(entry: HqWaitEntry, content: HqContent): void {
+    const until = riyadhClock(Date.parse(entry.holdUntil ?? ''));
+    const endTime = timeOf(minutesOf(entry.time) + content.hours.slotMinutes * (entry.space ? Math.max(1, entry.hours) : 1));
+    const what = { ar: entry.space === 'meeting' ? 'قاعة الاجتماعات' : entry.space === 'office' ? 'المكتب الخاص' : 'زيارة المقر', en: entry.space === 'meeting' ? 'The meeting room' : entry.space === 'office' ? 'The private office' : 'Your HQ visit time' };
+    const screen = `/hq/book?kind=${entry.space ?? 'visit'}&date=${entry.date}&time=${entry.time}&hours=${Math.max(1, entry.hours)}`;
+    const data = { type: 'hq_waitlist', id: entry.id, screen };
+    void this.deps.push
+      .sendTo(entry.contactId, (lang) =>
+        lang === 'en'
+          ? { title: 'The time you are waiting for is available', body: `${what.en} on ${englishDay(entry.date)} from ${entry.time} to ${endTime} is available and held for you until ${englishDay(until.day)} at ${until.time}. Complete your booking in the app before then.`, data }
+          : { title: 'الوقت الذي تنتظره أصبح متاحًا', body: `${what.ar} يوم ${arabicDay(entry.date)} من ${entry.time} إلى ${endTime} متاح الآن ومحجوز لك حتى ${arabicDay(until.day)} الساعة ${until.time}. أكمل الحجز من التطبيق قبل انتهاء المهلة.`, data },
+      )
+      .catch((error: unknown) => this.deps.log.error({ err: error, contactId: entry.contactId }, 'hq waiting list offer push failed'));
   }
 
   /** The QR pass of a confirmed visit: a PNG data URL the app shows as an image. */

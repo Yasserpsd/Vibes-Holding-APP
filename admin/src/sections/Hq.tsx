@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { api, type HqVisit } from '../api';
+import { api, type HqVisit, type HqWaiting } from '../api';
 import { formatDateTime, formatNumber } from '../format';
 import { Async, Chips, DataTable, MemberLink, messageOf, Pill, SectionHead, sessionOver, useLoad, useShell, type Tone } from '../ui';
 
@@ -32,6 +32,41 @@ export function HqBookings() {
   const state = useLoad(() => api.hqVisits(status === 'all' ? undefined : status), [status]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const rows = state.data?.visits ?? [];
+  // M294: the waiting lines of the full times, each in its order.
+  const line = useLoad(() => api.hqWaitlist(), []);
+  const waiting = line.data?.waitlist ?? [];
+
+  async function cancelBooking(row: HqVisit) {
+    if (!window.confirm(`إلغاء حجز «${row.name}» يوم ${row.date} من ${row.time} إلى ${row.endTime}؟ يصله إشعار${row.space && row.status === 'confirmed' ? ' وتعود ساعاته إلى رصيده' : ''}، ويذهب الوقت لأول اسم في قائمة الانتظار.`)) return;
+    const note = window.prompt('ملاحظة للعضو (اختياري):') ?? '';
+    setBusyId(row.id);
+    try {
+      await api.cancelHqVisit(row.id, note.trim());
+      notify('ok', 'أُلغي الحجز وأُخطر العضو.');
+      state.reload();
+      line.reload();
+    } catch (failure) {
+      if (sessionOver(failure)) signOut();
+      notify('error', messageOf(failure));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removeWaiting(row: HqWaiting) {
+    if (!window.confirm(`إخراج «${row.name}» من قائمة الانتظار؟`)) return;
+    setBusyId(row.id);
+    try {
+      await api.removeHqWaiting(row.id);
+      notify('ok', 'خرج الاسم من قائمة الانتظار.');
+      line.reload();
+    } catch (failure) {
+      if (sessionOver(failure)) signOut();
+      notify('error', messageOf(failure));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function decide(row: HqVisit, next: 'confirmed' | 'rejected') {
     const what = row.space ? `${SPACE_WORD[row.space] ?? row.space} (${formatNumber(row.hours ?? 1)} ساعة)` : row.purpose;
@@ -46,6 +81,7 @@ export function HqBookings() {
       await api.decideHqVisit(row.id, next, note.trim());
       notify('ok', next === 'confirmed' ? 'تأكد الحجز وصدر باركود الدخول.' : 'رُفض الحجز وأُخطر العضو.');
       state.reload();
+      line.reload();
     } catch (failure) {
       if (sessionOver(failure)) signOut();
       notify('error', messageOf(failure));
@@ -87,13 +123,42 @@ export function HqBookings() {
                       <button type="button" className="danger" disabled={busyId === row.id} onClick={() => void decide(row, 'rejected')}>رفض</button>
                     </span>
                   ) : (
-                    <Pill tone={STATUS_PILL[row.status].tone}>{STATUS_PILL[row.status].label}</Pill>
+                    <span className="actions">
+                      <Pill tone={STATUS_PILL[row.status].tone}>{row.status === 'cancelled' && row.cancelledBy === 'team' ? 'ألغته الإدارة' : STATUS_PILL[row.status].label}</Pill>
+                      {row.status === 'confirmed' && row.cancellable ? (
+                        <button type="button" className="danger" disabled={busyId === row.id} onClick={() => void cancelBooking(row)}>إلغاء الحجز</button>
+                      ) : null}
+                    </span>
                   ),
               },
             ]}
           />
         )}
       </Async>
+      {waiting.length ? (
+        <>
+          <h3>قائمة الانتظار</h3>
+          <p className="muted">من ينتظرون وقتًا مكتملًا، بترتيب انضمامهم. أي وقت يفرغ يُعرض على أول اسم بإشعار من التطبيق ويُحجز له 12 ساعة، ثم ينتقل لمن بعده.</p>
+          <DataTable<HqWaiting>
+            caption="قائمة انتظار المقر"
+            rows={waiting}
+            rowKey={(row) => row.id}
+            columns={[
+              { key: 'when', label: 'الوقت', cell: (row) => <span>{row.date} · <bdi dir="ltr" className="num">{row.time}–{row.endTime}</bdi></span> },
+              { key: 'what', label: 'الحجز', cell: (row) => (row.space ? `${SPACE_WORD[row.space] ?? row.space} · ${formatNumber(row.hours)} ساعة` : 'زيارة') },
+              {
+                key: 'place',
+                label: 'الترتيب',
+                cell: (row) => (row.state === 'offered' ? <Pill tone="gold">{`محجوز له حتى ${formatDateTime(row.holdUntil ?? '')}`}</Pill> : formatNumber(row.place)),
+              },
+              { key: 'who', label: 'العضو', cell: (row) => <MemberLink id={row.contactId} name={row.name} /> },
+              { key: 'phone', label: 'الجوال', cell: (row) => <bdi dir="ltr" className="num">{row.phone || '—'}</bdi> },
+              { key: 'at', label: 'انضم', cell: (row) => formatDateTime(row.createdAt) },
+              { key: 'remove', label: '', cell: (row) => <button type="button" className="ghost" disabled={busyId === row.id} onClick={() => void removeWaiting(row)}>إخراج من القائمة</button> },
+            ]}
+          />
+        </>
+      ) : null}
     </>
   );
 }

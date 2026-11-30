@@ -9,6 +9,7 @@ import { AppButton } from '@/components/AppButton';
 import { Highlight, ownDirection } from '@/components/Highlight';
 import { FadeInView, PopIn, PressScale } from '@/components/motion';
 import { EMPTY_VALUE, ProjectBrief } from '@/components/project/ProjectBrief';
+import { ProjectFollow } from '@/components/project/ProjectFollow';
 import { ProjectReviews } from '@/components/project/ProjectReviews';
 import { ProjectUnlock } from '@/components/project/ProjectUnlock';
 import { RateProjectModal } from '@/components/project/RateProjectModal';
@@ -164,6 +165,11 @@ export default function ProjectScreen() {
           {/* M201 (owner): the advisor button up where it is seen — the chat opens already on this project. */}
           <FadeInView delay={100}>
             <AppButton label={t('project.discuss')} icon="sparkles" variant="outline" onPress={() => (advisorContext ? askAdvisor(advisorContext) : undefined)} />
+          </FadeInView>
+
+          {/* M298: follow the project — one notification when it changes; a guest is sent to sign in. */}
+          <FadeInView delay={110}>
+            <ProjectFollow projectId={project.id} />
           </FadeInView>
 
           {/* M35: contact with the founder sits at the top — a golden project offers its partner page instead. */}

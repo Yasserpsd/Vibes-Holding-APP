@@ -13,7 +13,7 @@ import { isWatchable, WatchRibbon } from '@/components/WatchRibbon';
 import { FlipCountdown } from '@/components/wow';
 import { getLang, t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatEventDays } from '@/lib/format';
+import { formatEventDays, formatNumber } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
@@ -162,6 +162,19 @@ function EventCard({ event, highlight, countdownMs, onPress }: { event: AgendaEv
               <Ionicons name={mine.paid ? 'checkmark-circle' : 'time-outline'} size={14} color={mine.paid ? colors.success : colors.warning} />
               <Text style={[styles.mineText, { color: mine.paid ? colors.success : colors.warning }]} numberOfLines={1}>
                 {mine.paid ? t('agenda.confirmed') : t('agenda.pendingPay')}
+              </Text>
+            </View>
+          ) : null}
+          {/* M294: his place in the waiting line, the seat held for him, or the plain fact that the seats are taken. */}
+          {!mine?.paid && !ended && (event.waitlist || event.full) ? (
+            <View style={styles.minePill}>
+              <Ionicons name={event.waitlist?.state === 'offered' ? 'checkmark-circle' : 'hourglass-outline'} size={14} color={event.waitlist?.state === 'offered' ? colors.success : colors.warning} />
+              <Text style={[styles.mineText, { color: event.waitlist?.state === 'offered' ? colors.success : colors.warning }]} numberOfLines={1}>
+                {event.waitlist?.state === 'offered'
+                  ? t('agenda.seatHeldTag')
+                  : event.waitlist
+                    ? t('agenda.waitingTag', { place: formatNumber(event.waitlist.place) })
+                    : t('agenda.fullTag')}
               </Text>
             </View>
           ) : null}

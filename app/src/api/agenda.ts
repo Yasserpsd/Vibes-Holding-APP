@@ -31,6 +31,12 @@ export type AgendaEvent = {
   open: boolean;
   /** My registration, when I am signed in and registered. */
   mine: { attendance: AgendaAttendance; paid: boolean } | null;
+  /** M294: I may cancel my confirmed booking myself (nothing paid for it, not started); an older server sends none. */
+  cancellable?: boolean;
+  /** M294: the in-person seats are taken for me (online attendance, where the event has it, stays open); an older server sends none. */
+  full?: boolean;
+  /** M294: my place in the waiting line, or the seat held for me. */
+  waitlist?: AgendaWaitlist | null;
   /** True when THIS viewer pays a fee. */
   mustPay: boolean;
   /** Only for a confirmed online attendee. */
@@ -46,6 +52,9 @@ export type AgendaEvent = {
   /** M192: the slides' titles (the PDFs come only through the members-only endpoint). */
   files?: { title: string }[];
 };
+
+/** M294: `waiting` = my number among those still waiting; `offered` = a seat is held for me until `holdUntil`. */
+export type AgendaWaitlist = { id: string; place: number; state: 'waiting' | 'offered'; holdUntil: string | null };
 
 export type AgendaRegisterAnswer = {
   registration: { id: string; attendance: AgendaAttendance; paid: boolean };
@@ -95,6 +104,23 @@ export function useRegisterAgenda() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['agenda'] });
       void queryClient.invalidateQueries({ queryKey: ['payments'] });
+    },
+  });
+}
+
+/** M294: join the waiting line of a full event, leave it (a held seat then goes to the next), or cancel my own booking (only one I paid nothing for). */
+export function useAgendaSeat() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { eventId: string; action: 'join' | 'leave' | 'cancel' }): Promise<{ waitlist?: AgendaWaitlist; ok?: true }> => {
+      const base = `/api/agenda/${encodeURIComponent(input.eventId)}`;
+      if (input.action === 'join') return apiRequest('POST', `${base}/waitlist`, { body: {} });
+      if (input.action === 'leave') return apiRequest('DELETE', `${base}/waitlist`);
+      return apiRequest('POST', `${base}/cancel`, { body: {} });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['agenda'] });
+      void queryClient.invalidateQueries({ queryKey: ['requests'] });
     },
   });
 }

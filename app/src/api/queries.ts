@@ -15,6 +15,8 @@ export type ProjectsListParams = {
   stage?: string;
   /** M107 «حسب اهتماماتي»: '1' keeps only the projects matching my saved interests. */
   mine?: '1';
+  /** M298 «أتابعها»: '1' keeps only the projects this account follows. */
+  following?: '1';
 };
 
 /**
@@ -100,7 +102,29 @@ export function useProjectsWallet(account: string | null) {
   });
 }
 
+/** M298: the ids of the projects this account follows — one light answer the project page reads its button from. */
+export const followedProjectsKey = (account: string) => ['projects-following', account] as const;
+
+export function useFollowedProjects(account: string | null) {
+  return useQuery({
+    queryKey: followedProjectsKey(account ?? ''),
+    queryFn: () => apiGet<{ ids: number[] }>('/api/projects/following'),
+    enabled: Boolean(account),
+    staleTime: 60_000,
+  });
+}
+
+/** M298: true for the query of the bank's «أتابعها» list (a follow or an unfollow makes it stale). */
+export function isFollowedList(queryKey: readonly unknown[]): boolean {
+  return queryKey[0] === 'projects' && (queryKey[1] as { following?: string } | undefined)?.following === '1';
+}
+
+type FollowResult = { ok: true; following: boolean; ids: number[] };
+
 export const projectsApi = {
+  // M298: follow / unfollow a project (any signed-in account); the answer is the account's whole followed list.
+  follow: (id: string) => apiRequest<FollowResult>('PUT', `/api/projects/${encodeURIComponent(id)}/follow`, { body: {} }),
+  unfollow: (id: string) => apiRequest<FollowResult>('DELETE', `/api/projects/${encodeURIComponent(id)}/follow`),
   unlock: async (id: string) => {
     const result = await apiRequest<ProjectUnlockResult>('POST', `/api/projects/${encodeURIComponent(id)}/unlock`, { body: {} });
     unlockListeners.forEach((listener) => listener());

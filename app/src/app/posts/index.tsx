@@ -8,6 +8,7 @@ import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
 import { entranceDelay, FadeInView } from '@/components/motion';
 import { MarkAllReadButton, PostCard } from '@/components/PostsBlock';
+import { RenewalNotices } from '@/components/RenewalNotices';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { t } from '@/i18n';
@@ -51,6 +52,8 @@ export default function PostsScreen() {
           <AppButton label={t('posts.compose')} icon="send" onPress={() => router.push('/posts/compose' as Href)} />
         </FadeInView>
       ) : null}
+      {/* M299: a membership reminder that still stands (renewal, unused HQ hours); nothing otherwise. */}
+      <RenewalNotices />
       {posts.length === 0 ? (
         <FadeInView offset={10}>
           <Text style={styles.empty}>{t('posts.empty')}</Text>

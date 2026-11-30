@@ -7,6 +7,8 @@ import { arabicDay, englishDay, formatAmount, formatAmountEn, riyadhDateTime, ri
 import { CHANGE_TITLE } from '../requests/mail.js';
 import { kindLabel, type MemberRequest } from '../requests/model.js';
 import type { KV } from '../store.js';
+import { readKind, type KindReading, type PushKind, type SwitchableKind } from './kinds.js';
+import { PushPrefs } from './prefs.js';
 
 /**
  * Member push notifications through Expo's push service (expo-notifications in the app).
@@ -43,8 +45,24 @@ export type PushToken = {
   updatedAt: string;
 };
 
-export type PushMessage = { title: string; body: string; data?: Record<string, string> };
-export type PushOutcome = { sent: number; failed: number; dropped: number };
+/**
+ * M297: `kind` says what the notification is (push/kinds.ts) — the member may have silenced that kind, and this
+ * service then holds it for his devices. Absent = read from `data.type`. It never travels to the phone.
+ */
+export type PushMessage = { title: string; body: string; data?: Record<string, string>; kind?: PushKind };
+/** M297: `held` = devices skipped because their account silenced the kind (absent when none). */
+export type PushOutcome = { sent: number; failed: number; dropped: number; held?: number };
+
+/** M297: whether the account behind a device silenced a kind — read once for a whole send, and only when needed. */
+type Hold = (token: string, kind: SwitchableKind) => boolean;
+type HoldSource = () => Promise<Hold>;
+
+function addOutcome(total: PushOutcome, part: PushOutcome): void {
+  total.sent += part.sent;
+  total.failed += part.failed;
+  total.dropped += part.dropped;
+  if (part.held) total.held = (total.held ?? 0) + part.held;
+}
 
 type Ticket = { status: 'ok'; id?: string } | { status: 'error'; message?: string; details?: { error?: string } };
 
@@ -67,7 +85,12 @@ export class PushService {
 
   private honoraryLookup: HonoraryLookup | null = null;
 
-  constructor(private readonly deps: PushDeps) {}
+  /** M297: the kinds each account silenced; `deliverItems` below is the one place that obeys it. */
+  readonly prefs: PushPrefs;
+
+  constructor(private readonly deps: PushDeps) {
+    this.prefs = new PushPrefs(deps.kv);
+  }
 
   /** M232: wired after the hub client exists; fills the honorary flag of tokens registered before it was stored. */
   setHonoraryLookup(lookup: HonoraryLookup): void {
@@ -202,6 +225,8 @@ export class PushService {
         if (tokens[index]?.contactId === contactId) tokens.splice(index, 1);
       }
     });
+    // M297: his notification choices go with him.
+    await this.prefs.forget(contactId);
   }
 
   async tokensFor(contactId: number): Promise<string[]> {
@@ -281,15 +306,13 @@ export class PushService {
   async broadcastLocalized(messageOf: (lang: AppLang) => PushMessage | null): Promise<PushOutcome> {
     const tokens = await this.reach();
     const outcome: PushOutcome = { sent: 0, failed: 0, dropped: 0 };
+    const hold = this.holdOnce();
     for (const lang of ['ar', 'en'] as const) {
       const batch = tokens.filter((entry) => (entry.lang === 'en') === (lang === 'en')).map((entry) => entry.token);
       if (!batch.length) continue;
       const message = messageOf(lang);
       if (!message) continue;
-      const result = await this.deliver(batch, message, { broadcast: true, lang });
-      outcome.sent += result.sent;
-      outcome.failed += result.failed;
-      outcome.dropped += result.dropped;
+      addOutcome(outcome, await this.deliver(batch, message, { broadcast: true, lang }, hold));
     }
     return outcome;
   }
@@ -309,11 +332,10 @@ export class PushService {
       groups.set(key, group);
     }
     const outcome: PushOutcome = { sent: 0, failed: 0, dropped: 0 };
+    // M297: a wave of personal wordings is many small sends — the members' choices are read once for all of them.
+    const hold = this.holdOnce();
     for (const group of groups.values()) {
-      const result = await this.deliver(group.tokens, group.message, { targeted: true, devices: group.tokens.length });
-      outcome.sent += result.sent;
-      outcome.failed += result.failed;
-      outcome.dropped += result.dropped;
+      addOutcome(outcome, await this.deliver(group.tokens, group.message, { targeted: true, devices: group.tokens.length }, hold));
     }
     return outcome;
   }
@@ -333,13 +355,78 @@ export class PushService {
     return this.deliverItems(items, { personal: true, devices: items.length });
   }
 
-  private deliver(tokens: string[], message: PushMessage, context: Record<string, unknown>): Promise<PushOutcome> {
-    return this.deliverItems(tokens.map((to) => ({ to, message })), context);
+  private deliver(tokens: string[], message: PushMessage, context: Record<string, unknown>, hold?: HoldSource): Promise<PushOutcome> {
+    return this.deliverItems(tokens.map((to) => ({ to, message })), context, hold);
   }
 
-  private async deliverItems(items: { to: string; message: PushMessage }[], context: Record<string, unknown>): Promise<PushOutcome> {
+  /** M297: one reading of the device registry and of every account's choice. */
+  private async readHold(): Promise<Hold> {
+    const [tokens, silenced] = await Promise.all([this.load(), this.prefs.snapshot()]);
+    const owner = new Map(tokens.map((entry) => [entry.token, entry.contactId]));
+    return (token, kind) => {
+      const contactId = owner.get(token);
+      return contactId !== undefined && silenced(contactId, kind);
+    };
+  }
+
+  /** M297: the same reading shared by the several sends of one wave, made on the first send that needs it. */
+  private holdOnce(): HoldSource {
+    let reading: Promise<Hold> | null = null;
+    return () => (reading ??= this.readHold());
+  }
+
+  /**
+   * M297 — THE place a member's notification choice is obeyed. Every send of this service ends in `deliverItems`,
+   * which passes its items through here first: a device whose account silenced the message's kind is left out.
+   * A kind that is never silenced goes out untouched, without reading anything. A kind nobody knows, and any
+   * failure to read the choices, FAILS OPEN: everyone is sent, and the log says why.
+   */
+  private async withoutSilenced(
+    items: { to: string; message: PushMessage }[],
+    context: Record<string, unknown>,
+    hold?: HoldSource,
+  ): Promise<{ items: { to: string; message: PushMessage }[]; held: number }> {
+    const readings = new Map<PushMessage, KindReading>();
+    const reading = (message: PushMessage): KindReading => {
+      let known = readings.get(message);
+      if (!known) {
+        known = readKind(message);
+        readings.set(message, known);
+      }
+      return known;
+    };
+    const unknown = new Set<string>();
+    let switchable = false;
+    for (const { message } of items) {
+      const read = reading(message);
+      if (read.switchable) switchable = true;
+      else if (!read.known) unknown.add(read.label);
+    }
+    for (const label of unknown) this.deps.log.warn({ ...context, kind: label, title: items[0]?.message.title }, 'push of an unknown kind: sent to everyone');
+    if (!switchable) return { items, held: 0 };
+    let silenced: Hold;
+    try {
+      silenced = await (hold ?? (() => this.readHold()))();
+    } catch (error) {
+      this.deps.log.error({ err: error, ...context }, 'push preferences unreadable: sent to everyone');
+      return { items, held: 0 };
+    }
+    const kept = items.filter(({ to, message }) => {
+      const read = reading(message);
+      return !(read.switchable && silenced(to, read.kind));
+    });
+    return { items: kept, held: items.length - kept.length };
+  }
+
+  private async deliverItems(every: { to: string; message: PushMessage }[], context: Record<string, unknown>, hold?: HoldSource): Promise<PushOutcome> {
     const outcome: PushOutcome = { sent: 0, failed: 0, dropped: 0 };
-    if (!items.length) return outcome;
+    if (!every.length) return outcome;
+    const { items, held } = await this.withoutSilenced(every, context, hold);
+    if (held) outcome.held = held;
+    if (!items.length) {
+      this.deps.log.info({ ...context, ...outcome, title: every[0]?.message.title }, 'push');
+      return outcome;
+    }
     const dead: string[] = [];
     const fetchImpl = this.deps.fetchImpl ?? fetch;
     for (let start = 0; start < items.length; start += CHUNK) {
@@ -397,6 +484,16 @@ export class PushService {
     return this.sendLocalized(contactId, messageOf);
   }
 
+  /**
+   * M297: one notification of a STATED kind to one account, each device in the language its app last ran in.
+   * Every new sender to a single member calls this, so its kind is never a guess: a switchable kind
+   * (`introductions`, `membership`, `projects`…) is held for a member who silenced it, a fixed one (`seat_offer`,
+   * `payment`, `booking`…) always goes out. A broadcast says the same with `kind` on its message.
+   */
+  async notify(kind: PushKind, contactId: number, messageOf: (lang: AppLang) => PushMessage): Promise<PushOutcome> {
+    return this.sendLocalized(contactId, (lang) => ({ ...messageOf(lang), kind }));
+  }
+
   /** The language the member's app last ran in (his most recently seen device); null when he has no device here. */
   async langOf(contactId: number): Promise<AppLang | null> {
     const mine = (await this.load()).filter((entry) => entry.contactId === contactId && entry.lang);
@@ -418,16 +515,14 @@ export class PushService {
     const outcome: PushOutcome = { sent: 0, failed: 0, dropped: 0 };
     for (const [lang, tokens] of [['ar', arabic], ['en', english]] as const) {
       if (!tokens.length) continue;
-      const part = await this.deliver(tokens, messageOf(lang), { contactId, lang });
-      outcome.sent += part.sent;
-      outcome.failed += part.failed;
-      outcome.dropped += part.dropped;
+      addOutcome(outcome, await this.deliver(tokens, messageOf(lang), { contactId, lang }));
     }
     return outcome;
   }
 
-  private background(contactId: number, messageOf: (lang: AppLang) => PushMessage): void {
-    const run = this.sendLocalized(contactId, messageOf).catch((error: unknown) => {
+  /** M297: every notice below names its kind here — all of them answer the member's own acts, so none can be silenced. */
+  private background(kind: PushKind, contactId: number, messageOf: (lang: AppLang) => PushMessage): void {
+    const run = this.notify(kind, contactId, messageOf).catch((error: unknown) => {
       this.deps.log.error({ err: error, contactId }, 'push failed');
     });
     this.inflight = this.inflight.then(() => run);
@@ -440,7 +535,7 @@ export class PushService {
     // M109a: office/meeting-room bookings speak of a booking, not a visit, and name the hours deduction.
     const booking = Boolean(visit.space);
     if (status === 'confirmed') {
-      this.background(visit.contactId, (lang) => {
+      this.background('booking', visit.contactId, (lang) => {
         const when = lang === 'en' ? `${englishDay(visit.date)} from ${visit.time} to ${visit.endTime}` : `${arabicDay(visit.date)} من ${visit.time} إلى ${visit.endTime}`;
         return lang === 'en'
           ? {
@@ -456,7 +551,7 @@ export class PushService {
       });
       return;
     }
-    this.background(visit.contactId, (lang) => {
+    this.background('booking', visit.contactId, (lang) => {
       const when = lang === 'en' ? `${englishDay(visit.date)} from ${visit.time} to ${visit.endTime}` : `${arabicDay(visit.date)} من ${visit.time} إلى ${visit.endTime}`;
       return lang === 'en'
         ? {
@@ -477,7 +572,7 @@ export class PushService {
     const titleEn = payment.serviceTitleEn || payment.serviceTitle;
     const paid = payment.status === 'paid';
     const data = { type: 'payment', id: payment.id, status: payment.status, screen: `/payment/${payment.id}` };
-    this.background(payment.contactId, (lang) => {
+    this.background('payment', payment.contactId, (lang) => {
       if (lang === 'en') {
         // M107: a 100% discount code settles at zero — the push confirms the order, not a transfer.
         const paidBody =
@@ -504,7 +599,7 @@ export class PushService {
 
   /** A person of the club answered in the advisor conversation; the words stay there (no personal data in a push). */
   staffReplied(contactId: number): void {
-    this.background(contactId, (lang) =>
+    this.background('reply', contactId, (lang) =>
       lang === 'en'
         ? { title: 'A reply from the club team', body: 'You have a new reply from the Investors Club team in the advisor conversation.', data: { type: 'advisor', screen: '/advisor' } }
         : { title: 'رد من فريق النادي', body: 'وصلك رد جديد من فريق نادي المستثمرين في محادثة المستشار.', data: { type: 'advisor', screen: '/advisor' } },
@@ -513,7 +608,7 @@ export class PushService {
 
   /** M36: the management answered in «راسل الإدارة»; the words stay in the thread (no personal data in a push). */
   contactReplied(contactId: number): void {
-    this.background(contactId, (lang) =>
+    this.background('reply', contactId, (lang) =>
       lang === 'en'
         ? { title: 'A reply from the club management', body: 'You have a new reply from the management in "Message the management".', data: { type: 'contact', screen: '/contact' } }
         : { title: 'رد من إدارة النادي', body: 'وصلك رد جديد من الإدارة في «راسل الإدارة».', data: { type: 'contact', screen: '/contact' } },
@@ -522,7 +617,7 @@ export class PushService {
 
   /** M41: an agenda attendance fee was paid — the registration is confirmed. `titleEn` when the event carries one (M43). */
   agendaConfirmed(contactId: number, eventTitle: string, eventId: string, titleEn: string | null = null): void {
-    this.background(contactId, (lang) =>
+    this.background('booking', contactId, (lang) =>
       lang === 'en'
         ? { title: 'Your attendance is confirmed ✅', body: `Your attendance at "${titleEn || eventTitle}" is confirmed. Your ticket is ready in the app.`, data: { type: 'agenda', screen: `/agenda/${eventId}` } }
         : { title: 'تم تأكيد حضورك ✅', body: `حضورك في «${eventTitle}» مؤكد. تذكرتك جاهزة في التطبيق.`, data: { type: 'agenda', screen: `/agenda/${eventId}` } },
@@ -531,7 +626,7 @@ export class PushService {
 
   /** M107: the day-before reminder for a confirmed attendee. */
   agendaReminder(contactId: number, event: { id: string; title: string; titleEn?: string | null; date: string; time: string }): void {
-    this.background(contactId, (lang) => {
+    this.background('booking', contactId, (lang) => {
       if (lang === 'en') {
         const when = `${englishDay(event.date)}${event.time ? ` at ${event.time}` : ''}`;
         return { title: 'Your event is tomorrow 📅', body: `"${event.titleEn || event.title}" — ${when}. Your ticket is in the app.`, data: { type: 'agenda', screen: `/agenda/${event.id}` } };
@@ -544,7 +639,7 @@ export class PushService {
   /** M11: the administration decided on the member's «شخصية ومسيرة» file. */
   profileDecided(contactId: number, approved: boolean, profileId: string): void {
     const data = { type: 'profile', screen: approved ? `/people/${profileId}` : '/people/apply' };
-    this.background(contactId, (lang) =>
+    this.background('request', contactId, (lang) =>
       lang === 'en'
         ? {
             title: approved ? 'Your "A Life & Legacy" profile is approved' : 'An update on your "A Life & Legacy" profile',
@@ -564,7 +659,7 @@ export class PushService {
   /** M109d: the dashboard decided on the member's «طلب تغيير الصفة». `persona` is the key; each language shows its own label. */
   personaChangeDecided(contactId: number, approved: boolean, persona: string, adminNote: string | null): void {
     const entry = PERSONAS.find((item) => item.key === persona);
-    this.background(contactId, (lang) => {
+    this.background('request', contactId, (lang) => {
       if (lang === 'en') {
         const label = entry?.labelEn ?? persona;
         return {
@@ -593,7 +688,7 @@ export class PushService {
   /** M138: a request moved to a new status (the dashboard) — each device hears it in its own language. */
   requestChanged(entry: MemberRequest): void {
     const data = { type: 'request', kind: entry.kind, id: entry.id, status: entry.status, screen: entry.screen ?? '/requests' };
-    this.background(entry.contactId, (lang) => {
+    this.background('request', entry.contactId, (lang) => {
       const en = lang === 'en';
       const title = CHANGE_TITLE[entry.status][en ? 'en' : 'ar'];
       const what = en ? entry.titleEn : entry.title;
@@ -605,7 +700,7 @@ export class PushService {
   /** M205: the administration gave this member the honorary membership (no days, no end date) or took it back. */
   honoraryChanged(contactId: number, on: boolean): void {
     const data = { type: 'membership', status: on ? 'active' : 'changed', kind: 'honorary', screen: '/membership' };
-    this.background(contactId, (lang) => {
+    this.background('account', contactId, (lang) => {
       if (lang === 'en') {
         return on
           ? { title: 'You have been granted Honorary Membership', body: 'Your Honorary Membership of Investors Club is active and open-ended.', data }
@@ -620,7 +715,7 @@ export class PushService {
   /** M271: the administration gave this member «عضوية شركاء النجاح» (360 days) or took it back. */
   partnerChanged(contactId: number, on: boolean, until: string | null): void {
     const data = { type: 'membership', status: on ? 'active' : 'changed', kind: 'partner', screen: '/membership' };
-    this.background(contactId, (lang) => {
+    this.background('account', contactId, (lang) => {
       if (lang === 'en') {
         return on
           ? { title: 'You have been granted Success Partners Membership', body: `Your Success Partners Membership of Investors Club is active${until ? ` until ${until}` : ''}.`, data }
@@ -634,7 +729,7 @@ export class PushService {
 
   membershipActivated(contactId: number, activation: { expiresAt: string | null; pending: boolean }): void {
     const data = { type: 'membership', status: activation.pending ? 'pending' : 'active', screen: '/membership' };
-    this.background(contactId, (lang) =>
+    this.background('account', contactId, (lang) =>
       lang === 'en'
         ? {
             title: activation.pending ? 'We received your subscription' : 'Your annual membership is active',

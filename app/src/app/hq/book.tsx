@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
-import { hqApi, useHq, useHqSlots, useHqWallet, type HqSpace } from '@/api/hq';
+import { hqApi, useHq, useHqSlots, useHqWallet, type HqSpace, type Slot } from '@/api/hq';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { Chip } from '@/components/Chip';
@@ -18,7 +18,7 @@ import { StateView } from '@/components/StateView';
 import { VoiceFill } from '@/components/VoiceFill';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatArabicDate, formatHours, formatNumber, weekdayName } from '@/lib/format';
+import { formatArabicDate, formatHours, formatNumber, formatRiyadhDateTime, weekdayName } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, spacing, typography } from '@/theme/tokens';
 
@@ -41,13 +41,14 @@ export default function BookVisitScreen() {
   const { data, isLoading, error, refetch } = useHq();
   // M261: the home and HQ cards open this screen on their own kind («احجز قاعة الاجتماعات» → meeting).
   // M262: «احجز الموعد نفسه مرة أخرى» also hands over the duration, the hour and the purpose of the old booking.
-  const params = useLocalSearchParams<{ kind?: string; hours?: string; time?: string; purpose?: string }>();
+  // M294: the «a time is held for you» notification also hands over the day.
+  const params = useLocalSearchParams<{ kind?: string; hours?: string; time?: string; purpose?: string; date?: string }>();
   const [kind, setKind] = useState<'visit' | HqSpace>(() => (params.kind === 'meeting' || params.kind === 'office' ? params.kind : 'visit'));
   const [hours, setHours] = useState(() => {
     const asked = Number(params.hours);
     return Number.isInteger(asked) && asked >= 1 && asked <= 12 ? asked : 1;
   });
-  const [date, setDate] = useState<string | null>(null);
+  const [date, setDate] = useState<string | null>(() => (typeof params.date === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(params.date) ? params.date : null));
   const [time, setTime] = useState<string | null>(() => (typeof params.time === 'string' && /^\d{2}:\d{2}$/.test(params.time) ? params.time : null));
   const [pickedPurpose, setPurpose] = useState<string | null>(() => (typeof params.purpose === 'string' && params.purpose ? params.purpose : null));
   // A purpose handed over from an old booking counts only while the club still offers it (and in this language).
@@ -56,7 +57,8 @@ export default function BookVisitScreen() {
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<Failure | null>(null);
   const [gated, setGated] = useState(false);
-  const selectedDate = date ?? data?.days[0]?.date ?? null;
+  // A day handed over by a notification counts only while it is still bookable.
+  const selectedDate = (date && (!data || data.days.some((day) => day.date === date)) ? date : null) ?? data?.days[0]?.date ?? null;
   const space: HqSpace | null = kind === 'visit' ? null : kind;
   const slots = useHqSlots(selectedDate, space, hours);
   // M261 (owner: «يقترح عليا مواعيد… ناقص ادوس بس»): until the member picks an hour, the day's first free one is
@@ -70,6 +72,33 @@ export default function BookVisitScreen() {
   const walletTotal = wallet.data?.wallet.total ?? data?.content.walletHours ?? 24;
   const remaining = wallet.data?.wallet.remaining ?? walletTotal;
   const durations = Array.from({ length: Math.max(0, Math.min(remaining, 12)) }, (_, index) => index + 1);
+  // M294: a FULL time he tapped (kept with its day, kind and duration, so another day never inherits it): the
+  // waiting list is offered under the grid. A time held for him is simply available and books as usual.
+  const gridKey = `${selectedDate ?? ''}|${kind}|${hours}`;
+  const [waitPick, setWaitPick] = useState<{ key: string; time: string } | null>(null);
+  const [waitBusy, setWaitBusy] = useState(false);
+  const [waitError, setWaitError] = useState<string | null>(null);
+  const [howOpen, setHowOpen] = useState(false);
+  const waitSlot = waitPick?.key === gridKey ? ((slots.data?.slots ?? []).find((slot) => slot.time === waitPick.time && !slot.available) ?? null) : null;
+  const pickedSlot = (slots.data?.slots ?? []).find((slot) => slot.time === selectedTime) ?? null;
+
+  const toggleWait = async (slot: Slot) => {
+    if (!selectedDate || waitBusy) return;
+    setWaitBusy(true);
+    setWaitError(null);
+    try {
+      if (slot.waitlist) await hqApi.leaveWaitlist(slot.waitlist.id);
+      else await hqApi.joinWaitlist({ date: selectedDate, time: slot.time, ...(space ? { space, hours } : {}) });
+      await queryClient.invalidateQueries({ queryKey: ['hq'] });
+      void queryClient.invalidateQueries({ queryKey: ['requests'] });
+    } catch (cause) {
+      setWaitError(failureOf(cause).message);
+      // The time may have just freed (or been taken): show the live grid.
+      void slots.refetch();
+    } finally {
+      setWaitBusy(false);
+    }
+  };
 
   if (!data) {
     return (
@@ -208,16 +237,53 @@ export default function BookVisitScreen() {
             {slots.data.slots.map((slot) => (
               <Chip
                 key={slot.time}
-                label={slot.available ? t('hqBook.slot', { from: slot.time, to: slot.endTime }) : t('hqBook.slotFull', { time: slot.time })}
-                selected={slot.time === selectedTime}
+                label={
+                  slot.available
+                    ? t('hqBook.slot', { from: slot.time, to: slot.endTime })
+                    : slot.waitlist
+                      ? t('hqBook.slotWaiting', { time: slot.time, place: formatNumber(slot.waitlist.place) })
+                      : t('hqBook.slotFull', { time: slot.time })
+                }
+                selected={slot.time === selectedTime || slot.time === waitSlot?.time}
                 dimmed={!slot.available}
-                onPress={() => (slot.available ? setTime(slot.time) : null)}
+                onPress={() => {
+                  if (slot.available) {
+                    setTime(slot.time);
+                    setWaitPick(null);
+                  } else if (slot.waitable || slot.waitlist) {
+                    // M294: a full time opens the waiting list under the grid.
+                    setWaitPick({ key: gridKey, time: slot.time });
+                    setWaitError(null);
+                  }
+                }}
               />
             ))}
           </View>
         ) : (
           <StateView loading={slots.isLoading} error={slots.error} onRetry={() => void slots.refetch()} />
         )}
+        {waitSlot ? (
+          <View style={styles.waitBox}>
+            <Notice
+              tone={waitSlot.waitlist ? 'info' : 'warning'}
+              text={waitSlot.waitlist ? t('hqBook.waiting', { time: waitSlot.time, place: formatNumber(waitSlot.waitlist.place) }) : t('hqBook.fullPicked', { time: waitSlot.time })}
+            />
+            {waitError ? <Notice tone="warning" text={waitError} /> : null}
+            <AppButton
+              label={waitSlot.waitlist ? t('hqBook.leaveWaitlist') : t('hqBook.joinWaitlist')}
+              icon={waitSlot.waitlist ? 'exit-outline' : 'hourglass-outline'}
+              variant={waitSlot.waitlist ? 'outline' : 'primary'}
+              loading={waitBusy}
+              onPress={() => void toggleWait(waitSlot)}
+            />
+            <AppButton label={t('hqBook.waitHow')} icon={howOpen ? 'chevron-up-outline' : 'help-circle-outline'} variant="ghost" onPress={() => setHowOpen((open) => !open)} />
+            {howOpen ? <Text style={styles.hint}>{t('hqBook.waitHowText')}</Text> : null}
+          </View>
+        ) : pickedSlot?.waitlist?.state === 'offered' && pickedSlot.waitlist.holdUntil ? (
+          <View style={styles.waitBox}>
+            <Notice tone="success" text={t('hqBook.held', { when: formatRiyadhDateTime(pickedSlot.waitlist.holdUntil) })} />
+          </View>
+        ) : null}
       </FadeInView>
 
       {!space ? (
@@ -260,4 +326,6 @@ const styles = themedStyles(() => ({
   hint: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
   hintSpace: { marginTop: spacing.md },
   suggested: { color: colors.goldText, marginBottom: spacing.sm },
+  // M294: the waiting list of the full time he tapped, under the grid.
+  waitBox: { gap: spacing.sm, marginTop: spacing.md },
 }));

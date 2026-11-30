@@ -171,6 +171,11 @@ export class ProjectsService {
       const keys = query.forInterests.filter(isInterestKey);
       rows = rows.filter((row) => matchesInterests(keys, `${row.project.sector?.name ?? ''} ${row.project.title}`));
     }
+    // M298: the projects this account follows.
+    if (query.ids) {
+      const wanted = new Set(query.ids);
+      rows = rows.filter((row) => wanted.has(row.project.id));
+    }
     if (query.q) {
       const terms = normalizeForSearch(query.q).split(' ').filter(Boolean);
       rows = rows.filter((row) => terms.every((term) => row.search.includes(term)));

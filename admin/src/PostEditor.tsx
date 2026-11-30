@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, type PostNotice, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostPaid, type PostPersona, type PostPollInput, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
+import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, type PostNotice, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostPaid, type PostPersona, type PostPollInput, type PostUnverifiedCount, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
 import { formatNumber } from './format';
 import { capturePoster, DEFAULT_UPLOAD_CONFIG, fileProblem, megabytes, typedFile, typeNames } from './media';
 
@@ -34,6 +34,43 @@ const segmentAudience = (paid: PostPaid | null, persona: PostPersona | null): Po
   persona ? { type: 'persona', persona, ...(paid ? { paid } : {}) } : paid ? { type: 'paid', paid } : { type: 'all' };
 
 /**
+ * M296: the ready wording of the reminder for the accounts whose number is not proven on WhatsApp. It fills an empty
+ * message only, and the owner edits it like any other; the member reads it inside the app (Arabic or English, as his
+ * app runs), while WhatsApp itself carries the approved notice's own fixed sentence.
+ */
+const UNVERIFIED_DEFAULT = {
+  title: 'توثيق رقم جوالك على واتساب',
+  body: 'نأمل منك توثيق رقم جوالك على واتساب لإتمام الدخول إلى حسابك في Investors Club. افتح التطبيق، واطلب رمز التحقق، ثم أدخل الرمز الذي يصلك على واتساب. تستغرق الخطوة أقل من دقيقة، وهي لحماية حسابك وضمان وصول إشعارات النادي إليك.',
+  enTitle: 'Verify your mobile number on WhatsApp',
+  enBody: 'Please verify your mobile number on WhatsApp to complete access to your Investors Club account. Open the app, request the verification code, then enter the code you receive on WhatsApp. It takes less than a minute, and it protects your account and ensures the club’s notifications reach you.',
+};
+
+/** M296: what the owner confirms before a reminder leaves — the figures as the server counted them this minute. */
+export function unverifiedConfirm(count: PostUnverifiedCount): string {
+  const lines = [count.ready > 0 ? `إرسال تذكير واتساب إلى ${formatNumber(count.ready)} حسابًا لم يوثّق رقمه؟` : 'لا يوجد الآن رقم يُرسل إليه تذكير واتساب. نشر الرسالة داخل التطبيق فقط؟'];
+  if (count.held > 0) lines.push(`لا تُرسل إلى ${formatNumber(count.held)} لأن تذكيرًا وصلهم خلال آخر ${formatNumber(count.days)} أيام.`);
+  if (count.unreachable > 0) lines.push(`بلا رقم يصله واتساب: ${formatNumber(count.unreachable)}.`);
+  if (count.ready > 0) lines.push('الرسائل تُحتسب على حساب واتساب، ولا يمكن التراجع بعد الإرسال.');
+  return lines.join('\n');
+}
+
+/** M296: the reminder's figures under the audience — read, never typed. */
+function UnverifiedReach({ reach }: { reach: PostReach }) {
+  const count = reach.unverified;
+  if (!count) return <p className="reach warn" aria-live="polite">تعذّر حساب غير الموثّقين الآن. أعد المحاولة بعد قليل.</p>;
+  if (count.accounts === 0) return <p className="reach warn" aria-live="polite">لا يوجد الآن حساب رقمه غير موثّق على واتساب.</p>;
+  return (
+    <div aria-live="polite">
+      <p className="reach">{`حسابات رقمها غير موثّق على واتساب: ${formatNumber(count.accounts)} · الأجهزة التي يصلها الإشعار: ${formatNumber(reach.devices)}`}</p>
+      <p className="reach">{`تصل رسالة واتساب الآن إلى: ${formatNumber(count.ready)}`}</p>
+      {count.held > 0 ? <p className="reach muted">{`لا تُرسل إلى ${formatNumber(count.held)} لأن تذكيرًا وصلهم خلال آخر ${formatNumber(count.days)} أيام.`}</p> : null}
+      {count.unreachable > 0 ? <p className="reach muted">{`بلا رقم يصله واتساب: ${formatNumber(count.unreachable)}.`}</p> : null}
+      {!count.whatsapp ? <p className="reach warn">واتساب غير مفعّل على هذا الخادم: تصل الرسالة داخل التطبيق فقط.</p> : count.night ? <p className="reach warn">الوقت الآن بين 10 مساءً و8 صباحًا بتوقيت الرياض: لا يُرسل التذكير الآن. جدوِله لوقت آخر.</p> : null}
+    </div>
+  );
+}
+
+/**
  * M273: before sending, who this audience reaches right now — accounts that read it in the app and devices that hear
  * its notification. Asked again a moment after every change; an answer is shown only for the choice it belongs to.
  */
@@ -58,6 +95,8 @@ function AudienceReach({ audience }: { audience: PostAudience }) {
   if (empty) return null;
   if (answer?.key !== key) return <p className="reach muted" aria-live="polite">جارٍ حساب من تصلهم الرسالة…</p>;
   const reach = answer.reach;
+  // M296: the reminder for the unproven numbers has its own figures (a failed count is said, never hidden).
+  if (audience.type === 'unverified') return <UnverifiedReach reach={reach ?? { members: null, devices: 0, unverified: null }} />;
   if (!reach) return null;
   const devices = `الأجهزة التي يصلها الإشعار: ${formatNumber(reach.devices)}`;
   if (reach.members === 0) return <p className="reach warn" aria-live="polite">لا يوجد أحد في هذا الاختيار الآن.</p>;
@@ -258,6 +297,17 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
   const [resultsVisible, setResultsVisible] = useState(post?.poll?.resultsVisible ?? true);
   // M232: a popup's last day; empty = it shows until it is unpublished.
   const [popupDay, setPopupDay] = useState(() => eventFields(post?.popup?.until ? { date: post.popup.until, place: '', onlineUrl: null } : null).day);
+  // M296: «غير الموثّقين على واتساب» — a plain message; the ready wording fills it only while nothing is written yet.
+  const pickUnverified = () => {
+    setAudience({ type: 'unverified' });
+    setKind('post');
+    setNotice(null);
+    if (title.trim() || body.trim() || enTitle.trim() || enBody.trim()) return;
+    setTitle(UNVERIFIED_DEFAULT.title);
+    setBody(UNVERIFIED_DEFAULT.body);
+    setEnTitle(UNVERIFIED_DEFAULT.enTitle);
+    setEnBody(UNVERIFIED_DEFAULT.enBody);
+  };
   // M293: «نشر الآن» or «جدولة» — a day and a Riyadh hour, and the notices that go out with the publish.
   const savedSchedule = post && post.status !== 'published' ? (post.schedule ?? null) : null;
   const [timing, setTiming] = useState<'now' | 'later'>(savedSchedule ? 'later' : 'now');
@@ -479,6 +529,19 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
     // The hour is Riyadh time. A plain draft save says nothing about a schedule, so an edit keeps the one the message has.
     if (action === 'schedule') input.schedule = { at: `${scheduleDay}T${scheduleTime}:00+03:00`, push: schedulePush, whatsapp: scheduleWhatsapp };
     if (action === 'unschedule') input.schedule = null;
+    // M296: a reminder leaves only after the owner saw how many numbers it reaches now and said yes. At night the
+    // server refuses with its own sentence, so nothing is asked then.
+    if (audience.type === 'unverified' && action === 'publish' && post?.status !== 'published') {
+      setBusy(true);
+      setError(null);
+      const count = await api.postReach(audience).then((reach) => reach.unverified ?? null, () => null);
+      setBusy(false);
+      if (!count) {
+        setError('تعذّر حساب غير الموثّقين الآن، فلم يُرسل شيء. أعد المحاولة بعد قليل.');
+        return;
+      }
+      if (!count.night && !window.confirm(unverifiedConfirm(count))) return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -604,7 +667,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
                 <p className="muted hint">عند النشر تظهر الفعالية في التطبيق وفي مواقع النادي، ويعرفها المستشار في اللحظة نفسها.</p>
               </>
             ) : null}
-            {kind !== 'popup' ? (
+            {kind !== 'popup' && audience.type !== 'unverified' ? (
               <div className="chips" role="group" aria-label="نوع رسالة الواتس اب">
                 <span className="muted">رسالة الواتس اب:</span>
                 {NOTICE_CHIPS.map(([value, label]) => {
@@ -625,6 +688,8 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
               <div className="chips" role="group" aria-label="جمهور الرسالة">
                 <button type="button" className={segment ? 'chip on' : 'chip'} aria-pressed={Boolean(segment)} onClick={() => setAudience(segment ? audience : { type: 'all' })}>حسب الفئة</button>
                 <button type="button" className={audience.type === 'members' ? 'chip on' : 'chip'} aria-pressed={audience.type === 'members'} onClick={() => setAudience({ type: 'members', members: audience.type === 'members' ? audience.members : [] })}>أعضاء محددون</button>
+                {/* M296: every account whose number is not proven on WhatsApp yet; its notice has rules of its own. */}
+                <button type="button" className={audience.type === 'unverified' ? 'chip on' : 'chip'} aria-pressed={audience.type === 'unverified'} onClick={pickUnverified}>غير الموثّقين على واتساب</button>
               </div>
               {segment ? (
                 <div className="audience-rows">
@@ -661,6 +726,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
               ) : null}
               <AudienceReach audience={audience} />
               {audience.type === 'partners' ? <p className="muted hint">«شركاء النجاح» = كل من يحمل عضوية شركاء النجاح الآن، أيًّا كانت فئته.</p> : null}
+              {audience.type === 'unverified' ? <p className="muted hint">«غير الموثّقين» = كل حساب لم يوثّق رقمه على واتساب بعد. يقرأ العضو نصّك داخل التطبيق، ويصله على واتساب إشعار الحساب المعتمد بنصّه الثابت: إشعار واحد لكل رقم كل أسبوع مهما تكرّر الإرسال، ولا يُرسل بين 10 مساءً و8 صباحًا.</p> : null}
               {audience.type === 'all' ? <p className="muted hint">«الكل» في الصفّين = للجميع: تظهر الرسالة لكل الأعضاء والزوار.</p> : null}
               {segment?.paid ? <p className="muted hint">«مدفوع» = عضويته السنوية سارية الآن. «لم يدفع» = لم يشترك بعد أو انتهت عضويته.</p> : null}
               <p className="muted hint">أصحاب العضوية الشرفية معزولون تمامًا: لا تصلهم رسائل الإدارة ولا البوب أب ولا إشعاراتها، أيًّا كانت فئتهم.</p>

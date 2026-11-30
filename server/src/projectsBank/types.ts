@@ -44,6 +44,8 @@ export type ProjectsQuery = {
   stage?: string;
   /** M107: keep only the projects whose sector (or title) matches these member interests. */
   forInterests?: string[];
+  /** M298 «المشاريع التي أتابعها»: keep only these projects (an empty list = an empty page). */
+  ids?: number[];
   sort: ProjectsSort;
   page: number;
   limit: number;

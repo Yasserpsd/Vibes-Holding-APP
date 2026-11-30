@@ -55,6 +55,10 @@ type Deps = { kv: KV; log: FastifyBaseLogger; projects: ProjectsLike; push: Push
 
 const TITLE: Record<AppLang, string> = { ar: 'مشروع اليوم من بنك المشاريع', en: 'Project of the day from the Projects Bank' };
 const GOLDEN_TITLE: Record<AppLang, string> = { ar: 'مشروع ذهبي من بنك المشاريع', en: 'A golden project from the Projects Bank' };
+/** M298: the title of a slot's push for the member whose interests match a project that just entered the bank. */
+export const INTEREST_TITLE: Record<AppLang, string> = { ar: 'مشروع جديد يوافق اهتماماتك', en: 'A new project that matches your interests' };
+/** M298 (`follow.ts` `beginSlot`): per account, the new project of his interests for this slot, or null = the day's project. */
+export type PersonalPicks = { beginSlot(slotKey: string, now: number): Promise<{ pick(contactId: number): PublicProject | null; done(): Promise<void> }> };
 
 const answerSchema = z.object({ id: z.coerce.number().int(), reason: z.string().max(300).optional() });
 
@@ -86,6 +90,12 @@ export class DailyProjectService {
   private inflight: Promise<unknown> | null = null;
 
   constructor(private readonly deps: Deps) {}
+
+  /** M298: wired after the follow service exists. Without it every device gets the day's project, as before. */
+  private personal: PersonalPicks | null = null;
+  setPersonal(personal: PersonalPicks | null): void {
+    this.personal = personal;
+  }
 
   async load(): Promise<DailyProjectState> {
     if (!this.state) {
@@ -156,7 +166,16 @@ export class DailyProjectService {
     }
     await this.save();
     const messages: Record<AppLang, PushMessage> = { ar: messageOf(project, 'ar'), en: messageOf(project, 'en') };
-    const outcome = await this.deps.push.broadcastEach((device) => messages[device.lang === 'en' ? 'en' : 'ar']);
+    // M298: in a scheduled slot, a member whose saved interests match a project that just entered the bank gets
+    // THAT project in the place of the day's pick — still one push per device, in the same send (`broadcastEach`
+    // batches the devices that share a message). The owner's «ابعت مشروع دلوقتي» stays one project for everyone.
+    const personal = slot && this.personal ? await this.personal.beginSlot(slot.key, now).catch(() => null) : null;
+    const outcome = await this.deps.push.broadcastEach((device) => {
+      const lang = device.lang === 'en' ? 'en' : 'ar';
+      const own = personal?.pick(device.contactId) ?? null;
+      return own && own.id !== project.id ? interestMessageOf(own, lang) : messages[lang];
+    });
+    await personal?.done().catch((error: unknown) => this.deps.log.warn({ err: error }, 'daily project: the personal picks were not saved'));
     if (outcome.sent > 0) {
       state.pushedAt = new Date(now).toISOString();
       await this.save();
@@ -240,4 +259,10 @@ export function messageOf(project: PublicProject, lang: AppLang): PushMessage {
     body: excerpt ? `${head}\n${excerpt}` : head,
     data: { type: 'project', projectId: String(project.id), screen: `/project/${project.id}` },
   };
+}
+
+/** M298: the same push for a new project of the member's interests — the same public fields, its own title line. */
+export function interestMessageOf(project: PublicProject, lang: AppLang): PushMessage {
+  const message = messageOf(project, lang);
+  return { ...message, title: INTEREST_TITLE[lang], data: { ...message.data, reason: 'interest' } };
 }

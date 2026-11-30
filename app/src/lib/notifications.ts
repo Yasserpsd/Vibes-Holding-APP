@@ -124,3 +124,18 @@ export function deviceLabel(): string {
   }
   return Platform.OS === 'ios' ? 'iPhone' : Platform.OS;
 }
+
+/**
+ * M297: whether the PHONE lets this app notify — read only, it never asks. `unknown` on a binary without the
+ * module (nothing to say there) or when the system would not answer.
+ */
+export async function pushPermission(): Promise<'granted' | 'off' | 'unknown'> {
+  const notifications = loadNotifications();
+  if (!notifications || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return 'unknown';
+  try {
+    const { status } = await notifications.getPermissionsAsync();
+    return status === 'granted' ? 'granted' : 'off';
+  } catch {
+    return 'unknown';
+  }
+}

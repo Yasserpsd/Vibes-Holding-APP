@@ -1427,7 +1427,8 @@ export class AuthService {
     }
   }
 
-  private phoneCodeExempt(contact: { email: string }): boolean {
+  /** M296: public — the WhatsApp reminder for unproven numbers leaves the same accounts alone. */
+  phoneCodeExempt(contact: { email: string }): boolean {
     const exempt = this.deps.config.PHONE_CODE_EXEMPT.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
     return exempt.includes(String(contact.email ?? '').trim().toLowerCase());
   }

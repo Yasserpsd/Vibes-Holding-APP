@@ -3,7 +3,7 @@ import type { ScheduledDeletion } from '../auth/deletion.js';
 import type { PersonaChangeRequest } from '../auth/personaRequests.js';
 import type { CardPrintRequest } from '../card/service.js';
 import type { FormSubmission } from '../forms/service.js';
-import type { PublicVisit, Visit } from '../hq/service.js';
+import type { PublicHqWaiting, PublicVisit, Visit } from '../hq/service.js';
 import type { AppLang } from '../lang.js';
 import type { PublicPayment } from '../payments/service.js';
 import type { Profile } from '../profiles/service.js';
@@ -154,6 +154,27 @@ export function fromVisit(visit: Pick<Visit, 'id' | 'contactId' | 'date' | 'time
   });
 }
 
+/** M294: a place in the waiting line of a full HQ time (or the place held for him): shown in the timeline until he books, leaves or the hold ends. */
+export function fromHqWaiting(entry: PublicHqWaiting, contactId: number): MemberRequest {
+  const booking = Boolean(entry.space);
+  return build({
+    kind: 'hq',
+    id: entry.id,
+    contactId,
+    title: booking ? (entry.space === 'meeting' ? 'حجز قاعة الاجتماعات' : 'حجز مكتب خاص') : 'زيارة مقر النادي',
+    titleEn: booking ? (entry.space === 'meeting' ? 'Meeting room booking' : 'Private office booking') : 'HQ visit',
+    status: entry.state === 'offered' ? 'in_progress' : 'pending',
+    createdAt: entry.createdAt,
+    rows: [
+      ...row('اليوم', 'Day', entry.date),
+      ...row('الوقت', 'Time', `${entry.time} – ${entry.endTime}`),
+      ...row('الحالة', 'Status', entry.state === 'offered' ? 'مكان محجوز لك بانتظار إكمال الحجز' : 'في قائمة الانتظار'),
+      ...(entry.state === 'waiting' ? row('ترتيبك في القائمة', 'Your place in line', String(entry.place)) : []),
+    ],
+    screen: `/hq/book?kind=${entry.space ?? 'visit'}&date=${entry.date}&time=${entry.time}&hours=${entry.hours}`,
+  });
+}
+
 export function fromPublicVisit(visit: PublicVisit, contactId: number): MemberRequest {
   return fromVisit({ ...visit, contactId, space: visit.space, hours: visit.hours }, visit.endTime);
 }
@@ -194,7 +215,12 @@ export function fromWorkshop(registration: WorkshopRegistration): MemberRequest 
   });
 }
 
-export function fromAgenda(registration: AgendaRegistration, event: Pick<AgendaEvent, 'id' | 'title' | 'date' | 'time' | 'place' | 'en'> | null): MemberRequest {
+/** M294: `waiting` = this row is a place in a full event's waiting line (or the seat held for him), not a booking. */
+export function fromAgenda(
+  registration: AgendaRegistration & { cancelledAt?: string; cancelledBy?: 'member' | 'team' },
+  event: Pick<AgendaEvent, 'id' | 'title' | 'date' | 'time' | 'place' | 'en'> | null,
+  waiting?: { place: number; state: 'waiting' | 'offered' } | null,
+): MemberRequest {
   const title = event?.title ?? 'فعالية من أجندة النادي';
   return build({
     kind: 'agenda',
@@ -202,14 +228,18 @@ export function fromAgenda(registration: AgendaRegistration, event: Pick<AgendaE
     contactId: registration.contactId,
     title,
     titleEn: event?.en?.title ?? title,
-    status: registration.paid ? 'done' : 'pending',
+    // M294: a cancelled booking reads «ملغي»; a held seat reads «جارٍ التنفيذ» until he confirms it.
+    status: registration.cancelledAt ? 'cancelled' : waiting ? (waiting.state === 'offered' ? 'in_progress' : 'pending') : registration.paid ? 'done' : 'pending',
     createdAt: registration.createdAt,
-    updatedAt: registration.confirmedAt,
+    updatedAt: registration.cancelledAt ?? registration.confirmedAt,
     rows: [
       ...row('اليوم', 'Day', event?.date),
       ...row('الوقت', 'Time', event?.time),
       ...row('الحضور', 'Attendance', registration.attendance === 'hq' ? 'في المقر' : 'أونلاين'),
       ...(event?.place ? row('المكان', 'Place', event.place) : []),
+      ...(waiting ? row('الحالة', 'Status', waiting.state === 'offered' ? 'مقعد محجوز لك بانتظار تأكيدك' : 'في قائمة الانتظار') : []),
+      ...(waiting?.state === 'waiting' ? row('ترتيبك في القائمة', 'Your place in line', String(waiting.place)) : []),
+      ...(registration.cancelledAt ? row('الإلغاء', 'Cancellation', registration.cancelledBy === 'team' ? 'ألغته إدارة النادي' : 'ألغيت الحجز بنفسك') : []),
     ],
     screen: event ? `/agenda/${event.id}` : '/agenda',
     amountSar: registration.amountSar ?? null,

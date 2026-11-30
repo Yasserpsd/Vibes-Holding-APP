@@ -42,6 +42,8 @@ const eventSchema = z.object({
   /** M107: the unified interest keys this event suits (targets the push, badges the agenda). */
   interests: z.array(z.enum(INTEREST_KEYS as [string, ...string[]])).max(10).default([]),
   open: z.boolean().default(true),
+  /** M294: the in-person seats; 0 = no limit. A full event offers the waiting list. */
+  seats: z.number().int().min(0).max(100_000).default(0),
   /** M191: the workshop's recordings in order, each a Bunny Stream video uploaded from the dashboard. */
   recordings: z
     // M192 (owner: «اضيف بانر شيك … لكل حلقة»): an optional banner per part, an uploaded image.
@@ -58,6 +60,7 @@ const eventSchema = z.object({
 });
 
 const idSchema = z.object({ id: z.string().uuid() });
+const rowSchema = z.object({ id: z.string().uuid(), rowId: z.string().uuid() });
 
 /** M41 «أجندة النادي»: the public agenda, the one-tap registration, and the dashboard's event management. */
 export const agendaRoutes: FastifyPluginAsync<AgendaRoutesOptions> = async (app, { service, auth, autoPush = true, translator, nudges, media, english }) => {
@@ -165,6 +168,43 @@ export const agendaRoutes: FastifyPluginAsync<AgendaRoutesOptions> = async (app,
         registration: { id: result.registration.id, attendance: result.registration.attendance, paid: result.registration.paid },
         payment: result.payment,
       });
+    }),
+  );
+
+  // M294: the waiting line of a full event — join (the answer is his place), leave, and the member's own cancel of a seat he paid nothing for.
+  app.post(
+    '/api/agenda/:id/waitlist',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      const me = await auth.me(current.session);
+      return reply.code(201).send({ waitlist: await service.joinWaitlist(me, params.id, langOf(request)) });
+    }),
+  );
+
+  app.delete(
+    '/api/agenda/:id/waitlist',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      await service.leaveWaitlist(current.session.contactId, params.id);
+      return { ok: true };
+    }),
+  );
+
+  app.post(
+    '/api/agenda/:id/cancel',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      await service.cancel(current.session.contactId, params.id);
+      return { ok: true };
     }),
   );
 
@@ -302,7 +342,33 @@ export const agendaRoutes: FastifyPluginAsync<AgendaRoutesOptions> = async (app,
       if (!admin) return;
       const params = parse(idSchema, request.params, reply);
       if (!params) return;
-      return { registrations: await service.registrations(params.id) };
+      // M294: the waiting line in order, the cancelled bookings and the seats taken ride along.
+      return { registrations: await service.registrations(params.id), ...(await service.adminSeats(params.id)) };
+    }),
+  );
+
+  // M294: the team removes a confirmed booking (a paid one included; no money moves here) or takes someone out of the line.
+  app.delete(
+    '/api/admin/agenda/:id/registrations/:rowId',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(rowSchema, request.params, reply);
+      if (!params) return;
+      await service.adminRemoveRegistration(params.id, params.rowId);
+      return { ok: true };
+    }),
+  );
+
+  app.delete(
+    '/api/admin/agenda/:id/waitlist/:rowId',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(rowSchema, request.params, reply);
+      if (!params) return;
+      if (!(await service.adminRemoveWaiting(params.id, params.rowId))) return reply.code(404).send({ error: { code: 'not_found', message: 'هذا الاسم ليس في قائمة الانتظار' } });
+      return { ok: true };
     }),
   );
 

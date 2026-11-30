@@ -652,6 +652,35 @@ export class Notifier {
     ]);
   }
 
+  /**
+   * M295: an introduction request was accepted in the members directory. The team is told of every acceptance so it
+   * can make the introduction itself; the mail names both members by name and membership number (their full records
+   * open from the dashboard) and says which contact detail each one chose to pass — never the detail itself.
+   */
+  introductionAccepted(mail: { id: string; from: { name: string; cardNumber: string; personaLabel: string; jobTitle: string; shared: string[] }; to: { name: string; cardNumber: string; personaLabel: string; jobTitle: string; shared: string[] }; note: string }): void {
+    const passed = (shared: string[]): string => (shared.length ? shared.map((item) => (item === 'whatsapp' ? 'رقم واتساب' : 'البريد الإلكتروني')).join(' و') : 'لم يختر مشاركة وسيلة تواصل');
+    const side = (label: string, person: { name: string; cardNumber: string; personaLabel: string; jobTitle: string; shared: string[] }): string[] => [
+      `${label}: ${person.name || '—'}`,
+      person.cardNumber ? `رقم العضوية: ${person.cardNumber}` : '',
+      [person.personaLabel, person.jobTitle].filter(Boolean).join(' · '),
+      `ما يصل الطرف الآخر منه: ${passed(person.shared)}`,
+    ].filter(Boolean);
+    const direct = mail.from.shared.length > 0 && mail.to.shared.length > 0;
+    this.dispatch(`قبول طلب تعارف: ${mail.from.name} ← ${mail.to.name}`, [
+      `قبل عضو طلب تعارف وصله من دليل الأعضاء في ${APP_NAME}.`,
+      direct ? 'اختار كل طرف وسيلة تواصل تصل الآخر، ويمكنهما التواصل مباشرة.' : 'أحد الطرفين لم يختر مشاركة وسيلة تواصل: يتولى فريق النادي التعريف بينهما.',
+      '',
+      ...side('صاحب الطلب', mail.from),
+      '',
+      ...side('العضو الذي قبل', mail.to),
+      mail.note ? '' : null,
+      mail.note ? `رسالة صاحب الطلب: ${mail.note}` : null,
+      '',
+      `رقم الطلب: ${mail.id}`,
+      'التفاصيل في لوحة الإدارة: قسم «دليل الأعضاء». بعد التعريف علّم الطلب «تم التعريف».',
+    ]);
+  }
+
   cardPrintRequested(request: { id: string; name: string; phone: string; email: string; cardNumber: string; personaLabel: string; city: string; address: string; note: string; method?: 'pickup' | 'delivery' }): void {
     this.dispatch(`طلب طباعة كارت العضوية: ${request.name}`, [
       // M162: pickup at the HQ is free; delivery carries shipping fees by region (the management quotes them).

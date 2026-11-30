@@ -25,6 +25,7 @@ import { WorkshopAdPopup } from '@/components/WorkshopAd';
 import { GlassCard, GoldGradient, GoldHairline } from '@/components/lux';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
 import { FounderHomeCard } from '@/components/FounderHomeCard';
+import { DirectoryHomeCard } from '@/components/DirectoryHomeCard';
 import { MembershipBenefitsBlock } from '@/components/MembershipBenefitsBlock';
 import { MembershipHomeCard } from '@/components/MembershipGate';
 import { entranceDelay, FadeInView, Floating, PressScale, SkeletonCards } from '@/components/motion';
@@ -464,6 +465,8 @@ export default function HomeScreen() {
 
       {/* M291 (owner, 2026-11-29): the door to «لقاء مع المؤسس», for every visitor. */}
       <FounderHomeCard />
+      {/* M295: the door to «دليل الأعضاء»; a guest or a non-member lands on its teaser. */}
+      <DirectoryHomeCard />
 
       {/* M176 (owner): the news moved a little lower and became a moving carousel with the live price strip. */}
       {order.slice(0, 2).map((key) => sections[key]?.() ?? null)}

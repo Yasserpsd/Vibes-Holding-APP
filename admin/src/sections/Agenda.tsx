@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 
-import { api, uploadFile, type AgendaEvent, type AgendaEventInput, type AgendaMode, type AgendaRegistration } from '../api';
+import { api, uploadFile, type AgendaCancelled, type AgendaEvent, type AgendaEventInput, type AgendaMode, type AgendaRegistration, type AgendaSeats, type AgendaWaiting } from '../api';
 import { formatDateTime, formatNumber } from '../format';
 import { Async, DataTable, MemberLink, messageOf, Pill, SectionHead, sessionOver, Sheet, useLoad, useShell } from '../ui';
 
 /** M41 «أجندة النادي»: events across the whole year, their registrations, and the members' push reminder. */
 
 const MODE_LABEL: Record<AgendaMode, string> = { hq: 'حضوري', online: 'أونلاين', both: 'حضوري وأونلاين' };
-const EMPTY: AgendaEventInput = { title: '', blurb: '', date: '', time: '', endTime: '', place: 'مقر النادي بالرياض', onlineUrl: '', imageUrl: null, coverUrl: null, mode: 'both', feeSar: 0, originalFeeSar: 0, memberFeeSar: 0, interests: [], open: true, recordings: [], files: [] };
+const EMPTY: AgendaEventInput = { title: '', blurb: '', date: '', time: '', endTime: '', place: 'مقر النادي بالرياض', onlineUrl: '', imageUrl: null, coverUrl: null, mode: 'both', feeSar: 0, originalFeeSar: 0, memberFeeSar: 0, interests: [], open: true, seats: 0, recordings: [], files: [] };
 const BUNNY_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const DAY_NAMES = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع'];
 
@@ -28,7 +28,7 @@ export function Agenda() {
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.agenda(), []);
   const [editor, setEditor] = useState<{ row: AgendaEvent | null; input: AgendaEventInput; english: { title: string; blurb: string; place: string } } | null>(null);
-  const [rows, setRows] = useState<{ event: AgendaEvent; registrations: AgendaRegistration[] } | null>(null);
+  const [rows, setRows] = useState<({ event: AgendaEvent } & AgendaSeats) | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<'imageUrl' | 'coverUrl' | 'recording' | 'file' | 'banner' | null>(null);
   const [recordingProgress, setRecordingProgress] = useState(0);
@@ -102,9 +102,45 @@ export function Agenda() {
   async function openRegistrations(row: AgendaEvent) {
     try {
       const answer = await api.agendaRegistrations(row.id);
-      setRows({ event: row, registrations: answer.registrations });
+      setRows({ event: row, ...answer });
     } catch (failure) {
       fail(failure);
+    }
+  }
+
+  // M294: the team removes a confirmed booking (the seat goes to the waiting line) or takes a name out of the line.
+  async function removeBooking(row: AgendaRegistration) {
+    if (!rows || busy) return;
+    const paid = (row.amountSar ?? 0) > 0;
+    const text = paid
+      ? `إلغاء حجز «${row.name}»؟ دفع ${formatNumber(row.amountSar ?? 0)} ر.س، وإعادة المبلغ تتم خارج التطبيق. يصله إشعار، ويذهب مقعده لأول اسم في قائمة الانتظار.`
+      : `إلغاء حجز «${row.name}»؟ يصله إشعار، ويذهب مقعده لأول اسم في قائمة الانتظار.`;
+    if (!window.confirm(text)) return;
+    setBusy(true);
+    try {
+      await api.removeAgendaRegistration(rows.event.id, row.id);
+      notify('ok', 'أُلغي الحجز وأُخطر صاحبه.');
+      await openRegistrations(rows.event);
+      state.reload();
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeWaiting(row: AgendaWaiting) {
+    if (!rows || busy || !window.confirm(`إخراج «${row.name}» من قائمة الانتظار؟`)) return;
+    setBusy(true);
+    try {
+      await api.removeAgendaWaiting(rows.event.id, row.id);
+      notify('ok', 'خرج الاسم من قائمة الانتظار.');
+      await openRegistrations(rows.event);
+      state.reload();
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -244,6 +280,8 @@ export function Agenda() {
                 cell: (row) => (
                   <button type="button" className="link" onClick={() => void openRegistrations(row)}>
                     {`${formatNumber(row.counts.confirmed)} مؤكد (${formatNumber(row.counts.hq)} حضوري · ${formatNumber(row.counts.online)} أونلاين)${row.counts.awaitingPayment ? ` · ${formatNumber(row.counts.awaitingPayment)} لم يدفع` : ''}`}
+                    {(row.seats ?? 0) > 0 && row.mode !== 'online' ? <span>{` · المقاعد ${formatNumber(row.seats ?? 0)}`}</span> : null}
+                    {row.counts.waiting ? <span>{` · ${formatNumber(row.counts.waiting)} في الانتظار`}</span> : null}
                   </button>
                 ),
               },
@@ -257,7 +295,7 @@ export function Agenda() {
                 label: '',
                 cell: (row) => (
                   <span className="row-actions">
-                    <button type="button" onClick={() => setEditor({ row, input: { title: row.title, blurb: row.blurb, date: row.date, dates: row.dates?.slice(1) ?? [], time: row.time, endTime: row.endTime, place: row.place, onlineUrl: row.onlineUrl, imageUrl: row.imageUrl ?? null, coverUrl: row.coverUrl ?? null, mode: row.mode, feeSar: row.feeSar, originalFeeSar: row.originalFeeSar ?? 0, memberFeeSar: row.memberFeeSar ?? 0, interests: row.interests ?? [], open: row.open, recordings: row.recordings ?? [], files: row.files ?? [] }, english: { title: row.en?.title ?? '', blurb: row.en?.blurb ?? '', place: row.en?.place ?? '' } })}>تعديل</button>
+                    <button type="button" onClick={() => setEditor({ row, input: { title: row.title, blurb: row.blurb, date: row.date, dates: row.dates?.slice(1) ?? [], time: row.time, endTime: row.endTime, place: row.place, onlineUrl: row.onlineUrl, imageUrl: row.imageUrl ?? null, coverUrl: row.coverUrl ?? null, mode: row.mode, feeSar: row.feeSar, originalFeeSar: row.originalFeeSar ?? 0, memberFeeSar: row.memberFeeSar ?? 0, interests: row.interests ?? [], open: row.open, seats: row.seats ?? 0, recordings: row.recordings ?? [], files: row.files ?? [] }, english: { title: row.en?.title ?? '', blurb: row.en?.blurb ?? '', place: row.en?.place ?? '' } })}>تعديل</button>
                     <button type="button" disabled={busy} onClick={() => void push(row)}>إشعار</button>
                   </span>
                 ),
@@ -310,6 +348,13 @@ export function Agenda() {
                 <option value="online">أونلاين فقط</option>
               </select>
             </label>
+            {editor.input.mode !== 'online' ? (
+              <label>
+                عدد المقاعد الحضورية (0 = بدون حد)
+                <input type="number" min={0} max={100000} value={editor.input.seats ?? 0} onChange={(event) => edit({ seats: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })} />
+                <span className="muted hint">عند اكتمال المقاعد يظهر في التطبيق «انضم لقائمة الانتظار»، وأي مقعد يفرغ يُعرض على أول اسم في القائمة ويُحجز له 12 ساعة.</span>
+              </label>
+            ) : null}
             <label>
               المكان (للحضوري)
               <input value={editor.input.place} maxLength={200} onChange={(event) => edit({ place: event.target.value })} />
@@ -436,6 +481,9 @@ export function Agenda() {
 
       {rows ? (
         <Sheet title={`مسجّلو «${rows.event.title}»`} onClose={() => setRows(null)}>
+          {rows.seats && rows.seats.limit > 0 ? (
+            <p className="muted">{`المقاعد الحضورية: ${formatNumber(rows.seats.taken)} من ${formatNumber(rows.seats.limit)} (المؤكدون، ومن يدفع الآن، والمقاعد المحجوزة لقائمة الانتظار).`}</p>
+          ) : null}
           {rows.registrations.length === 0 ? (
             <p className="state-card empty">لا توجد تسجيلات بعد.</p>
           ) : (
@@ -459,9 +507,51 @@ export function Agenda() {
                 { key: 'code', label: 'الكود', cell: (row) => (row.discountCode ? <bdi dir="ltr" className="num">{row.discountCode}</bdi> : '—') },
                 { key: 'phone', label: 'الجوال', cell: (row) => (row.phone ? <bdi dir="ltr" className="num">{row.phone}</bdi> : '—') },
                 { key: 'at', label: 'سجّل', cell: (row) => formatDateTime(row.createdAt) },
+                {
+                  key: 'remove',
+                  label: '',
+                  cell: (row) => (row.paid ? <button type="button" className="danger" disabled={busy} onClick={() => void removeBooking(row)}>إلغاء الحجز</button> : null),
+                },
               ]}
             />
           )}
+          {rows.waitlist?.length ? (
+            <>
+              <h3>قائمة الانتظار</h3>
+              <DataTable<AgendaWaiting>
+                caption="قائمة الانتظار"
+                rows={rows.waitlist}
+                rowKey={(row) => row.id}
+                columns={[
+                  {
+                    key: 'place',
+                    label: 'الترتيب',
+                    cell: (row) => (row.state === 'offered' ? <Pill tone="gold">{`مقعد محجوز له حتى ${formatDateTime(row.holdUntil ?? '')}`}</Pill> : formatNumber(row.place)),
+                  },
+                  { key: 'who', label: 'الاسم', cell: (row) => <MemberLink id={row.contactId} name={row.name || row.email} /> },
+                  { key: 'phone', label: 'الجوال', cell: (row) => (row.phone ? <bdi dir="ltr" className="num">{row.phone}</bdi> : '—') },
+                  { key: 'at', label: 'انضم', cell: (row) => formatDateTime(row.createdAt) },
+                  { key: 'remove', label: '', cell: (row) => <button type="button" className="ghost" disabled={busy} onClick={() => void removeWaiting(row)}>إخراج من القائمة</button> },
+                ]}
+              />
+            </>
+          ) : null}
+          {rows.cancelled?.length ? (
+            <>
+              <h3>حجوزات ملغاة</h3>
+              <DataTable<AgendaCancelled>
+                caption="حجوزات ملغاة"
+                rows={rows.cancelled}
+                rowKey={(row) => `${row.id}-${row.cancelledAt}`}
+                columns={[
+                  { key: 'who', label: 'الاسم', cell: (row) => <MemberLink id={row.contactId} name={row.name || row.email} /> },
+                  { key: 'by', label: 'من ألغى', cell: (row) => (row.cancelledBy === 'team' ? 'الإدارة' : 'العضو نفسه') },
+                  { key: 'paid', label: 'المدفوع', cell: (row) => ((row.amountSar ?? 0) > 0 ? `${formatNumber(row.amountSar ?? 0)} ر.س` : 'لم يدفع شيئًا') },
+                  { key: 'at', label: 'أُلغي', cell: (row) => formatDateTime(row.cancelledAt) },
+                ]}
+              />
+            </>
+          ) : null}
         </Sheet>
       ) : null}
     </>

@@ -16,6 +16,12 @@ const FIXED_VALUES_EN: Record<string, string> = {
   'أكدت استلام البطاقة بنفسك': 'You confirmed receiving the card yourself',
   'في المقر': 'At the HQ',
   'أونلاين': 'Online',
+  // M294: the waiting line and a cancelled booking.
+  'في قائمة الانتظار': 'On the waiting list',
+  'مكان محجوز لك بانتظار إكمال الحجز': 'A place is held for you until you complete the booking',
+  'مقعد محجوز لك بانتظار تأكيدك': 'A seat is held for you until you confirm',
+  'ألغته إدارة النادي': 'Cancelled by the club management',
+  'ألغيت الحجز بنفسك': 'You cancelled this booking yourself',
 };
 
 /**
@@ -26,8 +32,8 @@ const FIXED_VALUES_EN: Record<string, string> = {
  */
 const MANAGEMENT_VALUES: Partial<Record<RequestKind, ReadonlySet<string>>> = {
   card: new Set(['نوع الطلب', 'تأكيد الاستلام']),
-  hq: new Set(['الغرض']),
-  agenda: new Set(['الحضور', 'المكان']),
+  hq: new Set(['الغرض', 'الحالة']),
+  agenda: new Set(['الحضور', 'المكان', 'الحالة', 'الإلغاء']),
 };
 
 /**

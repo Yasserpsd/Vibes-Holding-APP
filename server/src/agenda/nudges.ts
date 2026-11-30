@@ -124,7 +124,8 @@ export function nudgeMessage(event: AgendaEvent, variant: number, lang: AppLang,
   };
   const bank = lang === 'en' ? TEMPLATES_EN : TEMPLATES_AR;
   const template = bank[variant % bank.length] ?? bank[0]!;
-  return { ...template(facts), data: { type: 'agenda', eventId: event.id, screen: `/agenda/${event.id}` } };
+  // M297: the daily workshop nudge is its own kind of notification («ورش العمل والتسجيلات»), apart from an event's announcement.
+  return { ...template(facts), kind: 'workshops', data: { type: 'agenda', eventId: event.id, screen: `/agenda/${event.id}` } };
 }
 
 export class WorkshopNudgeService {

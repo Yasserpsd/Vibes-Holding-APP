@@ -14,7 +14,7 @@ export type TellDeps = {
 };
 
 /** M239 (owner, 2026-11-14): the name an English notice may carry — English form, else none (never Arabic script). */
-async function nameIn(deps: TellDeps, contactId: number, name: string | null | undefined, lang: string | null | undefined): Promise<string | null> {
+export async function nameIn(deps: TellDeps, contactId: number, name: string | null | undefined, lang: string | null | undefined): Promise<string | null> {
   if (toLang(lang) !== 'en') return name ?? null;
   const source = deps.englishName ?? ((id: number) => deps.push.nameEnOf?.(id) ?? Promise.resolve(null));
   const english = await source(contactId).catch(() => null);

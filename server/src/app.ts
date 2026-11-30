@@ -55,6 +55,8 @@ import { langOf } from './lang.js';
 import { PostsEnglish } from './posts/english.js';
 import { contentRoutes } from './content/routes.js';
 import { discountsRoutes } from './discounts/routes.js';
+import { directoryRoutes } from './directory/routes.js';
+import { DirectoryService } from './directory/service.js';
 import { DiscountsService } from './discounts/service.js';
 import { GoldenOffersService } from './golden/service.js';
 import { interestsRoutes } from './interests/routes.js';
@@ -69,6 +71,7 @@ import { FormFiles } from './forms/files.js';
 import { formsRoutes } from './forms/routes.js';
 import { FormsService } from './forms/service.js';
 import { hqRoutes } from './hq/routes.js';
+import { WAITLIST_SWEEP_MS, type WaitlistSweep } from './waitlist.js';
 import { HqService } from './hq/service.js';
 import { LiveHubClient } from './hub/client.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
@@ -78,6 +81,8 @@ import { Notifier } from './mail/notify.js';
 import { NotifyRecipients } from './mail/recipients.js';
 import { isHonorary } from './membership/honorary.js';
 import { membershipRoutes } from './membership/routes.js';
+import { renewalRoutes } from './renewal/routes.js';
+import { RenewalService } from './renewal/service.js';
 import { MembershipService } from './membership/service.js';
 import { KeywordClassifier, type Classifier } from './news/classify.js';
 import { OpenAIClassifier } from './news/openai.js';
@@ -98,6 +103,7 @@ import { ProjectAccessService } from './projectsBank/access.js';
 import { BriefService } from './projectsBank/brief.js';
 import { LivePbBridge, MockPbBridge, OffPbBridge, type PbBridge } from './projectsBank/bridge.js';
 import { DailyProjectService } from './projectsBank/daily.js';
+import { ProjectFollowService } from './projectsBank/follow.js';
 import { WorkshopNudgeService } from './agenda/nudges.js';
 import { projectsRoutes } from './projectsBank/routes.js';
 import { ProjectsService, rotationTurned } from './projectsBank/service.js';
@@ -141,6 +147,7 @@ import { VIDEOS_ARABIC_SYSTEM, VideosService } from './videos/service.js';
 import { webhookRoutes } from './webhooks/routes.js';
 import { WhatsappClient } from './whatsapp/client.js';
 import { quietHour, remindAudience, tellAudience, tellMember } from './whatsapp/tell.js';
+import { UnverifiedReminder } from './whatsapp/unverified.js';
 import { whatsappAdminRoutes, whatsappWebhookRoutes } from './whatsapp/routes.js';
 import { WhatsappService } from './whatsapp/service.js';
 import { workshopsRoutes } from './workshops/routes.js';
@@ -192,7 +199,7 @@ function routedPath(url: string): string {
   }
 }
 
-export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; companion: CompanionService; marketAlerts: MarketAlertsService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; projectsEnglish: ProjectsEnglish };
+export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; companion: CompanionService; marketAlerts: MarketAlertsService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> } };
 
 const MEGABYTE = 1024 * 1024;
 
@@ -624,6 +631,12 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   );
   // M107: the day-before reminder to confirmed attendees (same switch as every automatic push).
   if (autoPush) agenda.startReminders();
+  // M294: the waiting lines of full events and full HQ times — asked once a minute: holds that ran out leave, a freed
+  // seat is offered to the first in line (one app notification, 08:00–22:00 Riyadh only). Two cheap reads while no one waits.
+  const waitlist = { sweep: async (now = Date.now()) => ({ agenda: await agenda.sweepWaitlist(now), hq: await hq.sweepWaitlist(now) }) };
+  const waitlistTimer = setInterval(() => void waitlist.sweep().catch((error: unknown) => app.log.error({ err: error }, 'waiting list sweep failed')), WAITLIST_SWEEP_MS);
+  waitlistTimer.unref();
+  app.addHook('onClose', async () => clearInterval(waitlistTimer));
   // M173: the 12-hour workshop nudges (09:00 + 21:00 Riyadh) to every device without a confirmed seat; same switch.
   const nudges = new WorkshopNudgeService({ kv, log: app.log, agenda, push });
   if (autoPush) {
@@ -635,6 +648,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const partners = new PartnersService({ kv, onChange: () => moved('content') });
   // M87: the advisor's daily persona push — templates over live data, zero AI cost at send time.
   const companion = new CompanionService({ kv, log: app.log, config, push, projects, agenda, discounts });
+  // M297: the «advisor» switch of «إعدادات الإشعارات» IS the M87b mute — one stored choice, two doors to it.
+  push.prefs.setAdvisorMute({ ids: () => companion.mutedIds(), set: (contactId, muted) => companion.setMuted(contactId, muted) });
   // M179: the advisor's market-move alerts — owner thresholds, once per quote a day, skips members who muted him.
   const marketAlerts = new MarketAlertsService({ kv, log: app.log, markets, push, muted: () => companion.mutedIds(), enabled: config.MARKET_ALERTS === '1' });
   payments.onSettled((payment) => agenda.paymentSettled(payment));
@@ -654,6 +669,13 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const dailyProjectTimer = setInterval(() => void dailyProject.run(), 10 * 60_000);
   dailyProjectTimer.unref();
   app.addHook('onClose', async () => clearInterval(dailyProjectTimer));
+  // M298 «متابعة مشروع»: the feed is read against its last reading every few minutes; followers hear a real change once
+  // (one alert per project per member per day, none at night), and the 12:00 / 20:00 push gives a member the new project of his interests.
+  const projectFollow = new ProjectFollowService({ kv, log: app.log, projects, push });
+  dailyProject.setPersonal(projectFollow);
+  const projectFollowTimer = setInterval(() => void projectFollow.run(), 5 * 60_000);
+  projectFollowTimer.unref();
+  app.addHook('onClose', async () => clearInterval(projectFollowTimer));
   const feed = new FeedService({ hub: hubClient, log: app.log });
   const postsHub = new PostsHubSync({
     hub: hubClient,
@@ -754,7 +776,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M183: the advisor's live member awareness — his timeline, his bank balance and the unlocked deck.
   advisor.wire({ auth, requests, access, affiliate, fetchImpl });
   await app.register(requestsRoutes, { service: requests, auth, english: englishCache });
-  await app.register(projectsRoutes, { service: projects, auth, access, brief, interests, ratings, publicUrl: config.PUBLIC_URL, fetchImpl, daily: dailyProject });
+  await app.register(projectsRoutes, { service: projects, auth, access, brief, interests, ratings, publicUrl: config.PUBLIC_URL, fetchImpl, daily: dailyProject, follow: projectFollow });
   await app.register(ratingsRoutes, { service: ratings, auth, projects });
   await app.register(interestsRoutes, { service: interests, auth });
   await app.register(discountsRoutes, { service: discounts, auth });
@@ -842,6 +864,23 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(appLinkRoutes);
   await app.register(paymentsRoutes, { service: payments, auth, kv, appScheme, smtpHost: config.SMTP_HOST ?? null, smtpPort: config.SMTP_PORT, english: englishCache });
   await app.register(membershipRoutes, { service: membership, auth, webhookAuth: config.REVENUECAT_WEBHOOK_AUTH });
+  // M299 «قبل التجديد»: the renewal reminder, the unused HQ hours a month before the end, and the member's recap.
+  // One sweep a day (10:00 Riyadh, never at night), one notice per member; the dates are the hub's (rule 2).
+  const renewal = new RenewalService({
+    kv,
+    log: app.log,
+    hub: hubClient,
+    push,
+    hq,
+    requests,
+    purchases: () => membership.list(),
+    unlocked: async (session) => (await access.wallet(session)).unlockedCount,
+    enabled: () => config.RENEWAL_REMINDERS === 'on',
+  });
+  const renewalTimer = setInterval(() => void renewal.run(), 10 * 60_000);
+  renewalTimer.unref();
+  app.addHook('onClose', async () => clearInterval(renewalTimer));
+  await app.register(renewalRoutes, { service: renewal, auth });
   await app.register(pushRoutes, { service: push, auth });
   // M169: pictures leave resized and cacheable; without sharp the originals answer as before.
   const imageVariants = await ImageVariants.create(mediaStore, app.log);
@@ -852,7 +891,9 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     const found = await hubClient.call('member_status', { contact_id: contactId });
     return found.contact?.id === contactId && isHonorary(found.contact);
   });
-  await app.register(postsRoutes, { schedule: postsSchedule, opens: postOpens, service: posts, auth, hub: hubClient, polls, push, media, hubSync: postsHub, sync, autoPush, english: postsEnglish, tellMember: (contactId, ref, template) => void tellMember({ hub: hubClient, push, whatsapp }, contactId, 'admin_message', [], ref, template), tellAudience: (uuid, partners, persona, ref, paid, template) => void tellAudience({ hub: hubClient, push, whatsapp, log: app.log }, { uuid, partners, persona, paid: paid ?? null, ref, template }), delivery: (postId) => whatsapp.deliveryOf('admin_message', `post:${postId}`), remind: (input) => {
+  // M296: the accounts whose number is unproven on WhatsApp (the M288 cover's people) and their one-press reminder.
+  const unverified = new UnverifiedReminder({ kv, hub: hubClient, push, whatsapp, exempt: (account) => auth.phoneCodeExempt(account), vouched: async (contactId) => (await auth.phoneWaiverOf(contactId)) !== null, log: app.log });
+  await app.register(postsRoutes, { unverified, schedule: postsSchedule, opens: postOpens, service: posts, auth, hub: hubClient, polls, push, media, hubSync: postsHub, sync, autoPush, english: postsEnglish, tellMember: (contactId, ref, template) => void tellMember({ hub: hubClient, push, whatsapp }, contactId, 'admin_message', [], ref, template), tellAudience: (uuid, partners, persona, ref, paid, template) => void tellAudience({ hub: hubClient, push, whatsapp, log: app.log }, { uuid, partners, persona, paid: paid ?? null, ref, template }), delivery: (postId) => whatsapp.deliveryOf('admin_message', `post:${postId}`), remind: (input) => {
     // M269: the reminder's WhatsApp half — never at night, never twice a day to one number (remindAudience).
     if (!whatsapp.enabled) return 'off';
     if (quietHour(Date.now())) return 'night';
@@ -860,6 +901,11 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     return 'started';
   } });
   await app.register(dashboardRoutes, { service: dashboard, auth, interests, legacy });
+  // M295: the members directory, the introduction request and the QR card. A deleted account leaves it too.
+  const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log });
+  // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
+  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await projectFollow.forgetContact(contactId); } });
+  await app.register(directoryRoutes, { service: directory, auth, appScheme });
   // M158: the downloads card — devices per platform today, the stores' own installs once the keys are set; one snapshot per Riyadh day.
   const apple = config.ASC_ISSUER_ID && config.ASC_KEY_ID && config.ASC_PRIVATE_KEY && config.ASC_VENDOR_NUMBER
     ? new AppStoreClient({ issuerId: config.ASC_ISSUER_ID, keyId: config.ASC_KEY_ID, privateKey: config.ASC_PRIVATE_KEY, vendorNumber: config.ASC_VENDOR_NUMBER, appleId: config.ASC_APP_ID }, fetchImpl)
@@ -899,5 +945,5 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     });
   });
 
-  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, companion, marketAlerts, englishSweep, postsEnglish, postsSchedule, projectsEnglish };
+  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, companion, marketAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist };
 }

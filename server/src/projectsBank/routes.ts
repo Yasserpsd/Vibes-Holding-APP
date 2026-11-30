@@ -9,13 +9,14 @@ import { langOf } from '../lang.js';
 import type { ProjectAccessService } from './access.js';
 import type { BriefService } from './brief.js';
 import type { DailyProjectService } from './daily.js';
+import type { ProjectFollowService } from './follow.js';
 import { PbImageProxy } from './images.js';
 import { localizeFilters, localizePage, localizeProject } from './lang.js';
 import type { RatingsService } from '../ratings/service.js';
 import { rotationDay, type ProjectsService } from './service.js';
 import { PROJECT_SORTS, type ProjectsPage, type PublicProject } from './types.js';
 
-export type ProjectsRoutesOptions = { service: ProjectsService; auth: AuthService; access: ProjectAccessService; brief: BriefService; interests?: InterestsService; ratings?: RatingsService; publicUrl?: string; fetchImpl?: typeof fetch; daily?: DailyProjectService };
+export type ProjectsRoutesOptions = { service: ProjectsService; auth: AuthService; access: ProjectAccessService; brief: BriefService; interests?: InterestsService; ratings?: RatingsService; publicUrl?: string; fetchImpl?: typeof fetch; daily?: DailyProjectService; /** M298: the projects an account follows. */ follow?: ProjectFollowService };
 
 const dailySchema = z.object({ enabled: z.boolean() });
 
@@ -25,6 +26,8 @@ const listQuerySchema = z.object({
   stage: z.string().trim().max(100).optional(),
   /** M107: `mine=1` keeps only the projects matching the member's saved interests. */
   mine: z.enum(['1', '0']).optional(),
+  /** M298: `following=1` keeps only the projects the signed-in account follows (a guest gets an empty page). */
+  following: z.enum(['1', '0']).optional(),
   sort: z.enum(PROJECT_SORTS).default('latest'),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -39,7 +42,7 @@ function badRequest(reply: FastifyReply, message: string): FastifyReply {
   return reply.code(400).send({ error: { code: 'bad_request', message } });
 }
 
-export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (app, { service, auth, access, brief, interests, ratings, publicUrl, fetchImpl, daily }) => {
+export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (app, { service, auth, access, brief, interests, ratings, publicUrl, fetchImpl, daily, follow }) => {
   const requireSession = sessionGuard(auth);
   const whoIs = optionalSession(auth);
   const limiter = new RateLimiter();
@@ -97,7 +100,7 @@ export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (
   app.get('/api/projects', async (request, reply) => {
     const query = listQuerySchema.safeParse(request.query);
     if (!query.success) return badRequest(reply, 'معاملات البحث غير صالحة');
-    const { mine, day: askedDay, ...rest } = query.data;
+    const { mine, following, day: askedDay, ...rest } = query.data;
     // M242: the daily order turns at midnight Riyadh. A later page that names yesterday's day (the list was
     // opened before the turn) is dealt from yesterday's order, so no project comes twice; any other value is today.
     const today = rotationDay();
@@ -109,7 +112,13 @@ export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (
       const prefs = who ? await interests.mine(who.session.contactId) : null;
       forInterests = prefs?.keys;
     }
-    return proxiedPage(localizePage(service.list({ ...rest, day, forInterests }), langOf(request)));
+    // M298 «المشاريع التي أتابعها»: the same list, kept to the projects this account follows.
+    let ids: number[] | undefined;
+    if (following === '1') {
+      const who = follow ? await whoIs(request) : null;
+      ids = who && follow ? await follow.mine(who.session.contactId) : [];
+    }
+    return proxiedPage(localizePage(service.list({ ...rest, day, forInterests, ids }), langOf(request)));
   });
 
   app.get('/api/projects/filters', async (request) => localizeFilters(service.filters(), langOf(request)));
@@ -179,6 +188,39 @@ export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (
       return access.unlock(current.session, params.id);
     }),
   );
+
+  // M298 «متابعة مشروع»: any signed-in account follows a project and is told when it changes (follow.ts).
+  // Following unlocks nothing: these answers carry project ids only, never a founder's contact or a deck (rule 4).
+  if (follow) {
+    app.get(
+      '/api/projects/following',
+      guard(async (request, reply) => {
+        const current = await requireSession(request, reply);
+        if (!current) return;
+        return { ids: await follow.mine(current.session.contactId) };
+      }),
+    );
+    app.put(
+      '/api/projects/:id/follow',
+      guard(async (request, reply) => {
+        const current = await requireSession(request, reply);
+        if (!current) return;
+        const params = parse(idParamSchema, request.params, reply);
+        if (!params) return;
+        return { ok: true, following: true, ids: await follow.follow(current.session.contactId, params.id) };
+      }),
+    );
+    app.delete(
+      '/api/projects/:id/follow',
+      guard(async (request, reply) => {
+        const current = await requireSession(request, reply);
+        if (!current) return;
+        const params = parse(idParamSchema, request.params, reply);
+        if (!params) return;
+        return { ok: true, following: false, ids: await follow.unfollow(current.session.contactId, params.id) };
+      }),
+    );
+  }
 
   // M170 «مشروع اليوم»: the dashboard reads the state, flips the switch and sends today's project by hand (like the news push).
   if (daily) {

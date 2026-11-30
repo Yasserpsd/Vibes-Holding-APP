@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Alert, Image, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
-import { hqApi, useHq, useMyVisits, type Visit, type VisitStatus } from '@/api/hq';
+import { hqApi, useHq, useHqWaitlist, useMyVisits, type HqWaiting, type Visit, type VisitStatus } from '@/api/hq';
 import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
@@ -22,7 +22,7 @@ import { StateView } from '@/components/StateView';
 import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { addToCalendar, calendarAvailable } from '@/lib/calendar';
-import { formatArabicDate, weekdayName, weekdayOf } from '@/lib/format';
+import { formatArabicDate, formatNumber, formatRiyadhDateTime, weekdayName, weekdayOf } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { lazyTokens, themedStyles } from '@/theme/styles';
@@ -41,6 +41,8 @@ export default function HqScreen() {
   const { status, me } = useAuth();
   const { data, isLoading, error, refetch } = useHq();
   const visits = useMyVisits(status === 'signedIn');
+  // M294: his places in the waiting lines of full times (a held one first).
+  const waiting = useHqWaitlist(status === 'signedIn' && data?.access === 'member');
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export default function HqScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([refetch(), visits.refetch()]);
+    await Promise.all([refetch(), visits.refetch(), waiting.refetch()]);
     setRefreshing(false);
   };
 
@@ -69,6 +71,21 @@ export default function HqScreen() {
     try {
       await hqApi.cancel(visit.id);
       await queryClient.invalidateQueries({ queryKey: ['hq'] });
+    } catch (cause) {
+      setActionError(errorMessage(cause));
+    } finally {
+      setCancellingId(null);
+    }
+  };
+  // M294: leaving a waiting line (a time held for him then goes to the next in line).
+  const leaveWaiting = async (entry: HqWaiting) => {
+    if (cancellingId) return;
+    setCancellingId(entry.id);
+    setActionError(null);
+    try {
+      await hqApi.leaveWaitlist(entry.id);
+      await queryClient.invalidateQueries({ queryKey: ['hq'] });
+      void queryClient.invalidateQueries({ queryKey: ['requests'] });
     } catch (cause) {
       setActionError(errorMessage(cause));
     } finally {
@@ -149,6 +166,21 @@ export default function HqScreen() {
         </FadeInView>
       ))}
 
+      {/* M294: the waiting list shows only while he is in one; a held time books with one tap. */}
+      {waiting.data?.waitlist.length ? (
+        <>
+          <SectionHeader title={t('hq.waitlistTitle')} />
+          {waiting.data.waitlist.map((entry) => (
+            <WaitingRow
+              key={entry.id}
+              entry={entry}
+              onBook={() => router.push({ pathname: '/hq/book', params: { kind: entry.space ?? 'visit', hours: String(entry.hours), time: entry.time, date: entry.date } })}
+              onLeave={() => void leaveWaiting(entry)}
+            />
+          ))}
+        </>
+      ) : null}
+
       {status === 'signedIn' ? (
         <>
           <SectionHeader title={t('hq.myVisits')} />
@@ -180,6 +212,24 @@ export default function HqScreen() {
 
       {me?.isAdmin ? <AppButton label={t('hq.adminRequests')} variant="outline" icon="shield-checkmark-outline" onPress={() => router.push('/hq/admin')} /> : null}
     </Screen>
+  );
+}
+
+/** M294: one place in a waiting line: the time, his number (or until when it is held for him), and the way out. */
+function WaitingRow({ entry, onBook, onLeave }: { entry: HqWaiting; onBook: () => void; onLeave: () => void }) {
+  const held = entry.state === 'offered' && entry.holdUntil;
+  return (
+    <GlassCard golden={Boolean(held)} style={styles.visit}>
+      <Text style={styles.visitDate}>{`${weekdayOf(entry.date)} ${formatArabicDate(entry.date)}`}</Text>
+      <Text style={styles.visitMeta}>{t('hqBook.slot', { from: entry.time, to: entry.endTime })}</Text>
+      <Text style={styles.visitMeta}>{held ? t('hq.waitHeld', { when: formatRiyadhDateTime(held) }) : t('hq.waitPlace', { place: formatNumber(entry.place) })}</Text>
+      <View style={styles.actions}>
+        {held ? <AppButton label={t('hq.waitBook')} icon="calendar-outline" onPress={onBook} style={styles.action} /> : null}
+        <PressScale onPress={onLeave} accessibilityRole="button" wrapStyle={styles.cancelWrap} style={styles.cancel}>
+          <Text style={styles.cancelText}>{t('hq.waitLeave')}</Text>
+        </PressScale>
+      </View>
+    </GlassCard>
   );
 }
 

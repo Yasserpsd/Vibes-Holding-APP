@@ -15,6 +15,7 @@ import { fromAgenda, requestNumber, type Recipient } from '../requests/model.js'
 import type { MemberNotices } from '../requests/notices.js';
 import { riyadhDay } from '../riyadh.js';
 import type { KV } from '../store.js';
+import { holdLive, holdOver, offersOpen, riyadhClock, viewOf, WAITLIST_HOLD_MS, type WaitlistSweep, type WaitlistView, type WaitOffer } from '../waitlist.js';
 import type { WhatsappService } from '../whatsapp/service.js';
 
 /**
@@ -27,6 +28,16 @@ export const AGENDA_EVENTS_KEY = 'agenda:events';
 export const AGENDA_REGISTRATIONS_KEY = 'agenda:registrations';
 const MAX_EVENTS = 500;
 const MAX_REGISTRATIONS = 10_000;
+/** M294: the waiting lines and the cancelled bookings of every event, one document beside the registrations. */
+export const AGENDA_SEATS_KEY = 'agenda:seats';
+const MAX_CANCELLED = 2_000;
+/**
+ * M294: an in-person row that is not confirmed yet keeps its seat this long after its checkout started, so two
+ * people never pay for the last seat. A checkout abandoned for longer gives the seat back by itself.
+ */
+export const AGENDA_PAYMENT_HOLD_MS = 30 * 60_000;
+/** M294: the one sentence every bundle shows when the in-person seats are taken (an older bundle has no waiting-list button). */
+export const AGENDA_FULL_TEXT = 'اكتملت المقاعد الحضورية لهذه الفعالية، وقائمة الانتظار متاحة في أحدث إصدار من التطبيق';
 
 export type AgendaMode = 'hq' | 'online' | 'both';
 export type AgendaAttendance = 'hq' | 'online';
@@ -65,6 +76,11 @@ export type AgendaEvent = {
   /** M107: the unified interest keys this event suits — targets the push and badges the agenda. */
   interests?: string[];
   open: boolean;
+  /**
+   * M294: the in-person seats. 0 or absent = no limit (the behaviour before M294). Online attendance takes no seat.
+   * A full event offers the waiting list in place of the booking.
+   */
+  seats?: number;
   createdAt: string;
   updatedAt: string;
   /**
@@ -114,7 +130,30 @@ export type AgendaRegistration = {
   amountSar?: number;
   /** M138: the app language at registration — the member's mails follow it. */
   lang?: AppLang;
+  /** M294: when this row's checkout (or its confirmation) began; while not confirmed it keeps an in-person seat for AGENDA_PAYMENT_HOLD_MS. */
+  payStartedAt?: string | null;
 };
+
+/** M294: one place in the waiting line of a full event. The stored order is the order of arrival. */
+export type AgendaWaitEntry = WaitOffer & { id: string; eventId: string; contactId: number; name: string; phone: string; email: string; lang?: AppLang; createdAt: string };
+
+/** M294: a confirmed booking that was cancelled — by the member himself (he paid nothing) or by the team from the dashboard. */
+export type AgendaCancelled = AgendaRegistration & { cancelledAt: string; cancelledBy: 'member' | 'team' };
+
+type SeatsDoc = { entries: AgendaWaitEntry[]; cancelled: AgendaCancelled[] };
+
+/** M294: the line of one event as the dashboard lists it. */
+export type AdminAgendaWaiting = AgendaWaitEntry & { place: number; state: 'waiting' | 'offered' };
+
+/** M294: a seat limit applies only to an event that has one and is attended in person. */
+export const seatLimited = (event: Pick<AgendaEvent, 'seats' | 'mode'>): boolean => (event.seats ?? 0) > 0 && event.mode !== 'online';
+
+/** M294: the instant the event starts (Riyadh): its first day at its time, or the start of that day when it has no time. */
+export const eventStartMs = (event: Pick<AgendaEvent, 'date' | 'dates' | 'time'>): number => Date.parse(`${eventDays(event)[0] ?? event.date}T${event.time || '00:00'}:00+03:00`);
+
+/** M294: nothing was paid for this confirmed seat (inside the membership, a no-fee event, a 100% code). */
+export const paidNothing = (registration: Pick<AgendaRegistration, 'amountSar' | 'paymentId'>): boolean =>
+  (registration.amountSar ?? 0) <= 0 && !(registration.paymentId && registration.amountSar === undefined);
 
 /** The days an event runs: the `dates` list of a multi-day workshop, or the single `date`. */
 export const eventDays = (event: Pick<AgendaEvent, 'date' | 'dates'>): string[] => (event.dates?.length ? event.dates : [event.date]);
@@ -125,6 +164,12 @@ export type PublicAgendaEvent = Pick<AgendaEvent, 'id' | 'title' | 'blurb' | 'da
   /** M70: every day the event runs (always at least the single `date`); an older app ignores it. */
   dates: string[];
   mine: { attendance: AgendaAttendance; paid: boolean } | null;
+  /** M294: he may cancel his confirmed booking himself (he paid nothing for it and the event has not started). */
+  cancellable: boolean;
+  /** M294: the in-person seats are taken for THIS viewer (online attendance, where the event has it, stays open). */
+  full: boolean;
+  /** M294: his place in the waiting line, or the seat held for him; null = not in line. */
+  waitlist: WaitlistView | null;
   /** True when THIS viewer would pay the fee (signed-in, no active membership, fee > 0). */
   mustPay: boolean;
   /** Only for a confirmed online attendee. */
@@ -149,7 +194,7 @@ export type PublicAgendaEvent = Pick<AgendaEvent, 'id' | 'title' | 'blurb' | 'da
   files: { title: string }[];
 };
 
-export type AdminAgendaEvent = AgendaEvent & { counts: { hq: number; online: number; confirmed: number; awaitingPayment: number } };
+export type AdminAgendaEvent = AgendaEvent & { counts: { hq: number; online: number; confirmed: number; awaitingPayment: number; /** M294: in the waiting line (a held seat included). */ waiting: number } };
 
 type Deps = { kv: KV; notifier: Notifier; push: PushService; payments: PaymentsService; discounts?: DiscountsService; interests?: InterestsService; onChange?: () => void; notices?: MemberNotices; whatsapp?: WhatsappService };
 
@@ -231,11 +276,84 @@ export class AgendaService {
     return run;
   }
 
+  // ── M294: seats and the waiting line ────────────────────────────────────────
+
+  private async loadSeats(): Promise<SeatsDoc> {
+    const stored = await this.deps.kv.get<Partial<SeatsDoc>>(AGENDA_SEATS_KEY);
+    return { entries: stored?.entries ?? [], cancelled: stored?.cancelled ?? [] };
+  }
+
+  /**
+   * The registrations and the lines change together, on the registrations' own write chain: a seat is counted and
+   * taken in one step, so two people never get the last one. The seats document is written only when it changed.
+   */
+  private mutateSeats<T>(change: (registrations: AgendaRegistration[], seats: SeatsDoc) => T): Promise<T> {
+    const run = this.regsChain.then(async () => {
+      const [registrations, seats] = await Promise.all([this.loadRegs(), this.loadSeats()]);
+      const before = JSON.stringify(seats);
+      const result = change(registrations, seats);
+      await this.deps.kv.set(AGENDA_REGISTRATIONS_KEY, { registrations: registrations.slice(-MAX_REGISTRATIONS) });
+      const kept: SeatsDoc = { entries: seats.entries, cancelled: seats.cancelled.slice(-MAX_CANCELLED) };
+      if (JSON.stringify(kept) !== before) await this.deps.kv.set(AGENDA_SEATS_KEY, kept);
+      return result;
+    });
+    this.regsChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Who holds an in-person seat of this event right now: the confirmed attendees, the rows whose checkout is in
+   * progress, and the line (a hold that ran out counts for nothing and leaves at the next sweep).
+   */
+  private static seatsOf(event: AgendaEvent, registrations: AgendaRegistration[], entries: AgendaWaitEntry[], now: number): { confirmed: Set<number>; paying: Set<number>; line: AgendaWaitEntry[] } {
+    const rows = registrations.filter((entry) => entry.eventId === event.id && entry.attendance === 'hq');
+    const confirmed = new Set(rows.filter((entry) => entry.paid).map((entry) => entry.contactId));
+    const paying = new Set(rows.filter((entry) => !entry.paid && entry.payStartedAt && now - Date.parse(entry.payStartedAt) < AGENDA_PAYMENT_HOLD_MS).map((entry) => entry.contactId));
+    const line = entries.filter((entry) => entry.eventId === event.id && !holdOver(entry, now) && !confirmed.has(entry.contactId));
+    return { confirmed, paying, line };
+  }
+
+  /**
+   * May this viewer take an in-person seat now? Yes when the event has no limit, when a seat is held for him, or
+   * when a seat stays free after everyone AHEAD of him: the confirmed, the checkouts in progress, the held seats,
+   * and those who joined the line before him (for someone outside the line: the whole line).
+   */
+  private static canSeat(event: AgendaEvent, contactId: number | null, registrations: AgendaRegistration[], entries: AgendaWaitEntry[], now: number): boolean {
+    if (!seatLimited(event)) return true;
+    const { confirmed, paying, line } = AgendaService.seatsOf(event, registrations, entries, now);
+    const mineAt = contactId === null ? -1 : line.findIndex((entry) => entry.contactId === contactId);
+    const mine = mineAt >= 0 ? line[mineAt] : undefined;
+    if (mine && holdLive(mine, now)) return true;
+    const ahead = new Set<number>(paying);
+    line.forEach((entry, index) => {
+      if (holdLive(entry, now) || mineAt < 0 || index < mineAt) ahead.add(entry.contactId);
+    });
+    if (contactId !== null) ahead.delete(contactId);
+    for (const id of confirmed) ahead.delete(id);
+    return confirmed.size + ahead.size < (event.seats ?? 0);
+  }
+
+  /** What the app shows this viewer about the seats of one event. */
+  private static seatView(event: AgendaEvent, mine: AgendaRegistration | null, contactId: number | null, registrations: AgendaRegistration[], entries: AgendaWaitEntry[], now: number): { full: boolean; waitlist: WaitlistView | null; cancellable: boolean } {
+    const cancellable = Boolean(mine?.paid && paidNothing(mine) && eventStartMs(event) > now);
+    if (!seatLimited(event) || mine?.paid) return { full: false, waitlist: null, cancellable };
+    const { line } = AgendaService.seatsOf(event, registrations, entries, now);
+    const entry = contactId === null ? undefined : line.find((candidate) => candidate.contactId === contactId);
+    return { full: !AgendaService.canSeat(event, contactId, registrations, entries, now), waitlist: entry ? viewOf(entry, line, now) : null, cancellable };
+  }
+
   async event(id: string): Promise<AgendaEvent | null> {
     return (await this.loadEvents()).find((event) => event.id === id) ?? null;
   }
 
-  private toPublic(event: AgendaEvent, mine: AgendaRegistration | null, me: Me | null, lang: 'ar' | 'en' = 'ar', past = false): PublicAgendaEvent {
+  private toPublic(
+    event: AgendaEvent,
+    mine: AgendaRegistration | null,
+    me: Me | null,
+    lang: 'ar' | 'en' = 'ar',
+    past = false,
+    seat: { full: boolean; waitlist: WaitlistView | null; cancellable: boolean } = { full: false, waitlist: null, cancellable: false },
+  ): PublicAgendaEvent {
     const { id, date, time, endTime, mode, feeSar, open } = event;
     // M43: the English app reads the stored English (AI once, owner-editable); anything untranslated stays Arabic.
     const en = lang === 'en' ? (event.en ?? null) : null;
@@ -264,6 +382,10 @@ export class AgendaService {
       // A finished event never registers, whatever the stored flag says.
       open: open && !past,
       mine: mine ? { attendance: mine.attendance, paid: mine.paid } : null,
+      cancellable: seat.cancellable && !past,
+      // M294: a finished event is neither full nor waited for.
+      full: seat.full && !past,
+      waitlist: past ? null : seat.waitlist,
       mustPay: Boolean(me && myFeeSar > 0),
       onlineUrl: confirmedOnline && event.onlineUrl ? event.onlineUrl : null,
       imageUrl: event.imageUrl || null,
@@ -277,10 +399,13 @@ export class AgendaService {
   /** The upcoming events first (today included, Riyadh time), then every finished one flagged `past`, with the viewer's own state. */
   async forViewer(me: Me | null, lang: 'ar' | 'en' = 'ar', now = Date.now()): Promise<PublicAgendaEvent[]> {
     const today = riyadhDay(now);
-    const [events, registrations] = await Promise.all([this.loadEvents(), this.loadRegs()]);
+    const [events, registrations, seats] = await Promise.all([this.loadEvents(), this.loadRegs(), this.loadSeats()]);
     const mineByEvent = new Map<string, AgendaRegistration>();
     if (me) for (const registration of registrations) if (registration.contactId === me.id) mineByEvent.set(registration.eventId, registration);
-    const publish = (event: AgendaEvent, past: boolean) => this.toPublic(event, mineByEvent.get(event.id) ?? null, me, lang, past);
+    const publish = (event: AgendaEvent, past: boolean) => {
+      const mine = mineByEvent.get(event.id) ?? null;
+      return this.toPublic(event, mine, me, lang, past, AgendaService.seatView(event, mine, me?.id ?? null, registrations, seats.entries, now));
+    };
     // M70: a workshop stays on the agenda (and open) until its LAST day has passed.
     const upcoming = events.filter((event) => lastDay(event) >= today).map((event) => publish(event, false));
     // M77 (owner, 2026-10-16): «الورش السابقة تفضل موجودة ولكن باهتة» — the most recent first, after the
@@ -307,8 +432,10 @@ export class AgendaService {
   async viewerEvent(id: string, me: Me | null, lang: 'ar' | 'en' = 'ar'): Promise<PublicAgendaEvent | null> {
     const event = await this.event(id);
     if (!event) return null;
-    const mine = me ? ((await this.loadRegs()).find((entry) => entry.eventId === id && entry.contactId === me.id) ?? null) : null;
-    return this.toPublic(event, mine, me, lang, lastDay(event) < riyadhDay(Date.now()));
+    const now = Date.now();
+    const [registrations, seats] = await Promise.all([this.loadRegs(), seatLimited(event) ? this.loadSeats() : null]);
+    const mine = me ? (registrations.find((entry) => entry.eventId === id && entry.contactId === me.id) ?? null) : null;
+    return this.toPublic(event, mine, me, lang, lastDay(event) < riyadhDay(now), AgendaService.seatView(event, mine, me?.id ?? null, registrations, seats?.entries ?? [], now));
   }
 
   /** M239: events that never got an English version and whose English the owner did not write (enAuto !== false). */
@@ -387,13 +514,17 @@ export class AgendaService {
     const due = discount ? discount.amountAfter : fee;
     const stamp = new Date(now).toISOString();
 
-    const existing = await this.mutateRegs((registrations) => {
+    // M294: an in-person seat of a limited event is counted and taken in this one step (the row holds it while it confirms or pays).
+    const seated = seatLimited(event) && attendance === 'hq';
+    const existing = await this.mutateSeats((registrations, seats) => {
       const mine = registrations.find((entry) => entry.eventId === eventId && entry.contactId === me.id);
       if (mine?.paid) throw new RequestError('already_registered', 'سجّلنا حضورك في هذه الفعالية من قبل', 409);
+      if (seated && !AgendaService.canSeat(event, me.id, registrations, seats.entries, now)) throw new RequestError('full', AGENDA_FULL_TEXT, 409);
       if (mine) {
         // An unfinished payment: the member may switch the attendance and gets a fresh checkout below.
         mine.attendance = attendance;
         mine.member = member;
+        mine.payStartedAt = seated ? stamp : null;
         return mine;
       }
       const created: AgendaRegistration = {
@@ -411,13 +542,14 @@ export class AgendaService {
         createdAt: stamp,
         confirmedAt: null,
         lang,
+        payStartedAt: seated ? stamp : null,
       };
       registrations.push(created);
       return created;
     });
 
     const confirm = (paymentId: string | null) =>
-      this.mutateRegs((registrations) => {
+      this.mutateSeats((registrations, seats) => {
         const mine = registrations.find((entry) => entry.id === existing.id);
         if (!mine) throw new RequestError('not_found', 'التسجيل غير موجود', 404);
         mine.paid = true;
@@ -426,6 +558,8 @@ export class AgendaService {
         mine.passCode = mine.passCode ?? AgendaService.ticketCode();
         mine.discountCode = discount?.code ?? null;
         mine.amountSar = due;
+        // M294: a confirmed attendee leaves the line (his held seat became his booking).
+        seats.entries = seats.entries.filter((entry) => !(entry.eventId === eventId && entry.contactId === me.id));
         return mine;
       });
 
@@ -436,15 +570,26 @@ export class AgendaService {
       return { registration: confirmed, payment: null };
     }
 
-    const payment = await this.deps.payments.startAgenda(me, {
-      eventId,
-      eventTitle: event.title,
-      attendanceLabel: ATTENDANCE_LABEL[attendance],
-      amountSar: due,
-      memberPrice: member,
-      discount,
-      lang,
-    });
+    const payment = await this.deps.payments
+      .startAgenda(me, {
+        eventId,
+        eventTitle: event.title,
+        attendanceLabel: ATTENDANCE_LABEL[attendance],
+        amountSar: due,
+        memberPrice: member,
+        discount,
+        lang,
+      })
+      .catch(async (error: unknown) => {
+        // M294: a checkout that never opened holds no seat.
+        if (seated) {
+          await this.mutateRegs((registrations) => {
+            const mine = registrations.find((entry) => entry.id === existing.id);
+            if (mine && !mine.paid) mine.payStartedAt = null;
+          });
+        }
+        throw error;
+      });
     if (payment.status === 'paid') {
       // A 100% code settled at zero on the spot (the payments push already told the member).
       const confirmed = await confirm(payment.id);
@@ -467,12 +612,14 @@ export class AgendaService {
   paymentSettled(payment: Payment): void {
     if (!payment.serviceKey.startsWith('agenda:') || payment.status !== 'paid') return;
     void (async () => {
-      const confirmed = await this.mutateRegs((registrations) => {
+      const confirmed = await this.mutateSeats((registrations, seats) => {
         const mine = registrations.find((entry) => entry.paymentId === payment.id);
         if (!mine || mine.paid) return null;
         mine.paid = true;
         mine.confirmedAt = new Date().toISOString();
         mine.passCode = mine.passCode ?? AgendaService.ticketCode();
+        // M294: a paid attendee leaves the line. A payment that settles after its hold ran out is still confirmed (rule 5).
+        seats.entries = seats.entries.filter((entry) => !(entry.eventId === mine.eventId && entry.contactId === mine.contactId));
         return mine;
       });
       if (!confirmed) return;
@@ -483,6 +630,164 @@ export class AgendaService {
         this.deps.push.agendaConfirmed(confirmed.contactId, event.title, event.id, event.en?.title ?? null);
       }
     })();
+  }
+
+  // ── M294: the waiting line, the member's own cancel, the team's removal ─────
+
+  /** «انضم لقائمة الانتظار»: only while the in-person seats are taken for this viewer; a second tap answers the same place. */
+  async joinWaitlist(me: Me, eventId: string, lang: AppLang = 'ar', now = Date.now()): Promise<WaitlistView> {
+    const event = await this.event(eventId);
+    if (!event) throw new RequestError('not_found', 'الفعالية غير موجودة', 404);
+    if (!event.open) throw new RequestError('closed', 'التسجيل في هذه الفعالية مغلق حاليًا', 409);
+    if (lastDay(event) < riyadhDay(now)) throw new RequestError('closed', 'هذه الفعالية انتهت', 409);
+    if (!seatLimited(event)) throw new RequestError('not_full', 'يوجد مقعد متاح الآن، سجّل حضورك مباشرة', 409);
+    if (eventStartMs(event) <= now) throw new RequestError('closed', 'بدأت هذه الفعالية، ولم تعد قائمة الانتظار متاحة', 409);
+    return this.mutateSeats((registrations, seats) => {
+      if (registrations.some((entry) => entry.eventId === eventId && entry.contactId === me.id && entry.paid)) {
+        throw new RequestError('already_registered', 'سجّلنا حضورك في هذه الفعالية من قبل', 409);
+      }
+      // A hold that ran out is gone: joining again starts at the end of the line.
+      seats.entries = seats.entries.filter((entry) => !(entry.eventId === eventId && entry.contactId === me.id && holdOver(entry, now)));
+      let mine = seats.entries.find((entry) => entry.eventId === eventId && entry.contactId === me.id);
+      if (!mine) {
+        if (AgendaService.canSeat(event, me.id, registrations, seats.entries, now)) throw new RequestError('not_full', 'يوجد مقعد متاح الآن، سجّل حضورك مباشرة', 409);
+        mine = { id: randomUUID(), eventId, contactId: me.id, name: me.name, phone: me.phone, email: me.email, lang, createdAt: new Date(now).toISOString(), offeredAt: null, holdUntil: null };
+        seats.entries.push(mine);
+      }
+      return viewOf(mine, AgendaService.seatsOf(event, registrations, seats.entries, now).line, now);
+    });
+  }
+
+  /** «غادر القائمة»: a held seat left this way goes to the next in line at the next sweep. */
+  async leaveWaitlist(contactId: number, eventId: string): Promise<boolean> {
+    return this.mutateSeats((_registrations, seats) => {
+      const before = seats.entries.length;
+      seats.entries = seats.entries.filter((entry) => !(entry.eventId === eventId && entry.contactId === contactId));
+      return seats.entries.length < before;
+    });
+  }
+
+  /** A confirmed booking leaves the registrations and is kept in the cancelled list (the dashboard and «طلباتي» read it). */
+  private static cancelRow(registrations: AgendaRegistration[], seats: SeatsDoc, row: AgendaRegistration, by: 'member' | 'team', now: number): AgendaCancelled {
+    registrations.splice(registrations.indexOf(row), 1);
+    const cancelled: AgendaCancelled = { ...row, cancelledAt: new Date(now).toISOString(), cancelledBy: by };
+    seats.cancelled.push(cancelled);
+    return cancelled;
+  }
+
+  /**
+   * The member cancels his own booking: only a confirmed seat he paid nothing for (inside the membership, a no-fee
+   * event, a 100% code) and only before the event starts. A paid seat is cancelled by the team; no money moves here.
+   */
+  async cancel(contactId: number, eventId: string, now = Date.now()): Promise<void> {
+    const event = await this.event(eventId);
+    if (!event) throw new RequestError('not_found', 'الفعالية غير موجودة', 404);
+    await this.mutateSeats((registrations, seats) => {
+      const mine = registrations.find((entry) => entry.eventId === eventId && entry.contactId === contactId);
+      if (!mine || !mine.paid) throw new RequestError('not_confirmed', 'لا يوجد حجز مؤكد لك في هذه الفعالية', 404);
+      if (!paidNothing(mine)) throw new RequestError('paid_booking', 'هذا الحجز مدفوع، ويُلغى عن طريق إدارة النادي', 409);
+      if (eventStartMs(event) <= now) throw new RequestError('started', 'بدأت الفعالية، ولا يمكن إلغاء الحجز الآن', 409);
+      AgendaService.cancelRow(registrations, seats, mine, 'member', now);
+    });
+  }
+
+  /** The team removes a confirmed booking from the dashboard (a paid one included; any refund is handled outside the app). The member hears one app notification. */
+  async adminRemoveRegistration(eventId: string, registrationId: string, now = Date.now()): Promise<AgendaCancelled> {
+    const event = await this.event(eventId);
+    const cancelled = await this.mutateSeats((registrations, seats) => {
+      const row = registrations.find((entry) => entry.id === registrationId && entry.eventId === eventId);
+      if (!row) throw new RequestError('not_found', 'التسجيل غير موجود', 404);
+      if (!row.paid) throw new RequestError('not_confirmed', 'هذا التسجيل لم يكتمل دفعه ولا يحجز مقعدًا', 409);
+      return AgendaService.cancelRow(registrations, seats, row, 'team', now);
+    });
+    this.deps.push.requestChanged(fromAgenda(cancelled, event));
+    return cancelled;
+  }
+
+  /** The team takes one person out of the line. */
+  async adminRemoveWaiting(eventId: string, entryId: string): Promise<boolean> {
+    return this.mutateSeats((_registrations, seats) => {
+      const before = seats.entries.length;
+      seats.entries = seats.entries.filter((entry) => !(entry.id === entryId && entry.eventId === eventId));
+      return seats.entries.length < before;
+    });
+  }
+
+  /** The dashboard's view of one event's seats: the line in order, the cancelled bookings, and the seats taken. */
+  async adminSeats(eventId: string, now = Date.now()): Promise<{ waitlist: AdminAgendaWaiting[]; cancelled: AgendaCancelled[]; seats: { limit: number; taken: number } }> {
+    const [event, registrations, seats] = await Promise.all([this.event(eventId), this.loadRegs(), this.loadSeats()]);
+    const cancelled = seats.cancelled.filter((entry) => entry.eventId === eventId).sort((a, b) => b.cancelledAt.localeCompare(a.cancelledAt));
+    if (!event) return { waitlist: [], cancelled, seats: { limit: 0, taken: 0 } };
+    const { confirmed, paying, line } = AgendaService.seatsOf(event, registrations, seats.entries, now);
+    const held = new Set<number>(paying);
+    for (const entry of line) if (holdLive(entry, now)) held.add(entry.contactId);
+    return {
+      waitlist: line.map((entry) => ({ ...entry, place: viewOf(entry, line, now).place, state: viewOf(entry, line, now).state })),
+      cancelled,
+      seats: { limit: seatLimited(event) ? (event.seats ?? 0) : 0, taken: confirmed.size + held.size },
+    };
+  }
+
+  /**
+   * The sweep the server runs every minute (and the tests drive with their own `now`): holds that ran out leave the
+   * line; then, between 08:00 and 22:00 Riyadh, every free in-person seat is offered to the first still waiting —
+   * ONE notification each, the entry turning «offered» inside the write lock, so a second tick never repeats it.
+   * A line is dropped without a word once its event has started or is gone. Nothing here reads old registrations
+   * for people to notify: only someone who joined a line can ever hear from it.
+   */
+  async sweepWaitlist(now = Date.now()): Promise<WaitlistSweep> {
+    if ((await this.loadSeats()).entries.length === 0) return { offered: [], expired: [] };
+    const events = new Map((await this.loadEvents()).map((event) => [event.id, event]));
+    const mayOffer = offersOpen(now);
+    const outcome = await this.mutateSeats((registrations, seats) => {
+      const expired: string[] = [];
+      const offers: { entry: AgendaWaitEntry; event: AgendaEvent }[] = [];
+      seats.entries = seats.entries.filter((entry) => {
+        const event = events.get(entry.eventId);
+        if (!event || eventStartMs(event) <= now) return false;
+        if (holdOver(entry, now)) {
+          expired.push(entry.id);
+          return false;
+        }
+        return !registrations.some((row) => row.eventId === entry.eventId && row.contactId === entry.contactId && row.paid);
+      });
+      if (!mayOffer) return { expired, offers };
+      for (const event of events.values()) {
+        if (!event.open || !seats.entries.some((entry) => entry.eventId === event.id)) continue;
+        const { confirmed, paying, line } = AgendaService.seatsOf(event, registrations, seats.entries, now);
+        const held = new Set<number>(paying);
+        for (const entry of line) if (holdLive(entry, now)) held.add(entry.contactId);
+        // An event whose limit was removed has room for the whole line.
+        let free = seatLimited(event) ? (event.seats ?? 0) - confirmed.size - held.size : line.length;
+        for (const entry of line) {
+          if (free <= 0) break;
+          // Someone already in a checkout holds his seat through it; he needs no second offer.
+          if (entry.holdUntil !== null || held.has(entry.contactId)) continue;
+          entry.offeredAt = new Date(now).toISOString();
+          entry.holdUntil = new Date(Math.min(now + WAITLIST_HOLD_MS, eventStartMs(event))).toISOString();
+          offers.push({ entry: { ...entry }, event });
+          free -= 1;
+        }
+      }
+      return { expired, offers };
+    });
+    for (const { entry, event } of outcome.offers) this.offerNotice(entry, event);
+    return { offered: outcome.offers.map((offer) => offer.entry.id), expired: outcome.expired };
+  }
+
+  /** The offer itself: one app notification (no WhatsApp, no mail), each device in its own language, opening the event page. */
+  private offerNotice(entry: AgendaWaitEntry, event: AgendaEvent): void {
+    const until = riyadhClock(Date.parse(entry.holdUntil ?? ''));
+    const titleEn = event.en?.title && !/[؀-ۿ]/.test(event.en.title) ? event.en.title : 'the event you are waiting for';
+    const data = { type: 'agenda', screen: `/agenda/${event.id}` };
+    // M297: kind `seat_offer` is fixed — a member who silenced «الفعاليات واللقاءات» still hears that his seat is held.
+    void this.deps.push
+      .notify('seat_offer', entry.contactId, (lang) =>
+        lang === 'en'
+          ? { title: 'A seat is now available', body: `A seat opened at "${titleEn}" and is held for you until ${englishDay(until.day)} at ${until.time}. Confirm your attendance in the app before then.`, data }
+          : { title: 'أصبح مقعدك متاحًا', body: `توفّر مقعد في «${event.title}» وهو محجوز لك حتى ${arabicDay(until.day)} الساعة ${until.time}. أكّد حضورك من التطبيق قبل انتهاء المهلة.`, data },
+      )
+      .catch(() => undefined);
   }
 
   // ── M107: tickets ───────────────────────────────────────────────────────────
@@ -496,9 +801,27 @@ export class AgendaService {
 
   /** The confirmed attendee's ticket: event details plus the QR (a pre-M107 confirmation gets its code here). */
   /** M138: the member's registrations with their events, for «متابعة طلباتي». */
-  async mineRegistrations(contactId: number): Promise<{ registration: AgendaRegistration; event: AgendaEvent | null }[]> {
-    const mine = (await this.loadRegs()).filter((entry) => entry.contactId === contactId);
-    return Promise.all(mine.map(async (registration) => ({ registration, event: await this.event(registration.eventId) })));
+  async mineRegistrations(contactId: number, now = Date.now()): Promise<{ registration: AgendaRegistration | AgendaCancelled; event: AgendaEvent | null; waiting?: WaitlistView }[]> {
+    const [registrations, seats, events] = await Promise.all([this.loadRegs(), this.loadSeats(), this.loadEvents()]);
+    const eventOf = (id: string) => events.find((event) => event.id === id) ?? null;
+    const mine: { registration: AgendaRegistration | AgendaCancelled; event: AgendaEvent | null; waiting?: WaitlistView }[] = registrations
+      .filter((entry) => entry.contactId === contactId)
+      .map((registration) => ({ registration, event: eventOf(registration.eventId) }));
+    // M294: the bookings that were cancelled stay in his timeline, and so does his place in a waiting line.
+    for (const registration of seats.cancelled) if (registration.contactId === contactId) mine.push({ registration, event: eventOf(registration.eventId) });
+    for (const entry of seats.entries) {
+      const event = eventOf(entry.eventId);
+      if (entry.contactId !== contactId || !event || holdOver(entry, now) || eventStartMs(event) <= now) continue;
+      const { line } = AgendaService.seatsOf(event, registrations, seats.entries, now);
+      if (!line.includes(entry)) continue;
+      const waiting = viewOf(entry, line, now);
+      mine.push({
+        registration: { id: entry.id, eventId: entry.eventId, contactId, name: entry.name, phone: entry.phone, email: entry.email, personaLabel: '', attendance: 'hq', member: false, paid: false, paymentId: null, createdAt: entry.createdAt, confirmedAt: entry.offeredAt },
+        event,
+        waiting,
+      });
+    }
+    return mine;
   }
 
   async ticket(contactId: number, eventId: string, now = Date.now()): Promise<AgendaTicket> {
@@ -583,7 +906,8 @@ export class AgendaService {
   // ── dashboard ──────────────────────────────────────────────────────────────
 
   async adminEvents(): Promise<AdminAgendaEvent[]> {
-    const [events, registrations] = await Promise.all([this.loadEvents(), this.loadRegs()]);
+    const [events, registrations, seats] = await Promise.all([this.loadEvents(), this.loadRegs(), this.loadSeats()]);
+    const now = Date.now();
     return events
       .map((event) => {
         const rows = registrations.filter((entry) => entry.eventId === event.id);
@@ -594,6 +918,7 @@ export class AgendaService {
             online: rows.filter((entry) => entry.paid && entry.attendance === 'online').length,
             confirmed: rows.filter((entry) => entry.paid).length,
             awaitingPayment: rows.filter((entry) => !entry.paid).length,
+            waiting: AgendaService.seatsOf(event, registrations, seats.entries, now).line.length,
           },
         };
       })
@@ -648,10 +973,13 @@ export class AgendaService {
       return true;
     });
     if (removed) {
-      await this.mutateRegs((registrations) => {
+      await this.mutateSeats((registrations, seats) => {
         for (let index = registrations.length - 1; index >= 0; index -= 1) {
           if (registrations[index]?.eventId === id) registrations.splice(index, 1);
         }
+        // M294: its waiting line and its cancelled bookings go with it.
+        seats.entries = seats.entries.filter((entry) => entry.eventId !== id);
+        seats.cancelled = seats.cancelled.filter((entry) => entry.eventId !== id);
       });
     }
     return removed;

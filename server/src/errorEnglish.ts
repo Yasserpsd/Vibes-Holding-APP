@@ -157,6 +157,13 @@ export const SENTENCES_EN: Record<string, string> = {
   'سجّلنا حضورك في هذه الفعالية من قبل': 'You are already registered for this event.',
   'التسجيل غير موجود': 'This registration does not exist.',
   'لم يتأكد حضورك في هذه الفعالية بعد': 'Your attendance at this event has not been confirmed yet.',
+  // M294: the seats, the waiting list and the member's own cancel (agenda/service.ts).
+  'اكتملت المقاعد الحضورية لهذه الفعالية، وقائمة الانتظار متاحة في أحدث إصدار من التطبيق': 'The in-person seats for this event are taken. The waiting list is available in the latest version of the app.',
+  'يوجد مقعد متاح الآن، سجّل حضورك مباشرة': 'A seat is available now. Register your attendance directly.',
+  'بدأت هذه الفعالية، ولم تعد قائمة الانتظار متاحة': 'This event has started, and the waiting list is no longer available.',
+  'لا يوجد حجز مؤكد لك في هذه الفعالية': 'You have no confirmed booking for this event.',
+  'هذا الحجز مدفوع، ويُلغى عن طريق إدارة النادي': 'This booking was paid for. It is cancelled through the club management.',
+  'بدأت الفعالية، ولا يمكن إلغاء الحجز الآن': 'The event has started, and the booking can no longer be cancelled.',
   'هذه الورشة غير موجودة': 'This workshop does not exist.',
   'التسجيل في هذه الورشة مغلق حاليًا': 'Registration for this workshop is currently closed.',
   'سجّلنا اهتمامك بهذه الورشة من قبل': 'We already have your interest in this workshop.',
@@ -204,6 +211,9 @@ export const SENTENCES_EN: Record<string, string> = {
   'الحجز غير موجود': 'This booking does not exist.',
   'لا يمكن إلغاء هذا الحجز': 'This booking cannot be cancelled.',
   'لم تؤكد الإدارة هذا الحجز بعد': 'The management has not confirmed this booking yet.',
+  // M294: the waiting list of a full time (hq/service.ts).
+  'أنت في قائمة الانتظار لوقت آخر في هذا اليوم، غادرها أولًا لتنتظر وقتًا غيره': 'You are on the waiting list for another time on this day. Leave it first to wait for a different time.',
+  'هذا الوقت متاح الآن، يمكنك حجزه مباشرة': 'This time is available now. You can book it directly.',
 
   // Interests, news, videos, the store, payments, polls, ratings, profiles, the Projects Bank.
   'اختر اهتمامًا واحدًا على الأقل': 'Choose at least one interest.',
@@ -262,6 +272,14 @@ export const SENTENCES_EN: Record<string, string> = {
   'هذه الميزة حصرية لأعضاء نادي المستثمرين. انضم الآن للاستفادة من جميع مزايا العضوية.': 'This feature is exclusive to Investors Club members. Join now to enjoy all membership benefits.',
   'انتهى رصيدك في بنك المشاريع لهذا العام': 'Your Projects Bank balance for this year has been used up.',
   'رمز الإشعارات غير صالح': 'The notifications token is not valid.',
+  // M295: the members directory and the introduction request (directory/service.ts, directory/routes.ts).
+  'اكتب نبذة قصيرة تظهر في بطاقتك': 'Write a short line that appears on your card.',
+  'هذه البطاقة غير متاحة في دليل الأعضاء': 'This card is not available in the members directory.',
+  'دليل الأعضاء متاح لأصحاب العضوية الفعّالة': 'The members directory is for members with an active membership.',
+  'طلب التعارف متاح لأصحاب العضوية الفعّالة': 'Introduction requests are for members with an active membership.',
+  'سبق أن أرسلت طلب تعارف إلى هذا العضو': 'You have already sent this member an introduction request.',
+  'التعارف بينكما قائم بالفعل': 'You two are already introduced.',
+  'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»': 'This member has sent you an introduction request. You can answer it from "Introduction requests".',
 };
 
 /** Sentences that carry a number: the same sentence in English, with the number as it came. */
@@ -269,6 +287,8 @@ export const PATTERNS_EN: [pattern: RegExp, english: (match: RegExpMatchArray) =
   [/^رصيد ساعاتك السنوي لا يكفي: المتبقي (\d+) من (\d+) ساعة$/, (m) => `Your annual hours balance is not enough: ${m[1]} of ${m[2]} hours left.`],
   [/^يتاح سحب الأرباح بعد اكتمال (\d+) أعضاء مسدّدين لرسوم العضوية عبر رمزك، وعدد المسدّدين لديك الآن (\d+)$/, (m) => `Payouts open once ${m[1]} referred members have paid the membership fee; you have ${m[2]} so far.`],
   [/^اختر (\d+) اهتمامات كحد أقصى$/, (m) => `Choose at most ${m[1]} interests.`],
+  // M298: the follow limit of the Projects Bank (projectsBank/follow.ts).
+  [/^يمكنك متابعة (\d+) مشروعًا كحد أقصى\. ألغِ متابعة مشروع لتتابع غيره\.$/, (m) => `You can follow at most ${m[1]} projects. Unfollow one to follow another.`],
   [/^انتظر (\d+) ثانية قبل طلب رمز جديد$/, (m) => `Wait ${m[1]} seconds before asking for a new code.`],
   [/^انتظر (\d+) ثانية ثم اطلب رمزًا جديدًا$/, (m) => `Wait ${m[1]} seconds, then ask for a new code.`],
   [/^الرمز غير صحيح، باقي (\d+) محاولات$/, (m) => `The code is not correct; ${m[1]} attempts left.`],
@@ -281,6 +301,8 @@ export const PATTERNS_EN: [pattern: RegExp, english: (match: RegExpMatchArray) =
   [/^القيمة أكبر من المسموح، الحد الأقصى: ([\d.]+)$/, (m) => `The value is too high; the limit is ${m[1]}.`],
   [/^النص أقصر من المطلوب، الحد الأدنى للأحرف: (\d+)$/, (m) => `The text is too short; write at least ${m[1]} characters.`],
   [/^القيمة أقل من المسموح، الحد الأدنى: ([\d.]+)$/, (m) => `The value is too low; the minimum is ${m[1]}.`],
+  // M295: the daily limit of introduction requests (directory/service.ts).
+  [/^بلغت الحد اليومي لطلبات التعارف وهو (\d+)\. يمكنك إرسال طلبات جديدة غدًا$/, (m) => `You have reached the daily limit of ${m[1]} introduction requests. You can send new ones tomorrow.`],
 ];
 
 /** The general sentence of a code, for an Arabic sentence that has no twin above. */

@@ -24,6 +24,7 @@ import {
   fromPayment,
   fromPersona,
   fromProfile,
+  fromHqWaiting,
   fromPublicVisit,
   fromWorkshop,
   type LedgerEntry,
@@ -132,9 +133,11 @@ export class RequestsService {
       this.safe('ledger', async () => (await this.load()).filter((entry) => entry.contactId === contactId).map(fromLedger)),
       this.safe('card', async () => (await sources.card?.allMine(contactId))?.map(fromCard) ?? []),
       this.safe('hq', async () => (await sources.hq?.history(contactId))?.map((visit) => fromPublicVisit(visit, contactId)) ?? []),
+      // M294: his places in the waiting lines of full HQ times.
+      this.safe('hqWaiting', async () => (await sources.hq?.myWaiting(contactId))?.map((entry) => fromHqWaiting(entry, contactId)) ?? []),
       this.safe('forms', async () => (await sources.forms?.mine(contactId))?.map(fromForm) ?? []),
       this.safe('workshops', async () => (await sources.workshops?.mine(contactId))?.map(fromWorkshop) ?? []),
-      this.safe('agenda', async () => (await sources.agenda?.mineRegistrations(contactId))?.map(({ registration, event }) => fromAgenda(registration, event)) ?? []),
+      this.safe('agenda', async () => (await sources.agenda?.mineRegistrations(contactId))?.map(({ registration, event, waiting }) => fromAgenda(registration, event, waiting)) ?? []),
       this.safe('persona', async () => (await sources.persona?.allMine(contactId))?.map(fromPersona) ?? []),
       this.safe('profile', async () => {
         const profile = await sources.profiles?.mine(contactId);

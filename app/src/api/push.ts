@@ -20,3 +20,13 @@ export const companionApi = {
   tips: () => apiRequest<{ tips: CompanionTip[] }>('GET', '/api/companion/tips'),
   setMuted: (muted: boolean) => apiRequest<{ muted: boolean }>('PUT', '/api/companion/me', { body: { muted } }),
 };
+
+// M297 «إعدادات الإشعارات»: the kinds of app notification this ACCOUNT hears (server/src/push/prefs.ts). The server
+// lists the kinds in order; a kind this bundle has no wording for is simply not shown (it stays on).
+export type PushPrefs = { kinds: { key: string; on: boolean }[] };
+
+export const pushPrefsApi = {
+  get: () => apiRequest<PushPrefs>('GET', '/api/push/prefs'),
+  /** Only the switches that moved. */
+  set: (kinds: Record<string, boolean>) => apiRequest<PushPrefs>('PUT', '/api/push/prefs', { body: { kinds } }),
+};
