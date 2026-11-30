@@ -5,16 +5,18 @@ import type { KV } from '../store.js';
 /**
  * M31: votes of the «استفتاء» posts. The poll itself (question, options, closing moment) lives on
  * its post; this keeps one small document per poll — who chose what. A member votes once and his
- * choice is final (the owner's rule, 2026-09-23: «لو اخترت اختيار مينفعش اغيره»). Counts reach a
+ * choice is final (the owner's rule, 2026-09-23: «لو اخترت اختيار مينفعش اغيره»). The shares reach a
  * voter only after he voted (and only when the poll shows its results); the dashboard always sees them.
+ * Owner, 2026-11-30 («يظهر بس النسبة المئوية ولكن ميظهرش كام شخص»): HOW MANY voted never leaves the
+ * dashboard — a member's response carries whole percentages only, `votes` and `totalVotes` stay null.
  */
 export const pollVotesKey = (postId: string) => `polls:votes:${postId}`;
 
 type VotesDoc = { votes: Record<string, string> };
 
-/** The poll as one viewer sees it: counts stay null until he may read them. */
+/** The poll as one viewer sees it: `percent` stays null until he may read the results; the counts are the dashboard's alone. */
 export type PollView = {
-  options: { id: string; label: string; votes: number | null }[];
+  options: { id: string; label: string; votes: number | null; percent: number | null }[];
   closesAt: string | null;
   closed: boolean;
   resultsVisible: boolean;
@@ -76,8 +78,19 @@ export class PollsService {
     return { counts, total };
   }
 
+  /** Whole percentages that add up to 100 (largest remainder); all zero while nobody voted. */
+  static shares(counts: number[]): number[] {
+    const total = counts.reduce((sum, count) => sum + count, 0);
+    if (total <= 0) return counts.map(() => 0);
+    const exact = counts.map((count) => (count * 100) / total);
+    const shares = exact.map(Math.floor);
+    const order = exact.map((value, index) => ({ index, rest: value - Math.floor(value) })).sort((a, b) => b.rest - a.rest || a.index - b.index);
+    for (let left = 100 - shares.reduce((sum, share) => sum + share, 0), at = 0; left > 0; left -= 1, at += 1) shares[order[at % order.length]!.index]! += 1;
+    return shares;
+  }
+
   /**
-   * The poll block a response carries. A voter reads the counts after his vote when the poll shows
+   * The poll block a response carries. A voter reads the shares after his vote when the poll shows
    * its results, everyone reads them once it closed (still only when it shows them); the dashboard
    * (`admin`) always reads them.
    */
@@ -87,13 +100,15 @@ export class PollsService {
     const closed = pollClosed(poll, now);
     const myVote = contactId === null ? null : ((await this.load(post.id))[String(contactId)] ?? null);
     const open = admin || (poll.resultsVisible && (myVote !== null || closed));
-    const { counts, total } = open ? await this.results(post.id, poll) : { counts: {}, total: 0 };
+    const { counts, total } = open ? await this.results(post.id, poll) : { counts: {} as Record<string, number>, total: 0 };
+    const shares = PollsService.shares(poll.options.map((option) => counts[option.id] ?? 0));
     return {
-      options: poll.options.map((option) => ({ id: option.id, label: option.label, votes: open ? (counts[option.id] ?? 0) : null })),
+      // The counts are for the dashboard only; everyone else reads the share and nothing that tells how many voted.
+      options: poll.options.map((option, index) => ({ id: option.id, label: option.label, votes: admin ? (counts[option.id] ?? 0) : null, percent: open ? (shares[index] ?? 0) : null })),
       closesAt: poll.closesAt,
       closed,
       resultsVisible: poll.resultsVisible,
-      totalVotes: open ? total : null,
+      totalVotes: admin ? total : null,
       myVote,
     };
   }

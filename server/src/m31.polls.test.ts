@@ -100,7 +100,10 @@ test('the feed shows the poll without counts; a vote answers with them and is fi
   assert.equal(poll.kind, 'poll');
   assert.equal(poll.poll.myVote, null);
   assert.equal(poll.poll.totalVotes, null);
-  for (const option of poll.poll.options) assert.equal(option.votes, null);
+  for (const option of poll.poll.options) {
+    assert.equal(option.votes, null);
+    assert.equal(option.percent, null);
+  }
 
   assert.equal((await send('POST', `/api/posts/${pollId}/vote`, { optionId: optionIds[0] })).statusCode, 401);
   assert.equal((await send('POST', `/api/posts/${pollId}/vote`, { optionId: 'no-such' }, investor.token)).statusCode, 400);
@@ -108,7 +111,11 @@ test('the feed shows the poll without counts; a vote answers with them and is fi
   const voted = await send('POST', `/api/posts/${pollId}/vote`, { optionId: optionIds[0] }, investor.token);
   assert.equal(voted.statusCode, 200, voted.body);
   assert.equal(voted.json().poll.myVote, optionIds[0]);
-  assert.equal(voted.json().poll.totalVotes, 1);
+  // Owner, 2026-11-30: a member reads the shares only — how many voted never leaves the dashboard.
+  assert.equal(voted.json().poll.totalVotes, null);
+  const votedOptions = voted.json().poll.options as { id: string; votes: number | null; percent: number }[];
+  assert.ok(votedOptions.every((option) => option.votes === null), 'no count reaches the voter');
+  assert.deepEqual(votedOptions.map((option) => option.percent), votedOptions.map((option) => (option.id === optionIds[0] ? 100 : 0)));
 
   // The vote is final: a second attempt is refused and the numbers stand.
   const again = await send('POST', `/api/posts/${pollId}/vote`, { optionId: optionIds[1] }, investor.token);
@@ -116,9 +123,10 @@ test('the feed shows the poll without counts; a vote answers with them and is fi
   assert.equal(again.json().error.code, 'already_voted');
   const standing = (await get(`/api/posts/${pollId}`, investor.token)).json().post.poll;
   assert.equal(standing.myVote, optionIds[0]);
-  assert.equal(standing.totalVotes, 1);
-  const counts = Object.fromEntries(standing.options.map((option: { id: string; votes: number }) => [option.id, option.votes])) as Record<string, number>;
-  assert.deepEqual([counts[optionIds[0] ?? ''], counts[optionIds[1] ?? '']], [1, 0]);
+  assert.equal(standing.totalVotes, null);
+  const shares = Object.fromEntries(standing.options.map((option: { id: string; percent: number }) => [option.id, option.percent])) as Record<string, number>;
+  assert.deepEqual([shares[optionIds[0] ?? ''], shares[optionIds[1] ?? '']], [100, 0]);
+  assert.ok(standing.options.every((option: { votes: number | null }) => option.votes === null), 'no count beside the share');
 
   // A member who has not voted still sees no numbers.
   const other = (await get(`/api/posts/${pollId}`, neutral.token)).json().post;
@@ -165,7 +173,8 @@ test('a closed poll takes no vote; hidden results stay the dashboard’s alone',
   assert.equal(refused.json().error.code, 'poll_closed');
   const seen = (await get(`/api/posts/${closedId}`, investor.token)).json().post.poll;
   assert.equal(seen.closed, true);
-  assert.equal(seen.totalVotes, 0, 'a closed poll shows its numbers');
+  assert.equal(seen.totalVotes, null, 'a closed poll never tells how many voted');
+  assert.ok(seen.options.every((option: { votes: number | null; percent: number | null }) => option.votes === null && option.percent === 0), 'a closed poll shows its shares');
 
   const hidden = await send(
     'POST',
@@ -178,6 +187,7 @@ test('a closed poll takes no vote; hidden results stay the dashboard’s alone',
   const voted = await send('POST', `/api/posts/${hiddenId}/vote`, { optionId: hiddenOption }, investor.token);
   assert.equal(voted.json().poll.myVote, hiddenOption);
   assert.equal(voted.json().poll.totalVotes, null, 'hidden results never reach the voter');
+  assert.ok(voted.json().poll.options.every((option: { votes: number | null; percent: number | null }) => option.votes === null && option.percent === null));
   const admin = (await get('/api/admin/posts', adminToken)).json().posts.find((entry: { id: string }) => entry.id === hiddenId);
   assert.equal(admin.pollResults.totalVotes, 1);
 });

@@ -33,7 +33,7 @@ export type Post = {
 };
 
 /** M31: «استفتاء» — one changeable vote per member until it closes (server: polls/service.ts view). */
-export type PollOption = { id: string; label: string; votes: number | null };
+export type PollOption = { id: string; label: string; votes: number | null; /** Whole share 0–100, null while the results are closed to this viewer. How many voted never reaches the app. */ percent?: number | null };
 export type Poll = {
   options: PollOption[];
   closesAt: string | null;

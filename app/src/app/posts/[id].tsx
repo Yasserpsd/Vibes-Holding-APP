@@ -151,7 +151,8 @@ function PollCard({ postId, initial }: { postId: string; initial: Poll }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const showCounts = poll.totalVotes !== null;
+  // Owner, 2026-11-30: the member reads each option's share only, never how many voted.
+  const showCounts = poll.options.some((option) => typeof option.percent === 'number');
   // Choosing is open only before the member's one final vote and before the close.
   const canChoose = Boolean(me) && !poll.closed && poll.myVote === null;
 
@@ -178,8 +179,7 @@ function PollCard({ postId, initial }: { postId: string; initial: Poll }) {
       {poll.options.map((option, index) => {
         const mine = option.id === poll.myVote;
         const picked = canChoose && option.id === selected;
-        const votes = option.votes ?? 0;
-        const share = showCounts && (poll.totalVotes ?? 0) > 0 ? votes / (poll.totalVotes as number) : 0;
+        const share = showCounts ? (option.percent ?? 0) / 100 : 0;
         return (
           <PressScale
             key={option.id}
@@ -228,7 +228,6 @@ function PollCard({ postId, initial }: { postId: string; initial: Poll }) {
         {[
           canChoose ? t('poll.finalHint') : null,
           me && poll.myVote !== null ? t('poll.votedFinal') : null,
-          showCounts ? t('poll.total', { count: poll.totalVotes ?? 0 }) : null,
           me && poll.myVote !== null && !showCounts ? t('poll.votedHidden') : null,
           poll.closed ? t('poll.closed') : poll.closesAt ? t('poll.closesAt', { date: formatEventDate(poll.closesAt) }) : null,
         ]

@@ -83,7 +83,7 @@ export type PostEvent = { date: string; place: string; onlineUrl: string | null 
 /** M31: a poll's stored shape, its editor input (existing options keep their id so votes survive), and its counts. */
 export type PostPoll = { options: { id: string; label: string }[]; closesAt: string | null; resultsVisible: boolean };
 export type PostPollInput = { options: { id?: string; label: string }[]; closesAt: string | null; resultsVisible: boolean };
-export type PollResults = { options: { id: string; label: string; votes: number | null }[]; closesAt: string | null; closed: boolean; resultsVisible: boolean; totalVotes: number | null; myVote: string | null };
+export type PollResults = { options: { id: string; label: string; votes: number | null; percent?: number | null }[]; closesAt: string | null; closed: boolean; resultsVisible: boolean; totalVotes: number | null; myVote: string | null };
 /** M29: everyone, one persona, or one member («رسالة Admin»). `name` is only the shown label. */
 export type PostPersona = 'neutral' | 'entrepreneur' | 'investor';
 /** M273: «مدفوع» = the annual membership is active now; «لم يدفع» = never paid or expired. Alone, or narrowing one category. */
