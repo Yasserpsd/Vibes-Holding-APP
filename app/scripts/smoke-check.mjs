@@ -1,6 +1,8 @@
 // M290: the pre-build smoke check. Drives the debug app on the Android emulator through the five things a store
 // build must never break: cold start, quick sign-up, staying signed in, a management message opened from a cold
 // start, and the failed-screen buttons. How to start everything it needs: docs/PROJECT_BRIEF.md, «M290».
+// Steps 6 and 7 came with M291 and M292; steps 8–10 (2026-11-30) are the member screens: the directory and an
+// introduction, the waiting list / own cancel / guest ticket, and the membership recap.
 //
 //   npm run smoke               the check (emulator up, debug APK installed, Metro on 8081, the API below running)
 //   npm run smoke -- --server   the local mock API on port 3009 for it (the `server-mock` launch entry plus a WhatsApp
@@ -247,9 +249,16 @@ async function runCheck() {
   const link = (route) => shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', `${cfg.scheme}://${route}`, pkg);
   const home = (nodes) => has(nodes, ar['tabs.home'], pkg) && has(nodes, ar['tabs.account'], pkg) && !has(nodes, ar['quick.submit'], pkg);
 
+  /** `SMOKE_STEPS=1,2,8`: only these steps run, to work on one step. Such a run is never a pass (exit code 1). */
+  const only = (process.env.SMOKE_STEPS ?? '').split(',').map((part) => part.trim()).filter(Boolean);
   /** `needs`: the numbers of the steps this one stands on; it is NOT RUN unless each of them passed. */
   const step = async (name, run, needs = []) => {
     const number = name.split(' ')[0];
+    if (only.length && !only.includes(number)) {
+      results.push({ name, verdict: 'SKIPPED' });
+      console.log(`SKIPPED  ${name} — not in SMOKE_STEPS`);
+      return;
+    }
     const missing = needs.find((need) => !passed.has(need));
     if (missing) {
       results.push({ name, verdict: 'NOT RUN' });
@@ -544,10 +553,229 @@ async function runCheck() {
     ['2'],
   );
 
+  // ---- Steps 8–10 (2026-11-30): the member screens of M294, M295, M299, M301 and M305. They stand on the account of
+  // step 2, to which the check gives a membership through the dashboard API, and on ONE helper member it registers
+  // itself. A run therefore makes four accounts; the API takes six sign-ups per 15 minutes, so a second run right
+  // after the first needs the API restarted. ----
+  const hideKeyboard = async () => {
+    if (!shell('dumpsys', 'input_method').includes('mInputShown=true')) return;
+    shell('input', 'keyevent', '4');
+    await sleep(900);
+  };
+  const fieldsOn = (nodes) => nodes.filter((node) => node.pkg === pkg && node.cls.endsWith('EditText')).sort((a, b) => a.top - b.top);
+  /** Scrolls to the node `test` gives, then lifts it clear of the tab bar and the development banner before a tap. */
+  const reach = async (what, test, swipes = 8) => {
+    let hit = await scrollTo(what, test, swipes);
+    if (hit.found.y > 1950) {
+      shell('input', 'swipe', '540', '1500', '540', '1050', '350');
+      await sleep(900);
+      hit = await waitFor(what, test, 20);
+    }
+    return hit;
+  };
+  const digits = phone.replace(/^0/, '');
+  const endsWithNumber = (value) => String(value ?? '').replace(/\D/g, '').endsWith(digits);
+
+  /** One time per run: a 20-day membership for the account of step 2 (inside the recap's last 30 days) and the helper member. */
+  const memberStage = () =>
+    (state.stage ||= (async () => {
+      state.token ||= await adminToken(stamp, config.testCode);
+      const listed = await api('GET', `/api/admin/accounts?q=${phone}`, null, state.token);
+      const mine = (listed.items ?? []).find((item) => endsWithNumber(item.phone));
+      if (!mine) throw new StepFailed(`the dashboard lists no account with the number ${phone}`);
+      await api('POST', `/api/admin/accounts/${mine.id}/grant`, { action: 'activate', days: 20, confirm: true }, state.token);
+      const helper = { name: 'خالد العتيبي', country: 'sa', phone: `05529${stamp}`, email: `smoke.b.${stamp}@gmail.com`, password: `Smoke-${stamp}-${Math.random().toString(36).slice(2, 10)}`, persona: 'investor', jobTitle: 'مستثمر في التقنية المالية' };
+      const registered = await api('POST', '/api/auth/register', helper);
+      const signed = await api('POST', '/api/auth/verify', { pendingToken: registered.pendingToken, code: config.testCode });
+      await api('POST', `/api/admin/accounts/${signed.me.id}/grant`, { action: 'activate', days: 365, confirm: true }, state.token);
+      // M295b: a number passes at an acceptance only once it is proven on WhatsApp, so the helper proves his.
+      const asked = Date.now();
+      const proof = await api('POST', '/api/me/phone/confirm', {}, signed.token);
+      let code = null;
+      for (let turn = 0; turn < 25 && !code; turn += 1) {
+        await sleep(600);
+        code = whatsappCode(helper.phone, asked);
+      }
+      if (!code) throw new StepFailed(`no WhatsApp code was sent to the helper member ${helper.phone}`);
+      await api('POST', '/api/me/phone/verify', { stepToken: proof.stepToken, code }, signed.token);
+      const card = await api('PUT', '/api/directory/me', { headline: 'أبحث عن شراكات في التقنية المالية والمدفوعات', interests: [], share: { email: false } }, signed.token);
+      if (!card.listed || !card.numberPasses) throw new StepFailed(`the helper's card was not listed with a passing number: ${JSON.stringify({ listed: card.listed, numberPasses: card.numberPasses })}`);
+      // The app still holds the account as it was before the membership: a cold start reads it again.
+      coldStart();
+      await waitFor('the home after the membership was given', (nodes) => home(nodes), 120);
+      return { helper: { ...helper, token: signed.token, cardToken: String(card.card?.url ?? '').split('/c/')[1] ?? '' } };
+    })());
+
+  // M295 + M295b: «بطاقتي» → the list → a card → «طلب تعارف» → the accept dialog → both sides → the QR link.
+  await step(
+    '8 members directory and introduction',
+    async () => {
+      const { helper } = await memberStage();
+      const D = (key) => ar[`directory.${key}`];
+      const notes = [];
+      link('directory/me');
+      const form = await waitFor(`the form of «${D('me.title')}»`, (nodes) => (has(nodes, D('me.headline'), pkg) ? fieldsOn(nodes)[0] : null), 90);
+      tap(form.found);
+      await sleep(1500);
+      const line = await typeName('أبحث عن فرص شراكة في المشاريع الناشئة', 'Looking for new partnerships', notes);
+      await hideKeyboard();
+      // The sentence about the number must be in sight above the button, never behind a tap (M295b).
+      const save = await reach(`«${D('me.numberNote')}» above «${D('me.save')}»`, (nodes) => (written(nodes, D('me.numberNote'), pkg) ? written(nodes, D('me.save'), pkg) : null), 6);
+      const note = written(save.nodes, D('me.numberNote'), pkg);
+      tap(save.found);
+      await sleep(3000);
+      link('directory/me');
+      const qr = await waitFor(`the saved card with its QR («${D('qr.label')}»)`, (nodes) => nodes.find((node) => node.pkg === pkg && node.desc === clean(D('qr.label')) && node.w >= 300 && node.h >= 300), 60);
+
+      link('directory');
+      const row = await waitFor(`«${helper.name}» in the list`, (nodes) => written(nodes, helper.name, pkg), 60);
+      tap(row.found);
+      const ask = await waitFor(`his card with «${D('ask.numberNote')}» and «${D('card.ask')}»`, (nodes) => (written(nodes, D('ask.numberNote'), pkg) && has(nodes, helper.jobTitle, pkg) ? written(nodes, D('card.ask'), pkg) : null), 40);
+      tap(ask.found);
+      await waitFor(`«${D('ask.done')}»`, (nodes) => has(nodes, D('ask.done'), pkg), 30);
+
+      // The helper declines without a word and then asks himself: the declined request must still read «بانتظار الرد».
+      const sent = (await api('GET', '/api/directory/requests', null, helper.token)).incoming.find((request) => request.state === 'pending');
+      if (!sent) throw new StepFailed('the request sent from the app did not reach the other member');
+      await api('POST', `/api/directory/requests/${sent.id}/decline`, {}, helper.token);
+      const word = `طلب فحص ${stamp}`;
+      await api('POST', '/api/directory/requests', { to: sent.member.id, note: word, share: { email: false } }, helper.token);
+      link('directory/requests');
+      const waiting = (nodes) => nodes.filter((node) => node.pkg === pkg && node.text === clean(D('requests.pending'))).length;
+      const inbox = await waitFor(`his request «${word}» with «${D('requests.accept')}», and the declined one still «${D('requests.pending')}»`, (nodes) => (has(nodes, word, pkg) && waiting(nodes) >= 2 ? written(nodes, D('requests.accept'), pkg) : null), 60);
+      tap(inbox.found);
+      const passes = D('requests.acceptPasses').replace('{name}', helper.name).replace('{what}', D('share.yourWhatsapp'));
+      const dialog = await waitFor(`the dialog «${D('requests.acceptTitle')}» saying «${passes}»`, (nodes) => (has(nodes, D('requests.acceptTitle'), pkg) && has(nodes, passes, pkg) ? nodes.find((node) => node.pkg === pkg && node.cls.endsWith('TextView') && node.text === clean(D('requests.accept'))) : null), 30);
+      tap(dialog.found);
+      const after = await waitFor(`«${D('requests.accepted')}» with «${D('requests.whatsapp')}»`, (nodes) => (has(nodes, D('requests.accepted'), pkg) && waiting(nodes) >= 1 ? written(nodes, D('requests.whatsapp'), pkg) : null), 40);
+      // The other side as the server tells it to the helper: accepted, this account's number, and no e-mail (nobody ticked it).
+      const his = (await api('GET', '/api/directory/requests', null, helper.token)).outgoing.find((request) => request.state === 'accepted');
+      if (!his || !endsWithNumber(his.contact?.whatsapp)) throw new StepFailed(`the helper was not given this account's number after the acceptance: ${JSON.stringify(his?.contact ?? null)}`);
+      if (his.contact.email) throw new StepFailed('an e-mail passed though nobody ticked it');
+
+      link(`directory/card/${helper.cardToken}`);
+      await waitFor(`his card by its QR link with «${D('card.accepted')}»`, (nodes) => (written(nodes, helper.name, pkg) && has(nodes, D('card.accepted'), pkg) ? written(nodes, D('requests.whatsapp'), pkg) : null), 40);
+      return `«بطاقتي»: line «${line}», «${D('me.numberNote')}» ${size(note)} in sight above «${D('me.save')}», saved → QR ${size(qr.found)} · list → «${helper.name}» → «${D('card.ask')}» → «${D('ask.done')}» · silent decline: still «${D('requests.pending')}» · dialog «${passes}» → «${D('requests.accepted')}» + «${D('requests.whatsapp')}» ${size(after.found)}; the helper received ${his.contact.whatsapp} and no e-mail · QR link → «${D('card.accepted')}»${notes.length ? ` [${notes.join('; ')}]` : ''}`;
+    },
+    ['2'],
+  );
+
+  // M294 + M301: a full event's waiting list, the member's own cancel of a no-fee seat, a guest and the guest's ticket.
+  await step(
+    '9 waiting list, own cancel, guest ticket',
+    async () => {
+      const { helper } = await memberStage();
+      const A = (key) => ar[`agenda.${key}`];
+      const notes = [];
+      const day = (ahead) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
+      const make = async (title, seats, ahead) => (await api('POST', '/api/admin/agenda', { title: `${title} ${stamp}`, blurb: 'فعالية من فحص ما قبل البناء.', date: day(ahead), time: '19:00', endTime: '21:00', place: 'مقر النادي بالرياض', mode: 'hq', feeSar: 0, seats, open: true }, state.token)).event;
+      const sheet = async (id) => api('GET', `/api/admin/agenda/${id}/registrations`, null, state.token);
+      const full = await make('ملتقى فحص قائمة الانتظار', 1, 6);
+      const open = await make('لقاء فحص دعوة الضيف', 0, 8);
+      await api('POST', `/api/agenda/${full.id}/register`, { attendance: 'hq' }, helper.token);
+
+      link(`agenda/${full.id}`);
+      const join = await waitFor(`«${A('full')}» with «${A('joinWaitlist')}»`, (nodes) => (has(nodes, full.title, pkg) && has(nodes, A('full'), pkg) ? written(nodes, A('joinWaitlist'), pkg) : null), 90);
+      tap(join.found);
+      const place = A('waiting').replace('{place}', '1');
+      await waitFor(`«${place}» with «${A('leaveWaitlist')}»`, (nodes) => has(nodes, place, pkg) && written(nodes, A('leaveWaitlist'), pkg), 40);
+      const line = (await sheet(full.id)).waitlist ?? [];
+      if (!line.some((entry) => endsWithNumber(entry.phone))) throw new StepFailed(`the dashboard's waiting list of the full event does not hold ${phone}: ${JSON.stringify(line).slice(0, 200)}`);
+
+      link(`agenda/${open.id}`);
+      const booked = (nodes) => (has(nodes, A('confirmed'), pkg) && written(nodes, A('guestInvite'), pkg) ? written(nodes, A('cancelBooking'), pkg) : null);
+      const book = async () => {
+        const button = await waitFor(`«${A('confirmAttendance')}» on «${open.title}»`, (nodes) => (has(nodes, open.title, pkg) ? written(nodes, A('confirmAttendance'), pkg) : null), 90);
+        tap(button.found);
+        return await waitFor(`«${A('confirmed')}» with «${A('guestInvite')}» and «${A('cancelBooking')}»`, booked, 40);
+      };
+      const seat = await book();
+      // His own cancel of a seat he paid nothing for: Android's own dialog, then the sentence and the booking button again.
+      tap(seat.found);
+      const sure = await waitFor(`the question «${A('cancelConfirm')}»`, (nodes) => (has(nodes, A('cancelConfirm')) ? nodes.find((node) => node.cls.endsWith('Button') && node.text === clean(A('cancelBooking'))) : null), 30);
+      tap(sure.found);
+      await waitFor(`«${A('cancelDone')}»`, (nodes) => has(nodes, A('cancelDone'), pkg) && written(nodes, A('confirmAttendance'), pkg), 40);
+      const gone = (await sheet(open.id)).cancelled ?? [];
+      if (!gone.some((entry) => endsWithNumber(entry.phone) && entry.cancelledBy === 'member')) throw new StepFailed(`the dashboard does not list the member's own cancel: ${JSON.stringify(gone).slice(0, 200)}`);
+
+      // Booked again, then a guest: the request, the team's approval through the dashboard API, the guest's ticket.
+      const again = await book();
+      tap(written(again.nodes, A('guestInvite'), pkg));
+      const form = await waitFor('the guest form', (nodes) => (fieldsOn(nodes).length >= 2 && written(nodes, A('guestSend'), pkg) ? fieldsOn(nodes)[0] : null), 30);
+      tap(form.found);
+      await sleep(1500);
+      const guest = await typeName('ماجد الحربي', 'Majed Alharbi', notes);
+      await hideKeyboard();
+      const mobile = await waitFor('the guest mobile field', (nodes) => fieldsOn(nodes)[1], 20);
+      tap(mobile.found);
+      await sleep(1200);
+      typeLatin('0556677889');
+      await sleep(700);
+      await hideKeyboard();
+      const send = await reach(`«${A('guestSend')}»`, (nodes) => written(nodes, A('guestSend'), pkg), 4);
+      tap(send.found);
+      const pending = A('guestPending').replace('{name}', guest);
+      await waitFor(`«${pending}»`, (nodes) => has(nodes, pending, pkg), 40);
+      const asked = ((await sheet(open.id)).guests ?? []).find((entry) => endsWithNumber(entry.hostPhone) && entry.state === 'pending');
+      if (!asked) throw new StepFailed('the dashboard lists no pending guest request of this account');
+      await api('POST', `/api/admin/agenda/${open.id}/guests/${asked.id}/decision`, { approve: true }, state.token);
+      // The page keeps its copy for some seconds: it is opened again until it tells the approval.
+      const approved = A('guestApproved').replace('{name}', guest);
+      let ticket = null;
+      for (let turn = 0; turn < 8 && !ticket; turn += 1) {
+        link(`agenda/${open.id}`);
+        ticket = await waitFor(`«${approved}» with «${A('guestTicket')}»`, (nodes) => (has(nodes, approved, pkg) ? written(nodes, A('guestTicket'), pkg) : null), 9).catch((error) => {
+          if (!(error instanceof StepFailed) || error.message.includes('crash screen')) throw error;
+          return null;
+        });
+      }
+      if (!ticket) throw new StepFailed(`«${approved}» did not appear on the event page within 70s of the approval. On screen: ${shown(readScreen() ?? [], pkg)}`);
+      tap(ticket.found);
+      const code = await waitFor(`the guest's ticket («${ar['ticket.guestKind']}», «${guest}», its barcode)`, (nodes) => (has(nodes, ar['ticket.guestKind'], pkg) && has(nodes, guest, pkg) && has(nodes, ar['ticket.guestOf'], pkg) ? nodes.find((node) => node.pkg === pkg && node.desc === clean(ar['ticket.qr']) && node.w >= 300) : null), 40);
+      return `full event → «${A('joinWaitlist')}» → «${place}», on the dashboard's list too · «${open.title}»: «${A('confirmed')}» → «${A('cancelBooking')}» → «${A('cancelDone')}» (dashboard: cancelled by the member) → booked again → guest «${guest}» → «${pending}» → approved through the dashboard API → «${approved}» → «${ar['ticket.guestKind']}» with its barcode ${size(code.found)}${notes.length ? ` [${notes.join('; ')}]` : ''}`;
+    },
+    ['2'],
+  );
+
+  // M299 + M305: «حصاد عضويتك» inside the last 30 days, the year page's own sentence for a young membership, the door on the membership page.
+  await step(
+    '10 membership recap',
+    async () => {
+      const { helper } = await memberStage();
+      const R = (key) => ar[`membership.recap.${key}`];
+      link('recap');
+      const ends = R('endsOn').split('{date}')[0].trim();
+      const top = await waitFor(`«${R('title')}» with «${R('lead')}» and «${ends} …»`, (nodes) => (written(nodes, R('lead'), pkg) ? nodes.find((node) => node.pkg === pkg && node.text.startsWith(ends) && node.w >= 60) : null), 90);
+      // Each line is a number beside its words; a zero is never drawn, so an account with nothing reads the empty sentence.
+      const told = (nodes) =>
+        ['meetups', 'hqVisits', 'hqHours', 'partnerships', 'projects', 'services', 'days'].flatMap((key) => {
+          const words = written(nodes, R(`line.${key}`), pkg);
+          const number = words ? nodes.find((node) => node.pkg === pkg && /^[\d,]+$/.test(node.text) && Math.abs(node.y - words.y) < 60) : null;
+          return number ? [`${number.text} ${words.text}`] : [];
+        });
+      const lines = told(top.nodes);
+      if (!lines.length && !has(top.nodes, R('empty'), pkg)) throw new StepFailed(`the recap shows neither a number nor «${R('empty')}»: ${shown(top.nodes, pkg)}`);
+      const renew = await scrollTo(`«${R('renew')}» under the recap`, (nodes) => written(nodes, R('renew'), pkg), 5);
+
+      link('recap?view=year');
+      const young = ar['membership.year.unavailable'];
+      await waitFor(`«${young}»`, (nodes) => written(nodes, young, pkg), 60);
+
+      link('membership');
+      const left = ar['membership.daysLeft'].split('{days}')[0].trim();
+      const page = await waitFor(`the membership page with «${left} …» and the door «${R('title')}»`, (nodes) => (has(nodes, R('door'), pkg) ? nodes.find((node) => node.pkg === pkg && node.text.startsWith(left)) : null), 90);
+      // The renewal card needs the store's own key and offer: the mock API serves no key, so what it serves is told, not judged.
+      const store = await api('GET', '/api/membership/store', null, helper.token).catch(() => null);
+      return `recap: «${top.found.text}», ${lines.length ? lines.join(' · ') : `«${R('empty')}»`}, «${R('renew')}» ${size(renew.found)} · year page for a 20-day membership: «${young}» · membership page: «${page.found.text}» with the door «${R('door')}» · RENEWAL CARD NOT COVERED (${store?.apiKeys?.android ? 'the store itself does not answer on the emulator' : 'this API serves no store key, so the app draws no store card for an active member'})`;
+    },
+    ['2'],
+  );
+
   if (clipboardBefore) hostClipboard(clipboardBefore);
   if (closedPopups.length) console.log(`NOTE     popups closed on the way: ${closedPopups.map((title) => `«${title}»`).join(', ')}`);
+  const skipped = results.filter((result) => result.verdict === 'SKIPPED').length;
   const failed = results.filter((result) => result.verdict !== 'PASS').length;
-  console.log(`${failed ? 'SMOKE CHECK FAILED' : 'SMOKE CHECK PASSED'} — ${results.map((result) => `${result.name.split(' ')[0]}:${result.verdict}`).join('  ')} — ${Math.round((Date.now() - started) / 1000)}s`);
+  console.log(`${skipped && failed === skipped ? 'PARTIAL RUN, NOT A PASS (SMOKE_STEPS)' : failed ? 'SMOKE CHECK FAILED' : 'SMOKE CHECK PASSED'} — ${results.map((result) => `${result.name.split(' ')[0]}:${result.verdict}`).join('  ')} — ${Math.round((Date.now() - started) / 1000)}s`);
   return failed ? 1 : 0;
 }
 

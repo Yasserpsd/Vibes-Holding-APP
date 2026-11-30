@@ -405,7 +405,10 @@ export class DirectoryService {
   private view(state: State, viewer: Me, profile: Profile, lang: AppLang): CardView {
     const card = this.card(profile, lang);
     const sent = state.requests.find((entry) => entry.fromId === viewer.id && entry.toId === profile.contactId);
-    if (sent) {
+    // An introduction accepted the other way is what the card tells: a request of his own that was declined in
+    // silence (it reads «بانتظار الرد» for good) must not hide the member he was introduced to since.
+    const introduced = sent?.state !== 'accepted' && state.requests.some((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state === 'accepted');
+    if (sent && !introduced) {
       const accepted = sent.state === 'accepted';
       return { card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact) };
     }

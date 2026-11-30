@@ -91,6 +91,8 @@ const FIRST: Allowed[] = [['a', 'b', 'phone'], ['b', 'a', 'phone'], ['b', 'a', '
 const SECOND: Allowed[] = [...FIRST, ['c', 'l4', 'phone'], ['l4', 'c', 'phone']];
 /** …and by the third («l2» accepted «l3», whose own number is unproven and passes to nobody). */
 const THIRD: Allowed[] = [...SECOND, ['l3', 'l2', 'phone']];
+/** …and by the fourth («b» accepted «c», who had declined the request of «b» in silence and then asked himself). */
+const FOURTH: Allowed[] = [...THIRD, ['b', 'c', 'phone'], ['c', 'b', 'phone']];
 /** The rule itself, over every answer so far. `allowed` = the details that passed by an acceptance. */
 function sealed(allowed: Allowed[] = []): void {
   for (const answer of answers) {
@@ -519,6 +521,25 @@ test('m295: with no tick at all the two numbers pass at the acceptance; an accou
   sealed(THIRD);
 });
 
+test('m295: an introduction accepted the other way is what the card tells, beside an own request declined in silence', async () => {
+  // «b» asked «c» and was declined in silence, then «c» asked «b» (the decline test above). «b» accepts.
+  const id = (await requestsFor('b')).incoming.find((entry) => entry.member.name === 'فهد المطيري' && entry.state === 'pending')?.id as string;
+  assert.ok(id, 'the request of «c» waits for «b»');
+  const before_ = (await as('b', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json();
+  assert.deepEqual([before_.relation, before_.contact], ['sent', null]);
+  assert.equal((await as('b', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 200);
+  await settle();
+  const page = (await as('b', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json();
+  assert.deepEqual([page.relation, page.requestId, page.contact?.whatsapp], ['accepted', id, who('c').phone]);
+  // His own declined request still reads as waiting in his list: the decline stays silent.
+  const mine = (await requestsFor('b')).outgoing.find((entry) => entry.member.name === 'فهد المطيري');
+  assert.deepEqual([mine?.state, mine?.contact], ['pending', null]);
+  // The other side reads the same introduction on the card of «b».
+  const theirs = (await as('c', 'GET', `/api/directory/members/${await cardIdOf('b')}`)).json();
+  assert.deepEqual([theirs.relation, theirs.contact?.whatsapp], ['accepted', who('b').phone]);
+  sealed(FOURTH);
+});
+
 test('m295: the team hides a member, and a lapsed membership or a deleted account takes the card down', async () => {
   const admin = who('admin').token;
   const id = await cardIdOf('l3');
@@ -565,5 +586,5 @@ test('m295: the team hides a member, and a lapsed membership or a deleted accoun
   assert.ok(!JSON.stringify(await kv.get(DIRECTORY_KEY)).includes('ياسر الغامدي'));
   assert.equal((await listFor('c')).some((card) => card.name === 'ياسر الغامدي'), false);
   assert.ok(!(await requestsFor('c')).outgoing.some((line) => line.member.name === 'ياسر الغامدي'));
-  sealed(THIRD);
+  sealed(FOURTH);
 });
