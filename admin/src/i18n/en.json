@@ -2094,5 +2094,13 @@
  "لا توجد تسجيلات بهذا التحديد.": "No registrations match this selection.",
  "الجوال والبريد": "Mobile and email",
  "تغيير الحالة": "Change status",
- "رائد أعمال — مشروعي جاهز (الآن)": "Entrepreneur — I have a project ready (Now)"
+ "رائد أعمال — مشروعي جاهز (الآن)": "Entrepreneur — I have a project ready (Now)",
+ "حُفظت إعدادات تنبيه الذهب.": "The gold alert settings were saved.",
+ "تنبيه الذهب لكل الأعضاء": "Gold alert for all members",
+ "يراقب المستشار سعر الذهب كل يوم. في اليوم الذي يرتفع فيه الذهب أو ينخفض عن الإغلاق السابق بالنسبة أدناه أو أكثر، يصل كل الأعضاء إشعار واحد بالحركة والسعر. الأيام الهادئة لا يُرسل فيها شيء.": "The advisor watches the gold price every day. On a day gold rises or falls against the previous close by the percentage below or more, every member receives one notification with the move and the price. Nothing is sent on calm days.",
+ "النص أرقام السوق الحقيقية فقط مع عبارة «للاطلاع فقط وليست توصية استثمارية». من أوقف رسائل المستشار لا يصله شيء.": "The text is the market’s real numbers only, with the line “For information only, not investment advice”. Members who turned off the advisor’s messages receive nothing.",
+ "تشغيل تنبيه الذهب": "Turn on the gold alert",
+ "نسبة حركة الذهب التي تستحق التنبيه (%)": "Gold move that triggers the alert (%)",
+ "الذهب الآن": "Gold now",
+ "تنبيه الذهب": "Gold alert"
 }

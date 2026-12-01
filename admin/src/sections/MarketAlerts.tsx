@@ -1,16 +1,15 @@
 import { useState } from 'react';
 
-import { api, type MarketAlertSettings, type MarketGroup } from '../api';
+import { api, type MarketAlertSettings } from '../api';
 import { Async, Pill, messageOf, sessionOver, useLoad, useShell } from '../ui';
 
 /**
  * M179 «تنبيهات الأسواق»: the advisor pushes when a quote moves sharply against the previous close. The owner sets
  * the on/off switch, the threshold per group, the daily cap per member and the quiet hours (Riyadh). The text uses
  * only the feed's numbers; the same member mute as the daily message applies; TASI always says it is 15 minutes late.
+ * M316 (owner, 2026-12-01): the alert runs for GOLD ONLY — one threshold of its own, one push a day to everyone on
+ * the day gold rises or falls that much. The other groups' thresholds are kept by the server and not shown here.
  */
-const GROUP_LABEL: Record<MarketGroup, string> = { stocks: 'الأسهم (تاسي)', metals: 'المعادن', oil: 'النفط', fx: 'العملات', crypto: 'العملات الرقمية' };
-const GROUPS: MarketGroup[] = ['stocks', 'metals', 'oil', 'fx', 'crypto'];
-
 export function MarketAlerts() {
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.marketAlerts(), []);
@@ -27,7 +26,7 @@ export function MarketAlerts() {
     setBusy(true);
     try {
       await api.saveMarketAlerts(draft);
-      notify('ok', 'حُفظت إعدادات تنبيهات الأسواق.');
+      notify('ok', 'حُفظت إعدادات تنبيه الذهب.');
       setDraft(null);
       state.reload();
     } catch (failure) {
@@ -52,7 +51,7 @@ export function MarketAlerts() {
 
   return (
     <section className="card">
-      <h3>تنبيهات الأسواق من المستشار</h3>
+      <h3>تنبيه الذهب لكل الأعضاء</h3>
       <Async state={state} rows={3} empty={() => !state.data} emptyText="تعذر تحميل الإعدادات.">
         {(data) => {
           const settings = draft ?? data.settings;
@@ -63,33 +62,16 @@ export function MarketAlerts() {
                 {data.enabled ? <Pill tone="ok">الخدمة مفعّلة</Pill> : <Pill tone="muted">الخدمة موقوفة (MARKET_ALERTS=0)</Pill>}
                 <Pill tone={data.sentToday.length ? 'gold' : 'muted'}>{`أُرسل اليوم: ${data.sentToday.length}`}</Pill>
               </div>
-              <p className="muted">
-                يرسل المستشار إشعارًا عند تجاوز التغيّر عن الإغلاق السابق الحدَّ أدناه. النص أرقام السوق الحقيقية فقط مع عبارة «للاطلاع فقط وليست توصية استثمارية»،
-                ولكل سعر إشعار واحد في اليوم، ومن أوقف رسائل المستشار اليومية لا يصله شيء.
-              </p>
+              <p className="muted">يراقب المستشار سعر الذهب كل يوم. في اليوم الذي يرتفع فيه الذهب أو ينخفض عن الإغلاق السابق بالنسبة أدناه أو أكثر، يصل كل الأعضاء إشعار واحد بالحركة والسعر. الأيام الهادئة لا يُرسل فيها شيء.</p>
+              <p className="muted">النص أرقام السوق الحقيقية فقط مع عبارة «للاطلاع فقط وليست توصية استثمارية». من أوقف رسائل المستشار لا يصله شيء.</p>
               <label className="row" style={{ gap: 8 }}>
                 <input type="checkbox" checked={settings.enabled} onChange={(event) => change({ enabled: event.target.checked })} />
-                تشغيل التنبيهات
+                تشغيل تنبيه الذهب
               </label>
               <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-                {GROUPS.map((group) => (
-                  <label key={group}>
-                    {`${GROUP_LABEL[group]} (%)`}
-                    <input
-                      type="number"
-                      min={0.5}
-                      max={50}
-                      step={0.5}
-                      value={settings.thresholds[group]}
-                      onChange={(event) => change({ thresholds: { ...settings.thresholds, [group]: Number(event.target.value) } })}
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
                 <label>
-                  أقصى عدد إشعارات في اليوم
-                  <input type="number" min={1} max={10} value={settings.dailyCap} onChange={(event) => change({ dailyCap: Number(event.target.value) })} />
+                  نسبة حركة الذهب التي تستحق التنبيه (%)
+                  <input type="number" min={0.5} max={20} step={0.1} value={settings.goldPercent ?? 1} onChange={(event) => change({ goldPercent: Number(event.target.value) })} />
                 </label>
                 <label>
                   بداية ساعات الهدوء (الرياض)
@@ -105,7 +87,7 @@ export function MarketAlerts() {
                 <button type="button" className="ghost" disabled={busy || !draft} onClick={() => setDraft(null)}>تراجع</button>
                 <button type="button" className="ghost" disabled={busy} onClick={() => void test()}>إرسال تجريبي لجهازي</button>
               </div>
-              <h4>الأسعار الآن</h4>
+              <h4>الذهب الآن</h4>
               <ul className="list">
                 {data.watching.map((row) => (
                   <li key={row.key} className="value-row">

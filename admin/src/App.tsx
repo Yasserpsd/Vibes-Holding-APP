@@ -21,6 +21,7 @@ import { Payments } from './sections/Payments';
 import { Posts } from './sections/Posts';
 import { Ratings } from './sections/Ratings';
 import { Directory } from './sections/Directory';
+import { MarketAlerts } from './sections/MarketAlerts';
 import { Security } from './sections/Security';
 import { SignupIssues } from './sections/SignupIssues';
 import { Threads } from './sections/Threads';
@@ -40,6 +41,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   // التسجيل… صفحة مهمة جدا وطلعها فوق»): the members' contact requests in a place of their own, and the forms beside them.
   { key: 'contacts', label: 'طلبات التواصل', icon: 'people' },
   { key: 'forms', label: 'نماذج التسجيل', icon: 'forms' },
+  // M316: the gold alert's switch and threshold (the card had no page since M222 parked the advisor's section).
+  { key: 'gold', label: 'تنبيه الذهب', icon: 'stats' },
   { key: 'stats', label: 'الإحصائيات', icon: 'stats' },
   // M284 (owner, 2026-11-27): the 3D globe of the accounts by country.
   { key: 'map', label: 'خريطة الأعضاء', icon: 'map' },
@@ -306,6 +309,7 @@ export function App() {
             {section === 'partners' ? <Partners /> : null}
             {section === 'cards' ? <CardRequests /> : null}
             {section === 'contacts' ? <Directory only="requests" /> : null}
+            {section === 'gold' ? <MarketAlerts /> : null}
             {section === 'directory' ? <Directory only="members" /> : null}
             {section === 'invites' ? <Invites /> : null}
             {section === 'affiliates' ? <Affiliates /> : null}

@@ -666,7 +666,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M297: the «advisor» switch of «إعدادات الإشعارات» IS the M87b mute — one stored choice, two doors to it.
   push.prefs.setAdvisorMute({ ids: () => companion.mutedIds(), set: (contactId, muted) => companion.setMuted(contactId, muted) });
   // M179: the advisor's market-move alerts — owner thresholds, once per quote a day, skips members who muted him.
-  const marketAlerts = new MarketAlertsService({ kv, log: app.log, markets, push, muted: () => companion.mutedIds(), enabled: config.MARKET_ALERTS === '1' });
+  const marketAlerts = new MarketAlertsService({ kv, log: app.log, markets, push, muted: () => companion.mutedIds(), enabled: config.MARKET_ALERTS === '1', only: ['gold'] });
   // M306 «تنبيه سعر الذهب»: a member's own gold rule (off until he turns it on himself), read every minute against the feed the
   // server already has — one alert a day at most, 08:00–22:00 Riyadh, the first reading only records.
   const goldAlerts = new GoldAlertService({ kv, log: app.log, markets, push, clubAlertSent: (now) => marketAlerts.sentToday('gold', now), enabled: config.GOLD_ALERTS === '1' });

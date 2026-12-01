@@ -14,6 +14,12 @@ import type { MarketGroup, MarketQuote, MarketsService } from './service.js';
  * Deterministic on purpose: the owner's thresholds decide, no AI call per tick, and the text carries only numbers
  * the feed gave (rule: never predictions, never promised returns). One alert per quote per Riyadh day, a daily cap,
  * quiet hours, members who muted the advisor's messages are skipped, and TASI always says the feed is 15 minutes late.
+ *
+ * M316 (owner, 2026-12-01: «لحد الآن موصلش اي تذكير بالنسبة للذهب عايزين نركز اوي علي الحتة دي يكون يوميًا في تذكير بأي
+ * شئ يخص الذهب لو صعود عالي او هبوط عالي»): parked since M222, the service runs again for GOLD ONLY (`only`), with a
+ * threshold of its own (`goldPercent`, 1% by default — the metals' 3% is a move gold makes a few days a year). Every
+ * day the price is watched; the day gold rises or falls that much against the previous close, every account is told
+ * once. The other quotes stay silent, as M222 decided.
  */
 const SETTINGS_KEY = 'markets:alerts:settings';
 const STATE_KEY = 'markets:alerts:state';
@@ -34,6 +40,8 @@ export type MarketAlertSettings = {
   /** Quiet hours (Riyadh, 0–23): nothing is sent from `quietFrom` up to `quietTo`. Equal values = no quiet hours. */
   quietFrom: number;
   quietTo: number;
+  /** M316: gold's own threshold (percent against the previous close), apart from the other metals. */
+  goldPercent: number;
 };
 
 export const ALERT_DEFAULTS: MarketAlertSettings = {
@@ -42,6 +50,7 @@ export const ALERT_DEFAULTS: MarketAlertSettings = {
   dailyCap: 3,
   quietFrom: 23,
   quietTo: 7,
+  goldPercent: 1,
 };
 
 const settingsSchema = z.object({
@@ -50,6 +59,8 @@ const settingsSchema = z.object({
   dailyCap: z.number().int().min(1).max(10),
   quietFrom: z.number().int().min(0).max(23),
   quietTo: z.number().int().min(0).max(23),
+  // Optional: a dashboard bundle from before M316 saves without it, and the saved value must stay.
+  goldPercent: z.number().min(0.5, 'أقل حد 0.5%').max(20, 'أعلى حد 20%').optional(),
 });
 
 type State = { day: string; keys: string[] };
@@ -65,7 +76,12 @@ type Deps = {
   muted: () => Promise<Set<number>>;
   /** '0' kills the whole thing cold (MARKET_ALERTS). */
   enabled: boolean;
+  /** M316: the quote keys that may alert; absent = all of them. Production passes gold alone. */
+  only?: readonly string[];
 };
+
+/** The threshold one quote alerts at: gold has its own (M316), every other quote its group's. */
+export const thresholdOf = (quote: Pick<MarketQuote, 'key' | 'group'>, settings: MarketAlertSettings): number => (quote.key === 'gold' ? settings.goldPercent : settings.thresholds[quote.group]);
 
 const clean = (value: number): string => (Math.round(value * 10) / 10).toString();
 const amount = (value: number): string => value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 4 : 2 });
@@ -146,7 +162,8 @@ export class MarketAlertsService {
   candidates(quotes: MarketQuote[], settings: MarketAlertSettings, now = Date.now()): MarketAlert[] {
     const out: MarketAlert[] = [];
     for (const quote of quotes) {
-      const threshold = settings.thresholds[quote.group];
+      if (this.deps.only && !this.deps.only.includes(quote.key)) continue;
+      const threshold = thresholdOf(quote, settings);
       if (!(Math.abs(quote.changePct) >= threshold)) continue;
       const age = now - new Date(quote.at).getTime();
       if (!Number.isFinite(age) || age > (FRESH_MIN + (quote.delayedMin ?? 0)) * 60_000) continue;
@@ -190,14 +207,14 @@ export class MarketAlertsService {
     return {
       enabled: this.deps.enabled,
       sentToday: state.keys,
-      watching: quotes.map((quote) => ({
+      watching: quotes.filter((quote) => !this.deps.only || this.deps.only.includes(quote.key)).map((quote) => ({
         key: quote.key,
         label: quote.label,
         group: quote.group,
         changePct: quote.changePct,
-        threshold: settings.thresholds[quote.group],
+        threshold: thresholdOf(quote, settings),
         delayedMin: quote.delayedMin ?? null,
-        crossed: Math.abs(quote.changePct) >= settings.thresholds[quote.group],
+        crossed: Math.abs(quote.changePct) >= thresholdOf(quote, settings),
       })),
     };
   }

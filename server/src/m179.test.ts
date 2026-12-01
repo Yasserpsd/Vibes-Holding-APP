@@ -38,7 +38,7 @@ const devices: Device[] = [
   { contactId: 3, lang: 'ar' },
 ];
 
-function rig(quotes: MarketQuote[], mutedIds: number[] = []) {
+function rig(quotes: MarketQuote[], mutedIds: number[] = [], only?: string[]) {
   const kv = new MemoryKV();
   const sent: { device: Device; message: PushMessage }[] = [];
   const answer: MarketsAnswer = { quotes, source: 'Yahoo Finance', updatedAt: null };
@@ -57,6 +57,7 @@ function rig(quotes: MarketQuote[], mutedIds: number[] = []) {
       },
     } as never,
     muted: async () => new Set(mutedIds),
+    ...(only ? { only } : {}),
   });
   return { service, sent, answer, kv };
 }
@@ -78,7 +79,7 @@ test('a sharp move sends one alert with the feed numbers and the disclaimer, in 
 });
 
 test('below the group threshold nothing is sent; the owner can change the threshold', async () => {
-  const { service, sent } = rig([quote({ changePct: 2.5 })]);
+  const { service, sent } = rig([quote({ key: 'silver', label: 'الفضة', labelEn: 'Silver', changePct: 2.5 })]);
   assert.equal(await service.tick(NOON), 0);
   await service.save({ thresholds: { ...ALERT_DEFAULTS.thresholds, metals: 2 } });
   assert.equal(await service.tick(NOON), 1);
@@ -130,4 +131,42 @@ test('the markets screen context carries the live numbers, the delay and no fore
   assert.match(found.focus?.text ?? '', /السوق السعودي: 2650.5/);
   assert.match(found.focus?.text ?? '', /متأخرة 15 دقيقة/);
   assert.match(found.focus?.text ?? '', /ليست توصية استثمارية/);
+});
+
+// M316 (owner, 2026-12-01: «يكون يوميًا في تذكير بأي شئ يخص الذهب لو صعود عالي او هبوط عالي»): the service runs
+// again for gold alone, with gold's own threshold.
+test('m316: gold alerts at its own 1% (up or down), once a day, and no other quote speaks in gold-only mode', async () => {
+  const calm = rig([quote({ changePct: 0.8 }), quote({ key: 'silver', label: 'الفضة', changePct: 6 }), quote({ key: 'btc', group: 'crypto', label: 'بيتكوين', changePct: 12 })], [], ['gold']);
+  assert.equal(await calm.service.tick(NOON), 0);
+  assert.equal(calm.sent.length, 0);
+  assert.deepEqual((await calm.service.status(NOON)).watching.map((row) => [row.key, row.threshold, row.crossed]), [['gold', 1, false]]);
+
+  for (const changePct of [1.2, -1.4]) {
+    const moved = rig([quote({ changePct }), quote({ key: 'silver', label: 'الفضة', changePct: 6 })], [3], ['gold']);
+    assert.equal(await moved.service.tick(NOON), 1);
+    // Everyone who did not mute the advisor is told, each in his language; the muted member is not.
+    assert.deepEqual(moved.sent.map((entry) => entry.device.contactId), [1, 2]);
+    assert.match(moved.sent[0]?.message.title ?? '', changePct > 0 ? /الذهب ارتفع 1\.2%/ : /الذهب انخفض 1\.4%/);
+    assert.match(moved.sent[1]?.message.title ?? '', changePct > 0 ? /Gold jumped 1\.2%/ : /Gold dropped 1\.4%/);
+    assert.ok(moved.sent.every((entry) => entry.message.data?.key === 'gold'));
+    // The same day says nothing more, however far the price goes.
+    moved.answer.quotes = [quote({ changePct: changePct * 3 })];
+    assert.equal(await moved.service.tick(NOON + 3 * 3_600_000), 0);
+  }
+});
+
+test('m316: the owner sets gold\'s threshold; a save without it (an older dashboard) keeps the saved value', async () => {
+  const { service, sent } = rig([quote({ changePct: 1.2 })], [], ['gold']);
+  assert.equal((await service.settings()).goldPercent, 1);
+  await service.save({ goldPercent: 2 });
+  assert.equal(await service.tick(NOON), 0);
+  await service.save({ dailyCap: 2 });
+  assert.equal((await service.settings()).goldPercent, 2);
+  await service.save({ goldPercent: 0.5 });
+  assert.equal(await service.tick(NOON), 1);
+  assert.ok(sent.length > 0);
+  // The switch stops it.
+  const off = rig([quote({ changePct: 4 })], [], ['gold']);
+  await off.service.save({ enabled: false });
+  assert.equal(await off.service.tick(NOON), 0);
 });

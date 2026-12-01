@@ -32,7 +32,7 @@ const seeded = {
   newsSources: await ensureNewsSourcesSeed(kv),
   partners: await ensurePartnersSeed(kv),
 };
-const { app, projects, golden, news, videos, media, sync, analytics, englishSweep, postsEnglish, projectsEnglish } = await buildApp({ config, kv });
+const { app, projects, golden, news, videos, media, sync, analytics, englishSweep, postsEnglish, projectsEnglish, marketAlerts } = await buildApp({ config, kv });
 // A newer seed (for example the membership copy) is content the app should fetch again.
 if (Object.values(seeded).some(Boolean)) await sync.bump('content');
 
@@ -46,6 +46,9 @@ await videos.start();
 media.start();
 analytics.start();
 // M222 (owner, 2026-11-09): the advisor's daily push and the market alerts are off; they stay parked, never started.
+// M316 (owner, 2026-12-01): the market alert runs again for gold alone — one push to everyone on the day gold moves
+// sharply (the dashboard's «تنبيهات الأسواق» card holds its switch and its threshold; MARKET_ALERTS=0 stops it cold).
+marketAlerts.start();
 englishSweep.start();
 postsEnglish.start();
 
@@ -53,6 +56,7 @@ const shutdown = async (signal: string): Promise<void> => {
   app.log.info({ signal }, 'shutting down');
   projects.stop();
   golden.stop();
+  marketAlerts.stop();
   news.stop();
   videos.stop();
   media.stop();
