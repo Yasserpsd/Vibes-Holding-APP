@@ -183,11 +183,14 @@ after(async () => {
   await app.close();
 });
 
-test('m295: nobody is listed until he chooses to be, and a card holds only what he published', async () => {
-  // Eight accounts exist and none chose to appear: the directory is empty for a member.
+test('m295: a card holds only what he published (M314: opening the directory lists him by default)', async () => {
+  // No admin opened the dashboard in this app, so the hub's registry is unknown and nobody else opened it yet.
   assert.deepEqual(await listFor('b'), []);
+  // M314: opening his own page gives him his card — shown, name and category, no line, a working QR.
   const mine = (await as('a', 'GET', '/api/directory/me')).json();
-  assert.deepEqual([mine.eligible, mine.listed, mine.profile, mine.card], [true, false, null, null]);
+  assert.deepEqual([mine.eligible, mine.listed, mine.visible, mine.profile], [true, true, true, { headline: '', interests: [], share: { email: false } }]);
+  assert.match(mine.card.url, /\/c\/[a-f0-9]{32}$/);
+  assert.deepEqual((await listFor('b')).map((card) => [card.name, card.jobTitle, card.headline]), [['سلمان الدوسري', '', '']]);
 
   // He joins with one line and two interests; the e-mail tick is off unless he ticks it.
   const joined = await join('a', 'أبحث عن شركاء في مشاريع التقنية المالية', { interests: ['invest', 'tech', 'not-a-key'] });
@@ -207,8 +210,8 @@ test('m295: nobody is listed until he chooses to be, and a card holds only what 
   assert.notEqual(card.id, String(who('a').me.id));
   assert.ok(!JSON.stringify(cards).includes(who('a').me.cardNumber));
 
-  // He is not in his own list; the English app reads the category in English.
-  assert.deepEqual(await listFor('a'), []);
+  // He is not in his own list (M314: «b», who opened it first, is); the English app reads the category in English.
+  assert.deepEqual((await listFor('a')).map((card) => card.name), ['خالد الشمري']);
   const english = (await as('b', 'GET', '/api/directory', undefined, 'en')).json().members[0] as Card;
   assert.deepEqual([english.name, english.personaLabel, english.interests, english.headline], ['سلمان الدوسري', 'Investor', [], '']);
 
@@ -431,7 +434,7 @@ test('m295: the daily limit of requests, and a new day', async () => {
   sealed(FIRST);
 });
 
-test('m295: leaving the directory removes the member at once, from every answer', async () => {
+test('m295: deleting the card removes the member at once, from every answer (M314: and keeps him hidden)', async () => {
   const id = await cardIdOf('l1');
   const token = await tokenOf('l1');
   const find = async () => (await listFor('b', `?q=${encodeURIComponent('ماجد')}`)).length;
@@ -440,7 +443,8 @@ test('m295: leaving the directory removes the member at once, from every answer'
   assert.ok((await requestsFor('b')).outgoing.some((line) => line.member.name === 'ماجد الحربي'));
 
   const left = await as('l1', 'DELETE', '/api/directory/me');
-  assert.deepEqual([left.statusCode, left.json().listed, left.json().profile, left.json().card], [200, false, null, null]);
+  // M314: every member is listed by default, so the record stays — wiped and HIDDEN — or he would come back by himself.
+  assert.deepEqual([left.statusCode, left.json().listed, left.json().visible, left.json().profile], [200, true, false, { headline: '', interests: [], share: { email: false } }]);
   // The very next answers: not in the list, not in the search, no card page, the QR opens nothing, no request to him…
   assert.equal(await find(), 0);
   assert.ok(!(await listFor('c')).some((card) => card.id === id));
@@ -453,12 +457,15 @@ test('m295: leaving the directory removes the member at once, from every answer'
   for (const answer of answers.slice(answers.findIndex((entry) => entry.url === 'DELETE /api/directory/me' && entry.viewer === 'l1') + 1)) {
     if (answer.viewer !== 'l1') assert.ok(!answer.body.includes('ماجد الحربي'), `${answer.url} → ${answer.viewer}`);
   }
-  // …and nothing of what he published is kept: his record is deleted, not switched off.
-  const stored = (await kv.get<{ profiles: { name: string; headline: string }[] }>(DIRECTORY_KEY))?.profiles ?? [];
-  assert.ok(!stored.some((profile) => profile.name === 'ماجد الحربي' || profile.headline.includes('مشاريع سكنية')));
-  // Joining again is a new choice: a new card id and a new QR; the old ones stay dead.
-  await join('l1', 'عدت إلى الدليل');
-  assert.notEqual(await cardIdOf('l1'), id);
+  // …and nothing of what he published is kept: the line and the interests are wiped, the record is switched off.
+  const stored = (await kv.get<{ profiles: { name: string; headline: string; interests: string[]; paused?: boolean }[] }>(DIRECTORY_KEY))?.profiles ?? [];
+  assert.ok(!stored.some((profile) => profile.headline.includes('مشاريع سكنية')));
+  assert.deepEqual(stored.filter((profile) => profile.name === 'ماجد الحربي').map((profile) => [profile.headline, profile.interests, profile.paused]), [['', [], true]]);
+  // Saving a new line keeps him hidden; the switch brings him back under a new QR, and the old one stays dead.
+  assert.equal((await join('l1', 'عدت إلى الدليل')).json().visible, false);
+  assert.equal(await find(), 0);
+  assert.equal((await as('l1', 'PUT', '/api/directory/me/visible', { visible: true })).statusCode, 200);
+  assert.equal(await find(), 1);
   assert.notEqual(await tokenOf('l1'), token);
   assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
   sealed(FIRST);
@@ -602,6 +609,7 @@ test('m295: the team hides a member, and a lapsed membership or a deleted accoun
   assert.deepEqual([(await as('l3', 'GET', '/api/directory/me')).json().hidden, (await as('l3', 'GET', '/api/directory/me')).json().listed], [true, true]);
   await as('l3', 'DELETE', '/api/directory/me');
   await join('l3', 'أستثمر في المراحل المبكرة');
+  await as('l3', 'PUT', '/api/directory/me/visible', { visible: true });
   assert.equal((await listFor('c')).some((card) => card.name === 'بندر الزهراني'), false);
   await raw('POST', `/api/admin/directory/members/${who('l3').me.id}/hidden`, { hidden: false }, admin);
   assert.equal((await listFor('c')).some((card) => card.name === 'بندر الزهراني'), true);
@@ -812,14 +820,18 @@ test('m308: the member hides his own card — nobody sees it or can ask him, its
   assert.equal((await as('p4', 'GET', `/api/directory/card/${token}`)).statusCode, 200);
   assert.equal((await storedState()).profiles.find((entry) => entry.contactId === who('p2').me.id)?.paused, undefined);
 
-  // No card, no switch; and showing is the members' door. Deleting the card is the other act: a new card starts shown.
+  // Without a membership: no card, no switch; showing is the members' door. Deleting the card is the other act
+  // (M314: it stays hidden, and saving a new line does not show it — the switch does).
   assert.equal((await as('n', 'PUT', '/api/directory/me/visible', { visible: false })).statusCode, 404);
   assert.equal((await as('n', 'PUT', '/api/directory/me/visible', { visible: true })).statusCode, 403);
+  assert.equal((await as('n', 'DELETE', '/api/directory/me')).json().listed, false);
   assert.equal((await as('p2', 'PUT', '/api/directory/me/visible', {})).statusCode, 400);
   await as('p2', 'PUT', '/api/directory/me/visible', { visible: false });
   await as('p2', 'DELETE', '/api/directory/me');
-  assert.deepEqual([(await as('p2', 'GET', '/api/directory/me')).json().listed, (await as('p2', 'GET', '/api/directory/me')).json().visible], [false, false]);
-  assert.deepEqual([(await join('p2', 'عدت إلى الدليل')).json().visible, (await listFor('p1')).some((card) => card.name === 'سعود البقمي')], [true, true]);
+  assert.deepEqual([(await as('p2', 'GET', '/api/directory/me')).json().listed, (await as('p2', 'GET', '/api/directory/me')).json().visible], [true, false]);
+  assert.deepEqual([(await join('p2', 'عدت إلى الدليل')).json().visible, (await listFor('p1')).some((card) => card.name === 'سعود البقمي')], [false, false]);
+  assert.equal((await as('p2', 'PUT', '/api/directory/me/visible', { visible: true })).json().visible, true);
+  assert.equal((await listFor('p1')).some((card) => card.name === 'سعود البقمي'), true);
   sealed(SEVENTH);
 });
 

@@ -59,6 +59,7 @@ import { PostsEnglish } from './posts/english.js';
 import { contentRoutes } from './content/routes.js';
 import { discountsRoutes } from './discounts/routes.js';
 import { directoryRoutes } from './directory/routes.js';
+import { memberRegistry } from './directory/registry.js';
 import { DirectoryService } from './directory/service.js';
 import { DiscountsService } from './discounts/service.js';
 import { funnelRoutes } from './funnel/routes.js';
@@ -935,7 +936,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   } });
   await app.register(dashboardRoutes, { service: dashboard, auth, interests, legacy });
   // M295: the members directory, the introduction request and the QR card. A deleted account leaves it too.
-  const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log });
+  // M314: every active member is listed by default — the hub's registry, read through the remembered dashboard admin.
+  const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }) });
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
   dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });

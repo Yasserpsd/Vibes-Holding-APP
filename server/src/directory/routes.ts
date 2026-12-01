@@ -103,20 +103,21 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       const me = await auth.me(current.session);
       // Showing again is the same door as joining: an active membership.
       if (input.visible && !service.canBrowse(me)) return reply.code(403).send({ error: { code: 'membership_required', message: 'دليل الأعضاء متاح لأصحاب العضوية الفعّالة' } });
-      if (!(await service.setVisible(me.id, input.visible))) return reply.code(404).send(UNAVAILABLE);
+      if (!(await service.setVisible(me, input.visible))) return reply.code(404).send(UNAVAILABLE);
       await service.sync(me);
       return service.mine(me, langOf(request));
     }),
   );
 
-  // He leaves: gone from every answer with this call.
+  // He deletes his card: gone from every answer with this call (M314: kept hidden, so he does not come back by default).
   app.delete(
     '/api/directory/me',
     guard(async (request, reply) => {
       const current = await requireSession(request, reply);
       if (!current) return;
-      await service.leave(current.session.contactId);
-      return service.mine(await auth.me(current.session), langOf(request));
+      const me = await auth.me(current.session);
+      await service.leave(me);
+      return service.mine(me, langOf(request));
     }),
   );
 

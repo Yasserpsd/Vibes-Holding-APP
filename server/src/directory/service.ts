@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type { FastifyBaseLogger } from 'fastify';
 import QRCode from 'qrcode';
@@ -40,6 +40,13 @@ import type { KV } from '../store.js';
  *  - M308 (owner: «ظهور في قائمة الأعضاء وإخفاء… يقدر يخفي بروفايله ميظهرش ابدا»): the member's own switch. A card he
  *    hid (`paused`) is in no list, no search and no QR answer, and nobody can send him a request; its text is
  *    KEPT so that showing it again is one tap. Deleting the card is a separate act (`leave`).
+ *  - M314 (owner, 2026-12-01: «دليل الأعضاء فاضي تماما انا كنت عايز كل الأعضاء اوتوماتيك تظهر وبس اللي يختار انه يختفي
+ *    هو اللي ما يظهر») REVERSES the first rule: every member with an active membership appears by default, with the
+ *    name and the category his account holds, read from the hub's registry (`deps.registry`, never stored here); a
+ *    member with no record travels under a card id drawn from his contact id and the directory's own salt. Opening
+ *    the directory gives him his record (switch on, QR). Only his switch, or the team, takes him out; deleting the
+ *    card wipes its text and QR and leaves him HIDDEN (a deleted record would bring him back by himself). The
+ *    honorary members (the board) stay apart (M232): none is listed unless he fills «بطاقتي» himself.
  * Every answer that leaves this file is built by the functions below from named fields — a stored record is never
  * sent as it is.
  */
@@ -80,7 +87,12 @@ type Profile = {
   paid?: boolean;
   joinedAt: string;
   updatedAt: string;
+  /** M314: built from the hub's registry for this answer only (he has no record); never stored. */
+  auto?: boolean;
 };
+
+/** M314: an active member as the hub's registry has him (directory/registry.ts). */
+export type RegistryMember = { contactId: number; name: string; persona: string; jobTitle: string; honorary: boolean; paid: boolean; since: string };
 
 type HiddenMark = { contactId: number; by: string; at: string };
 
@@ -122,7 +134,8 @@ const reviewOf = (request: IntroRequest): IntroReview => request.review ?? 'appr
 /** M308: the team let the request through, so the listed member sees it and answers it himself. */
 const reached = (request: IntroRequest): boolean => reviewOf(request) === 'approved';
 
-type State = { profiles: Profile[]; hidden: HiddenMark[]; requests: IntroRequest[] };
+/** `salt` (M314): what the card id of a member without a record is drawn from; written once, never sent. */
+type State = { profiles: Profile[]; hidden: HiddenMark[]; requests: IntroRequest[]; salt?: string };
 
 export type PublicCard = {
   id: string;
@@ -187,6 +200,8 @@ export type AdminDirectory = {
     lapsed: boolean;
     /** M308: the member hid his own card. */
     paused: boolean;
+    /** M314: listed by default from the hub's registry; he never opened the directory. */
+    auto: boolean;
     hidden: boolean;
     hiddenBy: string | null;
     hiddenAt: string | null;
@@ -242,6 +257,8 @@ export type DirectoryDeps = {
   log?: FastifyBaseLogger;
   /** Tests lower it; production keeps `DIRECTORY_DAILY_REQUESTS`. */
   dailyLimit?: number;
+  /** M314: the active members of the hub (cached by the caller); null = unknown now, the saved cards only. */
+  registry?: () => Promise<RegistryMember[] | null>;
 };
 
 const TOKEN_SHAPE = /^[a-f0-9]{32}$/;
@@ -295,11 +312,43 @@ const sharedNames = (contact: SharedContact | null): string[] => [...(contact?.w
 /** M309: «اللي دافع يظهر ديمًا في البداية» — the annual membership is the paid one; honorary and partner are given. */
 const paidOf = (me: Me): boolean => me.membership.kind === 'annual';
 
+/**
+ * M314: the card id of a member: a UUID drawn from his contact id and the directory's salt. Stable (the same card
+ * whether or not he has a record yet), never the contact id, and not guessable without the salt.
+ */
+function derivedPid(salt: string, contactId: number): string {
+  const hex = createHash('sha256').update(`directory:${salt}:${contactId}`).digest('hex');
+  const variant = ((parseInt(hex[16] ?? '0', 16) & 3) | 8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** M314: a member listed by default — name and category from the registry, no line, no interests, no QR. */
+function autoProfile(member: RegistryMember, salt: string): Profile {
+  return {
+    contactId: member.contactId,
+    pid: derivedPid(salt, member.contactId),
+    token: '',
+    headline: '',
+    interests: [],
+    share: { email: false },
+    name: member.name,
+    persona: member.persona,
+    jobTitle: member.jobTitle,
+    memberUntil: null,
+    paid: member.paid,
+    joinedAt: member.since,
+    updatedAt: member.since,
+    auto: true,
+  };
+}
+
 const hasContact =(contact: SharedContact | null): boolean => Boolean(contact?.whatsapp || contact?.email);
 
 export class DirectoryService {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly dailyLimit: number;
+  /** M314: accounts deleted since this process started — the registry's cached minutes must not list them again. */
+  private readonly gone = new Set<number>();
 
   constructor(private readonly deps: DirectoryDeps) {
     this.dailyLimit = deps.dailyLimit ?? DIRECTORY_DAILY_REQUESTS;
@@ -307,7 +356,81 @@ export class DirectoryService {
 
   private async load(): Promise<State> {
     const stored = await this.deps.kv.get<Partial<State>>(DIRECTORY_KEY);
-    return { profiles: stored?.profiles ?? [], hidden: stored?.hidden ?? [], requests: stored?.requests ?? [] };
+    return { profiles: stored?.profiles ?? [], hidden: stored?.hidden ?? [], requests: stored?.requests ?? [], ...(stored?.salt ? { salt: stored.salt } : {}) };
+  }
+
+  /** Inside `mutate` only: the salt, drawn on the first need. */
+  private saltOf(state: State): string {
+    state.salt ??= randomBytes(16).toString('hex');
+    return state.salt;
+  }
+
+  /** M314: the hub's active members, or null when they cannot be read now (the saved cards alone are listed then). */
+  private async registry(): Promise<RegistryMember[] | null> {
+    try {
+      return (await this.deps.registry?.()) ?? null;
+    } catch (error) {
+      this.deps.log?.warn({ err: error }, 'directory: registry failed');
+      return null;
+    }
+  }
+
+  /** M314: the registry and a state that has its salt (written once, the first time a member is listed by default). */
+  private async read(): Promise<{ state: State; registry: RegistryMember[] | null }> {
+    const registry = await this.registry();
+    const state = await this.load();
+    if (!registry?.length || state.salt) return { state, registry };
+    const salted = await this.mutate((fresh) => {
+      this.saltOf(fresh);
+      return fresh;
+    });
+    return { state: salted, registry };
+  }
+
+  /**
+   * M314: every member the directory knows. The saved records first — a record the registry also holds reads its
+   * membership and «دافع» from the hub, which is fresher than the copy taken at his last visit — then each active,
+   * named, non-honorary member of the registry who has no record (name and category, no QR).
+   */
+  private everyone(state: State, registry: RegistryMember[] | null): Profile[] {
+    if (!registry) return state.profiles;
+    const live = new Map(registry.map((member) => [member.contactId, member]));
+    const merged = state.profiles.map((profile) => {
+      const member = live.get(profile.contactId);
+      return member ? { ...profile, memberUntil: null, paid: member.paid } : profile;
+    });
+    if (!state.salt) return merged;
+    const stored = new Set(state.profiles.map((profile) => profile.contactId));
+    for (const member of registry) {
+      if (stored.has(member.contactId) || member.honorary || !member.name || this.gone.has(member.contactId)) continue;
+      merged.push(autoProfile(member, state.salt));
+    }
+    return merged;
+  }
+
+  /** A new record from his account (inside `mutate`). Its card id is the one he was listed under by default. */
+  private fresh(state: State, me: Me, now: number): Profile {
+    const stamp = new Date(now).toISOString();
+    return {
+      contactId: me.id,
+      pid: derivedPid(this.saltOf(state), me.id),
+      token: newToken(),
+      headline: '',
+      interests: [],
+      share: { email: false },
+      name: me.name,
+      persona: me.persona,
+      jobTitle: me.jobTitle,
+      memberUntil: memberUntilOf(me, now),
+      paid: paidOf(me),
+      joinedAt: stamp,
+      updatedAt: stamp,
+    };
+  }
+
+  /** M314: listed by default — an active member with a name, the honorary members (M232) apart. */
+  private listedByDefault(me: Me): boolean {
+    return this.canBrowse(me) && me.membership.kind !== 'honorary' && Boolean(me.name.trim());
   }
 
   private mutate<T>(change: (state: State) => T): Promise<T> {
@@ -380,9 +503,9 @@ export class DirectoryService {
    * the card no longer shows.
    */
   async browse(viewer: Me, filters: { q?: string; interest?: string; persona?: string }, lang: AppLang, now = Date.now()): Promise<PublicCard[]> {
-    const state = await this.load();
+    const { state, registry } = await this.read();
     const words = fold(filters.q ?? '').split(' ').filter(Boolean);
-    return state.profiles
+    return this.everyone(state, registry)
       .filter((profile) => profile.contactId !== viewer.id && this.shown(state, profile, now))
       .filter((profile) => !filters.persona || profile.persona === filters.persona)
       .filter((profile) => {
@@ -403,7 +526,14 @@ export class DirectoryService {
 
   /** `withQr: false` for the list's header, which shows no code: the picture is drawn only where it is displayed. */
   async mine(me: Me, lang: AppLang, now = Date.now(), withQr = true): Promise<MyDirectory> {
-    const state = await this.load();
+    let state = await this.load();
+    // M314: he is listed by default, so opening the directory gives him his record: the switch reads on, the QR works.
+    if (!state.profiles.some((entry) => entry.contactId === me.id) && this.listedByDefault(me)) {
+      state = await this.mutate((fresh) => {
+        if (!fresh.profiles.some((entry) => entry.contactId === me.id)) fresh.profiles.push(this.fresh(fresh, me, now));
+        return fresh;
+      });
+    }
     const profile = state.profiles.find((entry) => entry.contactId === me.id) ?? null;
     const url = profile ? `${this.deps.publicUrl}/c/${profile.token}` : '';
     return {
@@ -427,7 +557,7 @@ export class DirectoryService {
     const stamp = new Date(now).toISOString();
     await this.mutate((state) => {
       const existing = state.profiles.find((entry) => entry.contactId === me.id);
-      const profile: Profile = existing ?? { contactId: me.id, pid: randomUUID(), token: newToken(), headline: '', interests: [], share: { email: false }, name: '', persona: '', jobTitle: '', memberUntil: null, joinedAt: stamp, updatedAt: stamp };
+      const profile: Profile = existing ?? this.fresh(state, me, now);
       profile.headline = input.headline.trim().slice(0, HEADLINE_MAX);
       profile.interests = interests;
       profile.share = { email: input.share.email === true };
@@ -445,10 +575,12 @@ export class DirectoryService {
    * M308: his own show / hide switch. Hiding keeps the card's text and its QR token, and takes him out of every
    * list, search and QR answer with this write; showing brings the same card back. False = he has no card to switch.
    */
-  async setVisible(contactId: number, visible: boolean, now = Date.now()): Promise<boolean> {
+  async setVisible(me: Me, visible: boolean, now = Date.now()): Promise<boolean> {
     return this.mutate((state) => {
-      const profile = state.profiles.find((entry) => entry.contactId === contactId);
-      if (!profile) return false;
+      // M314: a member listed by default may switch before he has a record; the switch writes one.
+      let profile = state.profiles.find((entry) => entry.contactId === me.id);
+      if (!profile && !this.canBrowse(me)) return false;
+      if (!profile) state.profiles.push((profile = this.fresh(state, me, now)));
       if (visible) delete profile.paused;
       else profile.paused = true;
       profile.updatedAt = new Date(now).toISOString();
@@ -456,10 +588,22 @@ export class DirectoryService {
     });
   }
 
-  /** He leaves: the record is deleted, so the card, the search and the QR all end with this write. */
-  async leave(contactId: number): Promise<void> {
+  /**
+   * He deletes his card: its line, interests, e-mail tick and QR are wiped. M314: the record itself stays, HIDDEN —
+   * every member is listed by default, so a deleted record would bring him back by himself. The switch shows him again.
+   */
+  async leave(me: Me, now = Date.now()): Promise<void> {
     await this.mutate((state) => {
-      state.profiles = state.profiles.filter((entry) => entry.contactId !== contactId);
+      let profile = state.profiles.find((entry) => entry.contactId === me.id);
+      // Without a membership he is listed nowhere, so there is nothing to keep hidden.
+      if (!profile && !this.canBrowse(me)) return;
+      if (!profile) state.profiles.push((profile = this.fresh(state, me, now)));
+      profile.headline = '';
+      profile.interests = [];
+      profile.share = { email: false };
+      profile.token = newToken();
+      profile.paused = true;
+      profile.updatedAt = new Date(now).toISOString();
     });
   }
 
@@ -494,8 +638,8 @@ export class DirectoryService {
 
   /** One card by its public id; null when that member is not shown (left, hidden, lapsed, or never existed). */
   async cardById(viewer: Me, pid: string, lang: AppLang, now = Date.now()): Promise<CardView | null> {
-    const state = await this.load();
-    const profile = state.profiles.find((entry) => entry.pid === pid);
+    const { state, registry } = await this.read();
+    const profile = this.everyone(state, registry).find((entry) => entry.pid === pid);
     if (!profile || profile.contactId === viewer.id || !this.shown(state, profile, now)) return null;
     return this.view(state, viewer, profile, lang);
   }
@@ -513,8 +657,10 @@ export class DirectoryService {
   /** «طلب تعارف»: one tap, an optional note, and the e-mail tick. His number is kept with the request and shown only if he is accepted. */
   async ask(me: Me, input: AskInput, now = Date.now()): Promise<void> {
     if (!this.canBrowse(me)) throw new RequestError('membership_required', 'طلب التعارف متاح لأصحاب العضوية الفعّالة', 403);
+    const registry = await this.registry();
     const outcome = await this.mutate((state) => {
-      const target = state.profiles.find((entry) => entry.pid === input.to);
+      // M314: a member listed by default has no record; the request carries his contact id like any other.
+      const target = this.everyone(state, registry).find((entry) => entry.pid === input.to);
       if (!target || target.contactId === me.id || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذه البطاقة غير متاحة في دليل الأعضاء', 404);
       // One sentence for a waiting request, a declined one and an accepted one: a decline stays silent.
       if (state.requests.some((entry) => entry.fromId === me.id && entry.toId === target.contactId)) throw new RequestError('already_requested', 'سبق أن أرسلت طلب تعارف إلى هذا العضو', 409);
@@ -573,12 +719,13 @@ export class DirectoryService {
    * membership ended, the team hid him): a request must not reach somebody who is out of the directory.
    */
   async review(id: string, approve: boolean, admin: string, now = Date.now()): Promise<boolean | null> {
+    const registry = approve ? await this.registry() : null;
     const outcome = await this.mutate((state) => {
       const request = state.requests.find((entry) => entry.id === id);
       if (!request) return null;
       if (reviewOf(request) !== 'waiting' || request.state !== 'pending') return { changed: false as const };
       if (approve) {
-        const target = state.profiles.find((entry) => entry.contactId === request.toId);
+        const target = this.everyone(state, registry).find((entry) => entry.contactId === request.toId);
         if (!target || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب', 409);
       }
       const stamp = new Date(now).toISOString();
@@ -610,9 +757,10 @@ export class DirectoryService {
 
   /** The member's requests in both directions, each line built for HIS eyes. */
   async requestsOf(me: Me, lang: AppLang, now = Date.now()): Promise<{ incoming: RequestView[]; outgoing: RequestView[] }> {
-    const state = await this.load();
+    const { state, registry } = await this.read();
+    const everyone = this.everyone(state, registry);
     const profileOf = (contactId: number): Profile | null => {
-      const profile = state.profiles.find((entry) => entry.contactId === contactId);
+      const profile = everyone.find((entry) => entry.contactId === contactId);
       return profile && this.shown(state, profile, now) ? profile : null;
     };
     const newest = (a: IntroRequest, b: IntroRequest) => b.createdAt.localeCompare(a.createdAt);
@@ -699,9 +847,10 @@ export class DirectoryService {
 
   /** The dashboard: who is listed, and every request with its state. Names of ticks only — the details stay in the member's own sheet. */
   async adminList(now = Date.now()): Promise<AdminDirectory> {
-    const state = await this.load();
+    const { state, registry } = await this.read();
     return {
-      members: [...state.profiles]
+      // M314: the members listed by default too, so the team can hide any card the members read.
+      members: this.everyone(state, registry)
         .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt))
         .map((profile) => {
           const mark = state.hidden.find((entry) => entry.contactId === profile.contactId) ?? null;
@@ -718,6 +867,7 @@ export class DirectoryService {
             visible: !mark && !lapsed && !profile.paused,
             lapsed,
             paused: profile.paused === true,
+            auto: profile.auto === true,
             hidden: Boolean(mark),
             hiddenBy: mark?.by ?? null,
             hiddenAt: mark?.at ?? null,
@@ -751,8 +901,11 @@ export class DirectoryService {
 
   /** The team hides a member's card (or shows it again). The mark outlives his leaving and joining again. */
   async setHidden(contactId: number, hidden: boolean, admin: string, now = Date.now()): Promise<boolean> {
+    // M314: a member listed by default (no record) can be hidden by the team as well.
+    const registry = await this.registry();
     return this.mutate((state) => {
-      if (!state.profiles.some((entry) => entry.contactId === contactId) && !state.hidden.some((entry) => entry.contactId === contactId)) return false;
+      const known = state.profiles.some((entry) => entry.contactId === contactId) || state.hidden.some((entry) => entry.contactId === contactId) || Boolean(registry?.some((member) => member.contactId === contactId));
+      if (!known) return false;
       state.hidden = state.hidden.filter((entry) => entry.contactId !== contactId);
       if (hidden) state.hidden.push({ contactId, by: admin, at: new Date(now).toISOString() });
       return true;
@@ -772,6 +925,7 @@ export class DirectoryService {
 
   /** The account was deleted: his card, his mark and every request he took part in leave with it. */
   async forgetContact(contactId: number): Promise<void> {
+    this.gone.add(contactId);
     await this.mutate((state) => {
       state.profiles = state.profiles.filter((entry) => entry.contactId !== contactId);
       state.hidden = state.hidden.filter((entry) => entry.contactId !== contactId);
