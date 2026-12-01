@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Persona } from '../auth/service.js';
 import type { KV } from '../store.js';
 import { AUDIENCE_GROUPS, fitsGroups, namesHonorary, type AudienceGroup } from './groups.js';
-import { NOTICE_TYPES, type NoticeType } from '../whatsapp/templates.js';
+import { NOTICE_TYPES, POST_LINK_TARGETS, type NoticeType } from '../whatsapp/templates.js';
 
 /**
  * «رسائل الإدارة»: posts the club's management publishes from the dashboard (M9).
@@ -113,6 +113,8 @@ export const postInputSchema = z
     audience: audienceSchema.default({ type: 'all' }),
     /** M287: what the WhatsApp notice says this is; absent = by the kind (an event invites, the rest is a message). */
     notice: z.enum(NOTICE_TYPES).nullish(),
+    /** M312: the screen the WhatsApp notice's button opens; absent = the message itself. */
+    linkTo: z.enum(POST_LINK_TARGETS).nullish(),
     /** M43: the dashboard's own English wording; absent or empty = the automatic translation stands. */
     english: z.object({ title: z.string().trim().max(140).default(''), body: z.string().trim().max(6000).default('') }).nullish(),
   })
@@ -149,6 +151,8 @@ export type Post = {
   audience?: PostAudience;
   /** M287: the WhatsApp notice's type; posts stored before it have no key and follow their kind. */
   notice?: NoticeType | null;
+  /** M312: absent = the WhatsApp button opens the message itself. */
+  linkTo?: string | null;
   /** M31: the poll behind a `kind: 'poll'` post; votes live in their own document (polls/service.ts). */
   poll?: PostPoll | null;
   /** M232: the window of a `kind: 'popup'` post — it opens once per device, over the app, until `until`. */
@@ -401,6 +405,7 @@ export class PostsService {
       popup: PostsService.popup(input),
       audience: input.audience,
       notice: input.notice ?? null,
+      linkTo: input.linkTo ?? null,
     };
     await this.mutate((posts) => void posts.push(post));
     return post;
@@ -419,7 +424,7 @@ export class PostsService {
       // M293: publishing ends the schedule; an edit that says nothing about it keeps it.
       post.schedule = input.status === 'published' ? null : input.schedule === undefined ? (post.schedule ?? null) : PostsService.scheduled(input);
       if (input.status === 'published' && post.status !== 'published') post.whatsappSkipped = false;
-      Object.assign(post, { title: input.title, body: input.body, links: input.links, cover: input.cover ?? null, images: input.images, youtubeId, video: PostsService.videoFile(input), pinned: input.pinned, kind: input.kind, event: PostsService.event(input), poll: PostsService.poll(input, post), popup: PostsService.popup(input), audience: input.audience, notice: input.notice ?? null, updatedAt: stamp });
+      Object.assign(post, { title: input.title, body: input.body, links: input.links, cover: input.cover ?? null, images: input.images, youtubeId, video: PostsService.videoFile(input), pinned: input.pinned, kind: input.kind, event: PostsService.event(input), poll: PostsService.poll(input, post), popup: PostsService.popup(input), audience: input.audience, notice: input.notice ?? null, linkTo: input.linkTo ?? null, updatedAt: stamp });
       if (input.status === 'published' && !post.publishedAt) post.publishedAt = stamp;
       post.status = input.status;
       return post;

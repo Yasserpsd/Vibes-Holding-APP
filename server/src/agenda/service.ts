@@ -308,7 +308,7 @@ export class AgendaService {
     const day = en ? englishDay(event.date) : arabicDay(event.date);
     const when = event.time ? (en ? `${day} at ${event.time}` : `${day} الساعة ${event.time}`) : day;
     void whatsapp
-      .sendEventTicket({ phone: confirmed.phone, lang: to.lang, event: (en && event.en?.title) || event.title, date: when, ticket: requestNumber(confirmed.id), ref: `ticket:${confirmed.id}` })
+      .sendEventTicket({ phone: confirmed.phone, lang: to.lang, event: (en && event.en?.title) || event.title, date: when, ticket: requestNumber(confirmed.id), ref: `ticket:${confirmed.id}`, screen: `agenda/${event.id}` })
       .then((result) => whatsapp.orMail('event_ticket', result, mail));
   }
 

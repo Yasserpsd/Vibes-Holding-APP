@@ -22,6 +22,8 @@ if (OTA_RUNTIME) {
 }
 const BASE_APP_ID = 'com.vcmem.investorsclub';
 const APP_ID = IS_PRODUCTION ? BASE_APP_ID : `${BASE_APP_ID}.preview`;
+// M312: the https host whose /go/… links open this app (the server serves the AASA + assetlinks files for it).
+const LINK_HOST = IS_PRODUCTION ? 'api.vibesholdingsa.com' : 'api-test.vibesholdingsa.com';
 const BRAND_BLACK = '#0B0B0B';
 const BRAND_GOLD = '#C9A227';
 // Firebase config for Android push (FCM): path from an EAS file variable on builds; locally, the same
@@ -75,6 +77,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier: APP_ID,
     supportsTablet: false,
+    // M312: Universal Links — https://api.vibesholdingsa.com/go/… opens the app on that screen (native: 1.3.8+).
+    associatedDomains: [`applinks:${LINK_HOST}`],
     // M46: «Sign in with Apple» — required by Apple once any social sign-in exists.
     usesAppleSignIn: true,
     infoPlist: {
@@ -101,6 +105,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: APP_ID,
+    // M312: verified App Links for the same /go/… addresses (native: 1.3.8+).
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: true,
+        data: [{ scheme: 'https', host: LINK_HOST, pathPrefix: '/go' }],
+        category: ['BROWSABLE', 'DEFAULT'],
+      },
+    ],
     adaptiveIcon: {
       backgroundColor: BRAND_BLACK,
       foregroundImage: './assets/images/adaptive-icon.png',

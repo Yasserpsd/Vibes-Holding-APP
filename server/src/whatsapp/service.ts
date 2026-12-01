@@ -7,7 +7,8 @@ import { riyadhDay } from '../riyadh.js';
 import type { KV } from '../store.js';
 import type { NewTemplate, WaTemplate, WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
-import { amountText, firstName, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, UTILITY_ONLY, VERIFY_TEMPLATE, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
+import { appLink } from '../legal/deeplink.js';
+import { amountText, defaultScreen, firstName, LINKED_SUFFIX, UNLINKED_KINDS, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, UTILITY_ONLY, VERIFY_TEMPLATE, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, urlButtonValue, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
 
 /** What every send answers. `error` explains a fallback too (channel `email`/`none` + why WhatsApp was not used). */
 export type WaResult = { channel: 'whatsapp' | 'email' | 'none'; messageId?: string; error?: string };
@@ -28,6 +29,8 @@ export type WaRecord = {
   /** M251: which try this is (0 = the first send) and the template's values, kept only for the kinds that are tried again. */
   attempt?: number;
   params?: string[];
+  /** M312: the URL button's value (the in-app path), kept with params so a retry opens the same screen. */
+  button?: string;
   /** M251: nothing more will be tried for this refused message (the e-mail went out, or could not). */
   closed?: boolean;
   mailed?: boolean;
@@ -69,7 +72,7 @@ const TEMPLATE_TTL_MS = 10 * 60_000;
 /** Delivery states only move forward; `failed` can land at any time. */
 const STATUS_ORDER: Record<string, number> = { accepted: 0, sent: 1, delivered: 2, read: 3 };
 
-export type SendInput = { phone: string | null | undefined; lang?: string | null; email?: string | null; ref?: string | null; /** M287: a template tried first, when Meta approved it in this language. */ template?: string | null };
+export type SendInput = { phone: string | null | undefined; lang?: string | null; email?: string | null; ref?: string | null; /** M287: a template tried first, when Meta approved it in this language. */ template?: string | null; /** M312: the in-app path its button opens (default: defaultScreen). */ screen?: string | null };
 export type WelcomeInput = SendInput & { name?: string | null };
 export type ReceiptInput = SendInput & { amount: number; service: string; invoiceNo: number | string };
 export type AffiliateLinkInput = SendInput & { name: string; code: string; link: string };
@@ -113,6 +116,9 @@ export class WhatsappService {
   private readonly heldMail = new Map<string, { at: number; mail: () => void }>();
 
   constructor(private readonly deps: Deps) {}
+
+  /** M312: the screen a management message's button opens (the dashboard's choice on the post); set once the posts exist. */
+  postLink: ((postId: string) => Promise<string | null>) | null = null;
 
   get enabled(): boolean {
     return this.deps.enabled && this.deps.client !== null;
@@ -233,13 +239,18 @@ export class WhatsappService {
   }
 
   /** M251: the kind's newer template when Meta approved it in this language, else the kind's own. */
-  private async pickFor(kind: WaKind, lang: WaLang, chosen?: string | null): Promise<WaTemplate | null> {
+  private async pickFor(kind: WaKind, lang: WaLang, chosen?: string | null, linked = false): Promise<WaTemplate | null> {
     // M287: the caller's own choice first, then the kind's newer template, then the kind's own.
-    for (const name of [chosen, PREFERRED_TEMPLATES[kind]]) {
+    // M312: each one's linked twin (with the «افتح في التطبيق» button) before it, when the message has a screen.
+    const own = TEMPLATE_NAMES[kind];
+    const names = [chosen, PREFERRED_TEMPLATES[kind], linked ? own : null].flatMap((name) => (name ? (linked ? [name + LINKED_SUFFIX, name] : [name]) : []));
+    for (const name of names) {
       if (!name) continue;
       const first = pickTemplate(await this.templatesOf(kind, false, name).catch(() => []), lang);
       // M287: a Utility-only template that Meta re-classed as Marketing is passed over.
-      if (UTILITY_ONLY.has(name) && (first?.category ?? '').toUpperCase() !== 'UTILITY') continue;
+      if (UTILITY_ONLY.has(name.endsWith(LINKED_SUFFIX) ? name.slice(0, -LINKED_SUFFIX.length) : name) && (first?.category ?? '').toUpperCase() !== 'UTILITY') continue;
+      // M312: a twin is used only when it really carries the …/go/{{1}} button the sender fills.
+      if (first && name.endsWith(LINKED_SUFFIX) && typeof urlButtonValue(first, appLink('inbox')) !== 'string') continue;
       if (first?.status === 'APPROVED') return first;
     }
     return pickTemplate(await this.templatesOf(kind), lang);
@@ -318,7 +329,14 @@ export class WhatsappService {
     try {
       const lang = toLang(input.lang);
       // M239: the same rule for every template and its e-mail fallback — English texts carry no Arabic-script name.
-      const vars: TemplateVars = given.name == null ? given : { ...given, name: nameFor(given.name, lang) };
+      const named: TemplateVars = given.name == null ? given : { ...given, name: nameFor(given.name, lang) };
+      // M312: the screen the message is about; its button opens it when the linked twin is approved.
+      let screen = UNLINKED_KINDS.has(kind) ? null : (input.screen?.trim().replace(/^\/+/, '') || defaultScreen(kind, input.ref, input.template));
+      if (!input.screen && kind === 'admin_message' && this.postLink && screen?.startsWith('posts/')) {
+        const chosen = await this.postLink(screen.slice('posts/'.length)).catch(() => null);
+        if (chosen) screen = chosen;
+      }
+      const vars: TemplateVars = screen ? { ...named, buttonLink: appLink(screen) } : named;
       const phone = normalizePhone(input.phone);
       const ref = input.ref?.trim() || null;
       if (ref) {
@@ -329,7 +347,7 @@ export class WhatsappService {
       let template: WaTemplate | null | undefined = null;
       if (this.enabled && phone) {
         try {
-          template = await this.pickFor(kind, lang, input.template);
+          template = await this.pickFor(kind, lang, input.template, Boolean(screen));
         } catch (error) {
           this.deps.log.warn({ err: error, kind }, 'whatsapp template lookup failed');
           template = undefined;
@@ -355,7 +373,7 @@ export class WhatsappService {
     const client = this.deps.client;
     if (!client) return { error: 'whatsapp_disabled' };
     // M251: a kind that is tried again keeps its values (a first name); a code is never stored.
-    const again = RETRY_KINDS.has(meta.kind) ? { params: plan.params, attempt: meta.attempt ?? 0 } : {};
+    const again = RETRY_KINDS.has(meta.kind) ? { params: plan.params, attempt: meta.attempt ?? 0, ...(codeButton ? { button: codeButton } : {}) } : {};
     try {
       const messageId = await client.sendTemplate({ to: meta.phone, template: plan.template, language: plan.language, bodyParams: plan.params, ...(codeButton ? { codeButton } : {}) });
       await this.addRecord({ to: meta.phone, kind: meta.kind, template: plan.template, lang: plan.language, waMessageId: messageId, status: 'accepted', error: null, ref: meta.ref, ...again });
@@ -465,9 +483,11 @@ export class WhatsappService {
         const lang = toLang(record.lang);
         const params = record.params ?? [lang === 'en' ? 'Member' : 'عضونا'];
         // The try leaves on the template the kind uses today (a refusal of the Marketing one is retried as Utility).
-        const current = await this.pickFor(record.kind as WaKind, lang).catch(() => null);
+        const current = await this.pickFor(record.kind as WaKind, lang, null, Boolean(record.button)).catch(() => null);
         const using = current?.status === 'APPROVED' ? { template: current.name, language: current.language } : { template: record.template as string, language: record.lang };
-        const sent = await this.sendPlanned({ use: 'whatsapp', ...using, params }, { phone: record.to, kind: record.kind as WaKind, lang, ref: record.ref, attempt: attempt + 1 });
+        // M312: a linked template needs its button value; the plain one must not get one.
+        const button = record.button && using.template.endsWith(LINKED_SUFFIX) ? record.button : undefined;
+        const sent = await this.sendPlanned({ use: 'whatsapp', ...using, params }, { phone: record.to, kind: record.kind as WaKind, lang, ref: record.ref, attempt: attempt + 1 }, button);
         if (sent.messageId) out.retried += 1;
       }
       if (out.retried || out.mailed) this.deps.log.info(out, 'whatsapp refused messages tried again');

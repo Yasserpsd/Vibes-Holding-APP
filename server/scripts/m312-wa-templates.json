@@ -1,0 +1,614 @@
+[
+ {
+  "name": "club_welcome_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Your Investors Club account (Vibes Ventures) has been activated successfully. You can now sign in to the app with this phone number to access your membership services. If you did not request this registration, please reply to this message.",
+  "bodyExamples": [],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_welcome_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "تم تفعيل حسابك في نادي المستثمرين Investors Club من Vibes Ventures بنجاح. يمكنك الآن تسجيل الدخول إلى التطبيق بهذا الرقم للوصول إلى خدمات العضوية. إذا لم تطلب هذا التسجيل، يرجى الرد على هذه الرسالة.",
+  "bodyExamples": [],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_receipt_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Payment received. Thank you! Investors Club by Vibes Ventures confirms your payment of {{1}} SAR for {{2}}. Invoice number: {{3}}. You can view the invoice any time in the app.",
+  "bodyExamples": [
+   "350",
+   "HQ meeting room booking",
+   "1024"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_receipt_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "تم استلام دفعتك، شكرًا لك. يؤكد نادي المستثمرين Investors Club من Vibes Ventures استلام مبلغ {{1}} ريال مقابل {{2}}. رقم الفاتورة: {{3}}. يمكنك الاطلاع على الفاتورة في أي وقت من خلال التطبيق.",
+  "bodyExamples": [
+   "350",
+   "حجز قاعة اجتماعات في المقر",
+   "1024"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_membership_active_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، تم تفعيل عضويتك في Investors Club وهي سارية حتى {{2}}. افتح التطبيق للاستفادة من مزايا العضوية.",
+  "bodyExamples": [
+   "أحمد",
+   "2027-12-01"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_membership_active_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, your Investors Club membership is now active and valid until {{2}}. Open the app to use your member benefits.",
+  "bodyExamples": [
+   "Ahmed",
+   "2027-12-01"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_membership_reminder_go",
+  "language": "en",
+  "category": "MARKETING",
+  "body": "Hello {{1}}, your Investors Club account is ready. Complete your membership inside the app to enjoy the meetups, the Projects Bank and the club's services.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_membership_reminder_go",
+  "language": "ar",
+  "category": "MARKETING",
+  "body": "مرحبًا {{1}}، حسابك في Investors Club جاهز. أكمل تفعيل عضويتك من داخل التطبيق لتستفيد من الملتقيات وبنك المشاريع وخدمات النادي.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_event_ticket_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "تم تأكيد حجزك في {{1}} بتاريخ {{2}}. رقم التذكرة: {{3}}. تفاصيل الحضور موجودة في التطبيق.",
+  "bodyExamples": [
+   "ملتقى رواد الأعمال",
+   "2026-12-15",
+   "A-1024"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_event_ticket_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Your booking for {{1}} on {{2}} is confirmed. Ticket number: {{3}}. Attendance details are in the app.",
+  "bodyExamples": [
+   "Entrepreneurs Meetup",
+   "2026-12-15",
+   "A-1024"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_visit_update_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "تم تحديث طلب زيارتك لمقر Investors Club. الحالة الآن: {{1}}. افتح التطبيق لمعرفة التفاصيل.",
+  "bodyExamples": [
+   "تم التأكيد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_visit_update_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Your request to visit the Investors Club headquarters was updated. Current status: {{1}}. Open the app for the details.",
+  "bodyExamples": [
+   "Confirmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_request_update_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "تحديث على طلب خدمتك في Investors Club ({{1}}): الحالة الآن {{2}}. يمكنك متابعة الطلب من التطبيق.",
+  "bodyExamples": [
+   "تأسيس شركة",
+   "قيد التنفيذ"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_request_update_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Update on your Investors Club service request ({{1}}): the status is now {{2}}. You can follow your request in the app.",
+  "bodyExamples": [
+   "Company formation",
+   "In progress"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_honorary_membership_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, we are pleased to inform you that you have been granted Honorary Membership of Investors Club, as an official partner under the articles of association of one of the Vibes Ventures companies. It has no end date for as long as your partnership stands, and every club benefit is available to you in the app.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_honorary_membership_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، يسرّنا إبلاغكم بمنحكم العضوية الشرفية في نادي المستثمرين، بصفتكم شريكًا رسميًا في عقد تأسيس إحدى شركات Vibes Ventures. عضويتكم سارية دون مدة محددة ما دامت شراكتكم قائمة، وجميع مزايا النادي متاحة لكم في التطبيق.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_honorary_ended_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, please note that Honorary Membership of Investors Club is reserved for official partners under the articles of association of the Vibes Ventures companies, and it has ended on your account as of today. Any active annual membership you hold is not affected. Thank you for your contribution; the club's administration is glad to answer any question.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_honorary_ended_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، نفيدكم بأن العضوية الشرفية في نادي المستثمرين مخصّصة للشركاء الرسميين في عقود تأسيس شركات Vibes Ventures، وقد انتهى العمل بها في حسابكم اعتبارًا من اليوم. لا يؤثر ذلك في أي عضوية سنوية سارية لديكم. نشكر لكم ما قدّمتموه، ويسعد إدارة النادي الرد على أي استفسار.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_inbox_notice_go",
+  "language": "en",
+  "category": "MARKETING",
+  "body": "Hi {{1}}, you have a new notification from Investors Club®. Check your inbox in the App.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_inbox_notice_go",
+  "language": "ar",
+  "category": "MARKETING",
+  "body": "مرحبًا {{1}}، لديك إشعار جديد من نادي المستثمرين®. اطّلع عليه في صندوق الوارد داخل التطبيق.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_meetup_go",
+  "language": "en",
+  "category": "MARKETING",
+  "body": "Hi {{1}}, a new Investors Club meetup is waiting for you. Open the app to see the date and details and reserve your spot.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_meetup_go",
+  "language": "ar",
+  "category": "MARKETING",
+  "body": "مرحبًا {{1}}، ملتقى جديد ينتظرك في نادي المستثمرين. افتح التطبيق لمعرفة الموعد والتفاصيل وحجز مكانك.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_event_go",
+  "language": "en",
+  "category": "MARKETING",
+  "body": "Hi {{1}}, you've been invited to a new Investors Club event. Full details are in the app.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_event_go",
+  "language": "ar",
+  "category": "MARKETING",
+  "body": "مرحبًا {{1}}، وصلتك دعوة لفعالية جديدة من نادي المستثمرين. التفاصيل كاملة داخل التطبيق.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_opportunity_go",
+  "language": "en",
+  "category": "MARKETING",
+  "body": "Hi {{1}}, a new partnership opportunity is now available to Investors Club members. Open the app and be the first to see it.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_opportunity_go",
+  "language": "ar",
+  "category": "MARKETING",
+  "body": "مرحبًا {{1}}، فرصة شراكة جديدة متاحة الآن لأعضاء نادي المستثمرين. افتح التطبيق واطّلع عليها قبل غيرك.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_important_go",
+  "language": "en",
+  "category": "MARKETING",
+  "body": "Hi {{1}}, there's an important update from Investors Club. Open the app to see the details.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_notice_important_go",
+  "language": "ar",
+  "category": "MARKETING",
+  "body": "مرحبًا {{1}}، صدر تحديث مهم من نادي المستثمرين. افتح التطبيق للاطّلاع على تفاصيله.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_verify_number_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hi {{1}}, your Investors Club account needs your mobile number verified on WhatsApp to complete sign-in. Open the app and follow the verification step.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_verify_number_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، يحتاج حسابك في Investors Club إلى توثيق رقم جوالك على واتساب لإتمام الدخول. افتح التطبيق واتبع خطوة التوثيق.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_admin_reply_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, the Investors Club management has replied to the message you sent. You can read the reply in the Inbox in the app.",
+  "bodyExamples": [
+   "Ahmed"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_admin_reply_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، تم الرد على رسالتك التي أرسلتها إلى إدارة Investors Club. يمكنك قراءة الرد من بريد الوارد في التطبيق.",
+  "bodyExamples": [
+   "أحمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_pb_credit_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, the Investors Club management added {{2}} to your Projects Bank credit. Your available credit is now {{3}}. You can use it in the app.",
+  "bodyExamples": [
+   "Ahmed",
+   "3",
+   "8"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_pb_credit_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، أضافت إدارة Investors Club {{2}} إلى رصيدك في بنك المشاريع، وأصبح رصيدك المتاح {{3}}. يمكنك استخدامه من التطبيق.",
+  "bodyExamples": [
+   "أحمد",
+   "3",
+   "8"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_affiliate_update_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, the Investors Club management reviewed your Affiliates Program application. Current status: {{2}}. The details are in your account in the app.",
+  "bodyExamples": [
+   "Ahmed",
+   "Not approved"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_affiliate_update_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، راجعت إدارة Investors Club طلبك في برنامج الممثلين. الحالة الآن: {{2}}. تجد التفاصيل في حسابك في التطبيق.",
+  "bodyExamples": [
+   "أحمد",
+   "لم يُعتمد"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_payout_update_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Update on your request to withdraw {{1}} SAR of earnings in the Investors Club Affiliates Program. Current status: {{2}}. The details are in your account in the app.",
+  "bodyExamples": [
+   "750",
+   "Transferred"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_payout_update_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "تحديث على طلب سحب أرباحك بمبلغ {{1}} ريال في برنامج ممثلي Investors Club. الحالة الآن: {{2}}. تجد التفاصيل في حسابك في التطبيق.",
+  "bodyExamples": [
+   "750",
+   "تم التحويل"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_affiliate_bonus_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, you reached your performance cycle target of {{2}} paying members, and the Investors Club management added a transport and incidentals allowance of {{3}} SAR to your Affiliates Program balance. The details are in the app.",
+  "bodyExamples": [
+   "Ahmed",
+   "10",
+   "1,000"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_affiliate_bonus_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، بلغت هدف دورة الأداء باستقطاب {{2}} أعضاء دافعين، وأضافت إدارة Investors Club بدل المواصلات والمصروفات النثرية بمبلغ {{3}} ريال إلى رصيدك في برنامج الممثلين. تجد التفاصيل في التطبيق.",
+  "bodyExamples": [
+   "أحمد",
+   "10",
+   "1,000"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_affiliate_cycle_go",
+  "language": "en",
+  "category": "UTILITY",
+  "body": "Hello {{1}}, the Investors Club management renewed your performance cycle in the Affiliates Program. The cycle ends on {{2}} and the target is {{3}} paying members. The counter is now running in the app.",
+  "bodyExamples": [
+   "Ahmed",
+   "2027-02-12",
+   "10"
+  ],
+  "urlButton": {
+   "text": "Open in the app",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ },
+ {
+  "name": "club_affiliate_cycle_go",
+  "language": "ar",
+  "category": "UTILITY",
+  "body": "مرحبًا {{1}}، جدّدت إدارة Investors Club دورة الأداء الخاصة بك في برنامج الممثلين. تنتهي الدورة في {{2}}، والهدف {{3}} أعضاء دافعين. العدّاد يعمل الآن في التطبيق.",
+  "bodyExamples": [
+   "أحمد",
+   "2027-02-12",
+   "10"
+  ],
+  "urlButton": {
+   "text": "افتح في التطبيق",
+   "url": "https://api.vibesholdingsa.com/go/{{1}}",
+   "example": "https://api.vibesholdingsa.com/go/inbox"
+  }
+ }
+]

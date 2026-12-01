@@ -46,6 +46,7 @@ import { affiliateRoutes } from './affiliate/routes.js';
 import { AffiliateService } from './affiliate/service.js';
 import { invitesRoutes } from './invites/routes.js';
 import { appLinkRoutes } from './legal/applink.js';
+import { deepLinkRoutes } from './legal/deeplink.js';
 import { appVersionEnabled, appVersionRoutes, BASELINE_FLOOR, installAppVersionGate, STORE_APP_VERSION, STORE_MIN_OS } from './appVersion.js';
 import { VersionStats } from './appVersionStats.js';
 import { legalRoutes } from './legal/routes.js';
@@ -886,6 +887,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(affiliateRoutes, { service: affiliate, auth, names });
   await app.register(legalRoutes, { notifier });
   await app.register(appLinkRoutes);
+  await app.register(deepLinkRoutes);
   await app.register(paymentsRoutes, { service: payments, auth, kv, appScheme, smtpHost: config.SMTP_HOST ?? null, smtpPort: config.SMTP_PORT, english: englishCache });
   await app.register(membershipRoutes, { service: membership, auth, webhookAuth: config.REVENUECAT_WEBHOOK_AUTH });
   // M299 «قبل التجديد»: the renewal reminder, the unused HQ hours a month before the end, and the member's recap.
@@ -922,6 +924,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   });
   // M296: the accounts whose number is unproven on WhatsApp (the M288 cover's people) and their one-press reminder.
   const unverified = new UnverifiedReminder({ kv, hub: hubClient, push, whatsapp, exempt: (account) => auth.phoneCodeExempt(account), vouched: async (contactId) => (await auth.phoneWaiverOf(contactId)) !== null, log: app.log });
+  // M312: a management message's WhatsApp button opens the screen the dashboard chose for it (else the message).
+  whatsapp.postLink = async (postId) => (await posts.get(postId))?.linkTo ?? null;
   await app.register(postsRoutes, { unverified, schedule: postsSchedule, opens: postOpens, service: posts, auth, hub: hubClient, polls, push, media, hubSync: postsHub, sync, autoPush, english: postsEnglish, tellMember: (contactId, ref, template) => void tellMember({ hub: hubClient, push, whatsapp }, contactId, 'admin_message', [], ref, template), tellAudience: (uuid, partners, persona, ref, paid, template) => void tellAudience({ hub: hubClient, push, whatsapp, log: app.log }, { uuid, partners, persona, paid: paid ?? null, ref, template }), delivery: (postId) => whatsapp.deliveryOf('admin_message', `post:${postId}`), remind: (input) => {
     // M269: the reminder's WhatsApp half — never at night, never twice a day to one number (remindAudience).
     if (!whatsapp.enabled) return 'off';

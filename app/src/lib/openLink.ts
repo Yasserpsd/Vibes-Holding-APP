@@ -1,5 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
+import { router, type Href } from 'expo-router';
 import { Linking } from 'react-native';
+
+import { linkTarget } from '@/lib/deepLink';
 
 import { colors } from '@/theme/tokens';
 
@@ -20,6 +23,12 @@ export function loadWebBrowser(): WebBrowserModule | null {
 
 /** Opens a web page inside the app when possible, otherwise in the system browser. */
 export async function openLink(url: string): Promise<void> {
+  // M312: a club link (…/go/persona) inside a message opens that screen of the app, not a web page.
+  const inApp = linkTarget(url);
+  if (inApp) {
+    router.push(inApp as Href);
+    return;
+  }
   const webBrowser = loadWebBrowser();
   if (webBrowser) {
     try {

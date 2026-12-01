@@ -160,6 +160,46 @@ export const UTILITY_ONLY: ReadonlySet<string> = new Set(['club_verify_number'])
  */
 export const VERIFY_TEMPLATE = 'club_verify_number';
 
+/**
+ * M312 (owner, 2026-12-01: «لما ابعت رسالة توديني مباشر علي التطبيق للجزء الخاص فيها»): every template has a twin
+ * named `<name>_go` — the same body plus one URL button «افتح في التطبيق» → `https://api.vibesholdingsa.com/go/{{1}}`
+ * (scripts/m312-wa-templates.json). The twin is used once Meta approved it in the member's language; until then the
+ * plain one goes out as before, without a button.
+ */
+export const LINKED_SUFFIX = '_go';
+/** A code has its own copy button, an invoice its own page, a deleted account has no app, the affiliate link is the message. */
+export const UNLINKED_KINDS: ReadonlySet<string> = new Set<WaKind>(['code', 'invoice', 'account_deleted', 'affiliate_link']);
+/** The paths a management message's button may open (dashboard choice, `post.linkTo`); the message itself when empty. */
+export const POST_LINK_TARGETS = ['inbox', 'persona', 'membership', 'profile-edit', 'projects', 'advisor', 'agenda', 'meetups', 'workshops', 'services', 'hq', 'directory', 'card', 'affiliate', 'invite', 'contact', 'notification-settings', 'phone-confirm'] as const;
+
+/** The in-app path a message opens when its caller gave none (same paths as the push of the same event). */
+export function defaultScreen(kind: WaKind, ref: string | null | undefined, template?: string | null): string | null {
+  if (UNLINKED_KINDS.has(kind)) return null;
+  if (kind === 'admin_message') {
+    if (template === VERIFY_TEMPLATE) return 'phone-confirm';
+    const post = /^post:([A-Za-z0-9_-]+)/.exec(ref ?? '');
+    return post ? `posts/${post[1]}` : 'inbox';
+  }
+  const screens: Partial<Record<WaKind, string>> = {
+    welcome: 'home',
+    receipt: 'payments',
+    membership: 'membership',
+    membership_reminder: 'membership',
+    honorary: 'membership',
+    honorary_ended: 'membership',
+    event_ticket: 'agenda',
+    visit_update: 'hq',
+    request_update: 'requests',
+    admin_reply: 'contact',
+    pb_credit: 'projects',
+    affiliate_update: 'affiliate',
+    payout_update: 'affiliate',
+    affiliate_bonus: 'affiliate',
+    affiliate_cycle: 'affiliate',
+  };
+  return screens[kind] ?? null;
+}
+
 /** The template a post's notice asks for: the chosen type, else an event invites and anything else is a message. */
 export function noticeTemplate(post: { kind?: string | null; notice?: NoticeType | null }): string {
   return NOTICE_TEMPLATES[post.notice ?? (post.kind === 'event' ? 'event' : 'message')];

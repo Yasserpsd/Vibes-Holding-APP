@@ -158,7 +158,8 @@ test('templates are cached between sends', async () => {
   const { service } = build(graph);
   await service.sendReceipt({ phone: '0503844438', lang: 'ar', amount: 1, service: 's', invoiceNo: 1 });
   await service.sendReceipt({ phone: '0503844438', lang: 'ar', amount: 2, service: 's', invoiceNo: 2 });
-  assert.equal(graph.calls.filter((call) => call.url.includes('/message_templates')).length, 1);
+  // M312: one look for the linked twin (club_receipt_go) and one for the template itself, then both are cached.
+  assert.equal(graph.calls.filter((call) => call.url.includes('/message_templates')).length, 2);
 });
 
 test('fallback: pending template, missing phone, disabled or Meta error all go to e-mail and never throw', async () => {

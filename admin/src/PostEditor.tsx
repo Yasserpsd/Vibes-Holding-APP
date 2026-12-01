@@ -127,6 +127,28 @@ const NOTICE_CHIPS: [PostNotice, string][] = [
   ['opportunity', 'فرصة أو مشروع جديد'],
   ['update', 'تحديث مهم'],
 ];
+/** M312: where the WhatsApp notice's «افتح في التطبيق» button lands (server POST_LINK_TARGETS); '' = the message itself. */
+const LINK_TARGETS: [string, string][] = [
+  ['', 'الرسالة نفسها'],
+  ['inbox', 'صندوق الوارد'],
+  ['persona', 'تغيير الفئة'],
+  ['membership', 'العضوية'],
+  ['profile-edit', 'تعديل البيانات الشخصية'],
+  ['projects', 'بنك المشاريع'],
+  ['advisor', 'المستشار'],
+  ['agenda', 'الفعاليات'],
+  ['meetups', 'الملتقيات'],
+  ['workshops', 'الورش'],
+  ['services', 'الخدمات'],
+  ['hq', 'مقر النادي'],
+  ['directory', 'دليل الأعضاء'],
+  ['card', 'بطاقة العضوية'],
+  ['affiliate', 'برنامج المسوّقين'],
+  ['invite', 'دعوة صديق'],
+  ['contact', 'راسل الإدارة'],
+  ['notification-settings', 'إعدادات الإشعارات'],
+  ['phone-confirm', 'توثيق رقم الجوال'],
+];
 const POSTER_UPLOAD_TIMEOUT_MS = 30_000;
 const isHttp = (value: string) => /^https?:\/\/\S+$/i.test(value.trim());
 const RIYADH_OFFSET_MS = 3 * 3_600_000;
@@ -287,6 +309,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
   const [pinned, setPinned] = useState(post?.pinned ?? false);
   // M287: what the WhatsApp notice calls the message; null = by the kind (an event invites, the rest is a message).
   const [notice, setNotice] = useState<PostNotice | null>(post?.notice ?? null);
+  const [linkTo, setLinkTo] = useState<string>(post?.linkTo ?? '');
   // M29: who reads the message — everyone, one category, or one member. Only admins retarget.
   const [audience, setAudience] = useState<PostAudience>(() => {
     const saved = post?.audience ?? { type: 'all' };
@@ -545,7 +568,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
     // The hour is Riyadh time, where the club's events happen; a day alone stays a day.
     const eventInput: PostEvent | null = kind === 'event' ? { date: eventTime ? `${eventDay}T${eventTime}:00+03:00` : eventDay, place: place.trim(), onlineUrl: onlineUrl.trim() || null } : null;
     const pollInput: PostPollInput | null = kind === 'poll' ? { options: cleanOptions, closesAt: pollDay ? (pollTime ? `${pollDay}T${pollTime}:00+03:00` : pollDay) : null, resultsVisible } : null;
-    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice };
+    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice, linkTo: kind === 'popup' ? null : linkTo || null };
     // The hour is Riyadh time. A plain draft save says nothing about a schedule, so an edit keeps the one the message has.
     if (action === 'schedule') input.schedule = { at: `${scheduleDay}T${scheduleTime}:00+03:00`, push: schedulePush, whatsapp: scheduleWhatsapp };
     if (action === 'unschedule') input.schedule = null;
@@ -699,6 +722,16 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
                   );
                 })}
               </div>
+            ) : null}
+            {kind !== 'popup' ? (
+              <label>
+                زر «افتح في التطبيق» في رسالة الواتس اب يفتح
+                <select value={linkTo} onChange={(e) => setLinkTo(e.target.value)}>
+                  {LINK_TARGETS.map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
             ) : null}
           </fieldset>
 
