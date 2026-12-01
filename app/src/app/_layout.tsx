@@ -42,6 +42,7 @@ import { ScreenTracker } from '@/components/ScreenTracker';
 import { SyncPoller } from '@/components/SyncPoller';
 import { UpdateGate } from '@/components/UpdateGate';
 import { DeepLinkResume } from '@/components/DeepLinkResume';
+import { ReferralClaim } from '@/components/ReferralClaim';
 import { initI18n, t } from '@/i18n';
 import { isRTL, syncDirection } from '@/i18n/direction';
 import { syncStrings } from '@/i18n/remote';
@@ -329,6 +330,7 @@ export default function RootLayout() {
           <GuestGate />
           {/* M312: a WhatsApp / shared link's screen survives the gate — opened once the visitor is in. */}
           <DeepLinkResume />
+          <ReferralClaim />
           {/* M74: the soft register invitation after the guest has browsed a while. */}
           <GuestNudge />
           {/* M120: the members-only popup — opens on any locked tap, and once ever after the intro video. */}

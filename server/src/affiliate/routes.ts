@@ -328,14 +328,20 @@ export const affiliateRoutes: FastifyPluginAsync<AffiliateRoutesOptions> = async
 
   // ——— The public referral link ———
 
-  /** The affiliate's personal link: the download page carrying his code; an unknown code falls back to /app. */
-  app.get('/r/:code', async (request, reply) => {
+  /**
+   * The affiliate's personal link: the download page carrying his code; an unknown code falls back to /app.
+   * M313: the link he shares is `/go/r/<code>` — a phone with the app (M312 binary or later) opens the APP with the
+   * code and never reaches this server; the old `/r/<code>` links keep working and show the same page.
+   */
+  const referral = async (request: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply) => {
     void reply.header('cache-control', 'no-store');
     const code = String((request.params as { code?: string }).code ?? '').trim();
     const record = code ? await service.findByCode(code) : null;
     if (!record || record.status !== 'approved') return reply.redirect('/app', 302);
-    return reply.header('content-type', 'text/html; charset=utf-8').send(referralPage(AffiliateService.codeOf(record)));
-  });
+    return reply.header('content-type', 'text/html; charset=utf-8').send(referralPage(AffiliateService.codeOf(record), String(request.headers['user-agent'] ?? '')));
+  };
+  app.get('/r/:code', referral);
+  app.get('/go/r/:code', referral);
 };
 
 const CLUB_LOGO_URL =
@@ -345,9 +351,36 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** The M133 download-page look (white, bilingual, official badges) with the referral code as the hero. */
-export function referralPage(code: string): string {
+/** M313: what the Play Store hands the app after the install (Play Install Referrer): `ic_ref=FAR2`. */
+export function playReferralUrl(code: string): string {
+  return `${PLAY_STORE_URL}&referrer=${encodeURIComponent(`ic_ref=${code}`)}`;
+}
+
+/**
+ * The M133 download-page look (white, bilingual, official badges) with the referral code as the hero.
+ * M313 (owner, 2026-12-01: «اي حد يسجل من طرفه يبقي اوتوماتيك محسوب ليه»): the store badge carries the code into
+ * the app. Android: the Play link holds it as the install referrer, read by the app after the install. iPhone: Apple
+ * passes nothing through the App Store, so the badge copies the code first and the app reads it at sign-up (iOS asks
+ * «Allow Paste» once). The code stays on the page for anyone who still types it by hand.
+ */
+export function referralPage(code: string, userAgent = ''): string {
   const safe = escapeHtml(code);
+  const iphone = /iPhone|iPad|iPod/i.test(userAgent);
+  const android = !iphone && /Android/i.test(userAgent);
+  const play = escapeHtml(playReferralUrl(code));
+  const appStore = `<a href="${APP_STORE_URL}" aria-label="App Store" data-copy="1"><img alt="Download on the App Store" src="${APP_STORE_BADGE}"></a>`;
+  const playBadge = `<a href="${play}" aria-label="Google Play"><img alt="Get it on Google Play" src="${PLAY_STORE_BADGE}"></a>`;
+  const badges = iphone ? appStore : android ? playBadge : appStore + '\n' + playBadge;
+  const howAr = iphone
+    ? 'اضغط على الشعار: يُنسخ الرمز ويُفتح المتجر. عند فتح التطبيق اختر «السماح باللصق» ليُضاف الرمز تلقائيًا.'
+    : android
+      ? 'اضغط على الشعار لتحميل التطبيق، ويُضاف رمز الإحالة تلقائيًا عند التسجيل.'
+      : 'حمّل تطبيق Investors Club، ويُضاف رمز الإحالة تلقائيًا عند التسجيل، أو أدخله في خانة «كود الدعوة»:';
+  const howEn = iphone
+    ? 'Tap the badge: the code is copied and the store opens. When the app asks, choose "Allow Paste" and the code is added for you.'
+    : android
+      ? 'Tap the badge to get the app; the referral code is added for you at sign-up.'
+      : 'Download the app; the referral code is added for you at sign-up, or enter it in the "Invite code" field:';
   return `<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Investors Club — سجّل برمز الإحالة ${safe}</title>
@@ -370,16 +403,32 @@ p.en{direction:ltr;font-size:13px;margin-bottom:14px}
 <img class="logo" alt="Investors Club" src="${CLUB_LOGO_URL}">
 <h1>انضم إلى نادي المستثمرين</h1>
 <h2>Join the Investors Club</h2>
-<p>حمّل تطبيق Investors Club، وعند التسجيل أدخل رمز الإحالة التالي في خانة «كود الدعوة»:</p>
-<p class="en">Download the app and enter this referral code in the "Invite code" field at sign-up:</p>
+<p>${howAr}</p>
+<p class="en">${howEn}</p>
 <div class="code" id="ref-code">${safe}</div>
-<button class="copy" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${safe}');this.textContent='تم النسخ ✓'">نسخ الرمز · Copy</button>
+<button class="copy" type="button" id="copy">نسخ الرمز · Copy</button>
 <div class="badges">
-<a href="${APP_STORE_URL}" aria-label="App Store"><img alt="Download on the App Store" src="${APP_STORE_BADGE}"></a>
-<a href="${PLAY_STORE_URL}" aria-label="Google Play"><img alt="Get it on Google Play" src="${PLAY_STORE_BADGE}"></a>
+${badges}
 </div>
 <div class="hint">اضغط على الشعار للتحميل · Tap the badge to download</div>
-</div></body></html>`;
+</div>
+<script>
+(function(){
+var code=document.getElementById('ref-code').textContent;
+function copy(){
+try{if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(code).catch(legacy)}catch(e){}
+legacy();return Promise.resolve();
+}
+function legacy(){try{var f=document.createElement('textarea');f.value=code;f.setAttribute('readonly','');f.style.position='fixed';f.style.opacity='0';document.body.appendChild(f);f.select();f.setSelectionRange(0,99);document.execCommand('copy');document.body.removeChild(f)}catch(e){}}
+document.getElementById('copy').addEventListener('click',function(){var b=this;copy().then(function(){b.textContent='تم النسخ ✓'})});
+var links=document.querySelectorAll('a[data-copy]');
+for(var i=0;i<links.length;i++)links[i].addEventListener('click',function(event){
+var href=this.href;event.preventDefault();var gone=false;
+function go(){if(!gone){gone=true;location.href=href}}
+copy().then(go,go);setTimeout(go,800);
+});
+})();
+</script></body></html>`;
 }
 
 /** M242: how long the affiliate's page waits for the English names. The app gives up on the whole answer after 15 s. */

@@ -140,7 +140,7 @@ test('the dashboard sets a code: shape and clashes checked, the old one kept, an
   assert.deepEqual(changed?.oldCodes, ['WSY-25', 'WSY2']);
   assert.equal((await affiliates.findByCode('WSY2'))?.contactId, 1);
   assert.equal(await affiliates.setShortCode(99, 'NEW2'), null);
-  assert.equal(affiliates.referralLink('WAS2'), 'https://api.vibesholdingsa.com/r/was2');
+  assert.equal(affiliates.referralLink('WAS2'), 'https://api.vibesholdingsa.com/go/r/was2');
   // Back to an earlier one: it is his, so it is allowed and leaves the history.
   assert.deepEqual((await affiliates.setShortCode(1, 'WSY2'))?.oldCodes, ['WSY-25', 'WAS2']);
 });
@@ -151,7 +151,7 @@ test('the e-mail route carries the same code and link, approved affiliates only'
   await seeded;
   (affiliates as unknown as { deps: { notifier: unknown } }).deps.notifier = { affiliateLink: (who: { email: string }, code: string, link: string) => mailed.push({ email: who.email, code, link }) };
   assert.deepEqual(await affiliates.sendLinks(1, 'email'), [{ contactId: 1, name: 'فارس العتيبي', code: 'FAR2', channel: 'email', error: null }]);
-  assert.deepEqual(mailed, [{ email: '1@gmail.com', code: 'FAR2', link: 'https://api.vibesholdingsa.com/r/far2' }]);
+  assert.deepEqual(mailed, [{ email: '1@gmail.com', code: 'FAR2', link: 'https://api.vibesholdingsa.com/go/r/far2' }]);
   assert.equal((await affiliates.sendLinks(2, 'email')).length, 0);
   await kv.set(AFFILIATES_KEY, { affiliates: [record(3, 'سارة علي', { shortCode: 'SAR2', oldCodes: ['SAR-10'], email: '' })] });
   assert.equal((await affiliates.sendLinks(3, 'email'))[0]?.error, 'no_email');
@@ -167,7 +167,7 @@ test('WhatsApp: every approved affiliate gets the short code and link, one ref p
   await seeded;
   const results = await affiliates.sendLinks();
   assert.deepEqual(results, [{ contactId: 1, name: 'فارس العتيبي', code: 'FAR2', channel: 'whatsapp', error: null }]);
-  assert.equal(sent[0]?.link, 'https://api.vibesholdingsa.com/r/far2');
+  assert.equal(sent[0]?.link, 'https://api.vibesholdingsa.com/go/r/far2');
   assert.equal(sent[0]?.ref, 'affiliate-link:1:FAR2');
   assert.equal((await affiliates.sendLinks(2)).length, 0); // Not approved: nothing goes out.
 

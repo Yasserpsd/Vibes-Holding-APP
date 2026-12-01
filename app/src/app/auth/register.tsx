@@ -27,6 +27,7 @@ import { trackRegistration } from '@/lib/adsAttribution';
 import { deviceCountry } from '@/lib/deviceCountry';
 import { emailFix, nameFix, phoneCountryFix } from '@/lib/fixes';
 import { markIntroDue } from '@/lib/introGate';
+import { forgetReferral, useReferralFill } from '@/lib/referral';
 import { clearSignupDraft, loadSignupDraft, saveSignupDraft, type SignupDraft } from '@/lib/signupDraft';
 import { cleanEmail, isEmail, localPhoneDigits, nameIssue, phoneIssue } from '@/lib/validation';
 import { themedStyles } from '@/theme/styles';
@@ -186,6 +187,12 @@ export default function RegisterScreen() {
     // M211: the proof belongs to one number in one country.
     if (key === 'country') setProof(null);
   };
+  // M313: a representative's link (or the Play referrer / the iPhone clipboard) fills an empty invite field once.
+  useReferralFill(true, (code) => {
+    if (newest.form.inviteCode.trim()) return;
+    set('inviteCode')(code);
+    setShowInvite(true);
+  });
   // M256: what was typed is kept on the phone for a day (never the password): a member who left for WhatsApp and
   // found the app closed comes back to his form. Only the fields still empty are filled, so a link's invite code or
   // a Google/Apple name is never overwritten.
@@ -318,6 +325,7 @@ export default function RegisterScreen() {
         });
         if (result.created) markIntroDue();
         clearSignupDraft();
+        forgetReferral();
         await signIn(result.token, result.me);
         if (result.created) trackRegistration(social.provider, result.me);
         void queryClient.invalidateQueries({ queryKey: ['news'] });
@@ -341,6 +349,7 @@ export default function RegisterScreen() {
       });
       // M256: the account exists now — the kept draft has done its work.
       clearSignupDraft();
+      forgetReferral();
       if (result.pending) {
         router.push({
           pathname: '/auth/verify',

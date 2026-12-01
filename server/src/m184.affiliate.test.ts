@@ -200,7 +200,7 @@ test('the dashboard approval activates the affiliate and hands him his link', as
   assert.equal(mine.json().status, 'approved');
   assert.equal(mine.json().code, shortCode);
   assert.equal(mine.json().membershipCode, undefined); // M202: the long number left the affiliate's screen.
-  assert.equal(mine.json().link, `https://api-test.vibesholdingsa.com/r/${shortCode.toLowerCase()}`);
+  assert.equal(mine.json().link, `https://api-test.vibesholdingsa.com/go/r/${shortCode.toLowerCase()}`);
   assert.ok((mine.json().shareText as string).includes(shortCode));
   assert.equal(mine.json().balance.available, 0);
   // The mock hub hands this member an active membership: the member tier applies (M186).
@@ -229,6 +229,35 @@ test('the referral link page shows the code; an unknown code falls back to /app'
   const unknown = await get('/r/I-0009999999');
   assert.equal(unknown.statusCode, 302);
   assert.equal(unknown.headers.location, '/app');
+});
+
+test('M313: /go/r/<code> serves the referral page and its store badge carries the code into the app', async () => {
+  const at = (url: string, ua: string) => app.inject({ method: 'GET', url, headers: { 'user-agent': ua } });
+  const play = `https://play.google.com/store/apps/details?id=com.vcmem.investorsclub&amp;referrer=ic_ref%3D${shortCode}`;
+  // The more specific /go/r/:code wins over M312's /go/* (which would send the phone to the store without the code).
+  const android = await at(`/go/r/${shortCode.toLowerCase()}`, 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131');
+  assert.equal(android.statusCode, 200, android.body);
+  assert.equal(android.headers['cache-control'], 'no-store');
+  assert.ok(android.body.includes(shortCode));
+  assert.ok(android.body.includes(play), 'the Play badge holds the install referrer');
+  assert.ok(!android.body.includes('apps.apple.com'));
+
+  const iphone = await at(`/go/r/${shortCode}`, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1');
+  assert.ok(iphone.body.includes('data-copy="1"'), 'the App Store badge copies the code first');
+  assert.ok(iphone.body.includes('السماح باللصق'));
+  assert.ok(!iphone.body.includes('play.google.com'));
+
+  const desktop = await at(`/go/r/${encodeURIComponent(memberCode)}`, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+  assert.ok(desktop.body.includes(play) && desktop.body.includes('apps.apple.com'));
+  assert.ok(desktop.body.includes(shortCode), 'an old form of the code still shows the short alias');
+
+  const unknown = await at('/go/r/ZZZ9', 'Mozilla/5.0 (Linux; Android 14)');
+  assert.equal(unknown.statusCode, 302);
+  assert.equal(unknown.headers.location, '/app');
+  // M312's other links are untouched.
+  const other = await at('/go/persona', 'Mozilla/5.0 (Linux; Android 14)');
+  assert.equal(other.statusCode, 302);
+  assert.match(String(other.headers.location), /^https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.vcmem\.investorsclub$/);
 });
 
 test('a registration through the code shows in the panel as an unpaid member', async () => {
@@ -270,7 +299,7 @@ test('the owner edits the program content from the dashboard', async () => {
   assert.equal(mine.json().balance.commissionBase, 300);
   assert.match(mine.json().introText as string, /300 ريال سعودي/);
   assert.equal(mine.json().heardOptions.length, 3);
-  assert.equal(mine.json().shareText, `سجّل من رابطي https://api-test.vibesholdingsa.com/r/${shortCode.toLowerCase()} بالرمز ${shortCode}.`);
+  assert.equal(mine.json().shareText, `سجّل من رابطي https://api-test.vibesholdingsa.com/go/r/${shortCode.toLowerCase()} بالرمز ${shortCode}.`);
 
   // Back to the default commission for the tests after this one.
   await send('POST', '/api/admin/affiliates/config', { commission: 250 }, adminToken);

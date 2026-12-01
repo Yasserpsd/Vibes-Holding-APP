@@ -776,7 +776,8 @@ export class AffiliateService {
 
   referralLink(code: string): string {
     const base = this.deps.publicUrl.replace(/\/+$/, '');
-    return base ? `${base}/r/${encodeURIComponent(code.toLowerCase())}` : '';
+    // M313: /go/r/ opens the app with the code where it is installed; the server serves the same page otherwise.
+    return base ? `${base}/go/r/${encodeURIComponent(code.toLowerCase())}` : '';
   }
 
   async find(contactId: number): Promise<AffiliateRecord | null> {

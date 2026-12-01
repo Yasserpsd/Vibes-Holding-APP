@@ -135,7 +135,7 @@ test('an approved affiliate gets a short code: unique, in his link, his share te
     const mine = await get('/api/affiliate', affiliate.token);
     assert.equal(mine.statusCode, 200, mine.body);
     assert.equal(mine.json().code, affiliate.shortCode);
-    assert.equal(mine.json().link, `https://api-test.vibesholdingsa.com/r/${affiliate.shortCode.toLowerCase()}`);
+    assert.equal(mine.json().link, `https://api-test.vibesholdingsa.com/go/r/${affiliate.shortCode.toLowerCase()}`);
     assert.ok((mine.json().shareText as string).includes(affiliate.shortCode));
     assert.ok(!(mine.json().shareText as string).includes(affiliate.cardNumber));
 

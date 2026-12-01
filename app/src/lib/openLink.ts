@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { Linking } from 'react-native';
 
 import { linkTarget } from '@/lib/deepLink';
+import { referralCodeFromTarget, rememberReferral } from '@/lib/referral';
 
 import { colors } from '@/theme/tokens';
 
@@ -26,7 +27,10 @@ export async function openLink(url: string): Promise<void> {
   // M312: a club link (…/go/persona) inside a message opens that screen of the app, not a web page.
   const inApp = linkTarget(url);
   if (inApp) {
-    router.push(inApp as Href);
+    // M313: a representative's link keeps his code for a sign-up and opens the app's start.
+    const referral = referralCodeFromTarget(inApp);
+    if (referral) rememberReferral(referral, 'link');
+    router.push((referral ? '/' : inApp) as Href);
     return;
   }
   const webBrowser = loadWebBrowser();

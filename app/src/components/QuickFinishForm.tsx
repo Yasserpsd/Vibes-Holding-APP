@@ -18,6 +18,7 @@ import { t, tOptional } from '@/i18n';
 import { trackRegistration } from '@/lib/adsAttribution';
 import { markIntroDue } from '@/lib/introGate';
 import type { SocialCarry } from '@/lib/quickEntry';
+import { forgetReferral, useReferralFill } from '@/lib/referral';
 import { clearSignupDraft } from '@/lib/signupDraft';
 import { cleanEmail, isEmail, nameIssue } from '@/lib/validation';
 import { themedStyles } from '@/theme/styles';
@@ -67,6 +68,11 @@ export function QuickFinishForm({ proof, number, country, needsEmail, social }: 
   const [taken, setTaken] = useState(false);
   const [askEmail, setAskEmail] = useState(needsEmail && !social);
   const [showInvite, setShowInvite] = useState(false);
+  // M313: a representative's link (or the Play referrer / the iPhone clipboard) fills the empty invite field once.
+  useReferralFill(true, (code) => {
+    setValues((current) => (current.invite.trim() ? current : { ...current, invite: code }));
+    setShowInvite(true);
+  });
   const [busy, setBusy] = useState(false);
   const firstInput = useRef<TextInput | null>(null);
   const lastInput = useRef<TextInput | null>(null);
@@ -110,6 +116,7 @@ export function QuickFinishForm({ proof, number, country, needsEmail, social }: 
       if (social) {
         const signed = await authApi.socialComplete(social.token, proof, { name, persona, jobTitle: values.job.trim(), inviteCode: values.invite.trim() || undefined });
         clearSignupDraft();
+        forgetReferral();
         if (signed.created) markIntroDue();
         await signIn(signed.token, signed.me);
         if (signed.created) trackRegistration(social.provider, signed.me);
@@ -130,6 +137,7 @@ export function QuickFinishForm({ proof, number, country, needsEmail, social }: 
         phoneProof: proof,
       });
       clearSignupDraft();
+      forgetReferral();
       // The proof opens the account at once; a mailed activation would mean the hub did not take the proof.
       if (result.pending) {
         router.replace({ pathname: '/auth/verify', params: { flow: 'register', pendingToken: result.pendingToken, email: result.email, text: result.text } });
