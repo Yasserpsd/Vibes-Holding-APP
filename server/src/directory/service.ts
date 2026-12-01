@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 
 import { RequestError } from '../auth/guard.js';
 import { nameRuleIssue } from '../auth/name.js';
+import { countryOfPhone } from '../avatars/library.js';
 import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
@@ -13,14 +14,14 @@ import { DAY_MS, riyadhDay } from '../riyadh.js';
 import type { KV } from '../store.js';
 
 /**
- * M295 «دليل الأعضاء وطلب التعارف» under the owner's privacy rule (2026-11-29: «سرية تامة… محدش يقدر يوصل للتاني غير
+ * M295 «دليل الأعضاء وطلب التواصل» under the owner's privacy rule (2026-11-29: «سرية تامة… محدش يقدر يوصل للتاني غير
  * برغبته زي شخصية ومسيرة»):
  *  - NOBODY is listed unless he chose to be. A record exists here only for a member who joined, and it is DELETED
  *    the moment he leaves (rule 2: the server keeps no member registry; this is what a member chose to publish).
  *  - A card carries only what he published: name, category and job from his account, his own line, his interests.
  *    No phone, no e-mail, no WhatsApp link, and no id that fetches them — a card travels under a random `id` that
  *    is not the hub contact id and opens nothing but this same card.
- *  - Another member can only send an introduction request. A contact detail passes ONLY after acceptance.
+ *  - Another member can only send a contact request. A contact detail passes ONLY after acceptance.
  *    M295b (owner, 2026-11-30: «الرقم يتبعت تلقائي»): at the acceptance each side receives the other's WhatsApp
  *    number by itself — the app says so before he joins, before he asks and before he accepts. The e-mail passes
  *    only when its owner ticked it (off by default). The management is told of every acceptance all the same.
@@ -54,7 +55,7 @@ import type { KV } from '../store.js';
  * sent as it is.
  */
 export const DIRECTORY_KEY = 'directory:state';
-/** How many introduction requests one member may send in a Riyadh day. */
+/** How many contact requests one member may send in a Riyadh day. */
 export const DIRECTORY_DAILY_REQUESTS = 5;
 export const HEADLINE_MAX = 160;
 export const NOTE_MAX = 200;
@@ -98,6 +99,8 @@ type Profile = {
   auto?: boolean;
   /** M314c: an honorary member — he may be asked like a paid one. Written with `paid`. */
   honorary?: boolean;
+  /** M315: the country his number names (iso2, '' unknown) — the flag on his card and the face he wears by default. */
+  country?: string;
 };
 
 /** M314: an active member as the hub's registry has him (directory/registry.ts). */
@@ -115,6 +118,8 @@ export type RegistryMember = {
   realName: boolean;
   paid: boolean;
   since: string;
+  /** M315: read from his number (avatars/library.ts); '' when it names no country. */
+  country: string;
 };
 
 type HiddenMark = { contactId: number; by: string; at: string };
@@ -168,12 +173,18 @@ export type PublicCard = {
   jobTitle: string;
   headline: string;
   interests: { key: InterestKey; label: string }[];
+  /** M315: his picture — his own photo, the face he picked, or a face of his country. '' only when no picture source is wired. */
+  photo: string;
+  /** M315: iso2 of the country his number names ('' unknown): the app draws its flag on the picture. */
+  country: string;
+  /** M315: the annual membership running now — the gold «VIP» mark. */
+  vip: boolean;
 };
 
 /** How the viewer stands with the member of a card. A declined request reads `sent`, like a waiting one. */
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
 /**
- * `canAsk` (M314c): whether «طلب تعارف» may be offered on this card — no request between the two yet and the member
+ * `canAsk` (M314c): whether «طلب تواصل» may be offered on this card — no request between the two yet and the member
  * of the card holds the annual membership (or the honorary one). A build before M314c ignores it, and the server
  * refuses the request with a sentence.
  */
@@ -183,7 +194,7 @@ export type RequestView = {
   id: string;
   direction: 'incoming' | 'outgoing';
   state: 'pending' | 'accepted';
-  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string };
+  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string; photo: string; country: string; vip: boolean };
   note: string;
   createdAt: string;
   decidedAt: string | null;
@@ -233,6 +244,11 @@ export type AdminDirectory = {
     hidden: boolean;
     hiddenBy: string | null;
     hiddenAt: string | null;
+    /** M315: the picture his card shows, and whether it is a photo he uploaded (the team can take that one down). */
+    photo: string;
+    ownPhoto: boolean;
+    country: string;
+    vip: boolean;
   }[];
   requests: {
     id: string;
@@ -287,6 +303,8 @@ export type DirectoryDeps = {
   dailyLimit?: number;
   /** M314: the active members of the hub (cached by the caller); null = unknown now, the saved cards only. */
   registry?: () => Promise<RegistryMember[] | null>;
+  /** M315: the pictures (avatars/service.ts). Absent = cards carry no picture. */
+  pictures?: { many(members: { contactId: number; country: string }[]): Promise<Map<number, string>>; uploaded(): Promise<Set<number>> };
 };
 
 const TOKEN_SHAPE = /^[a-f0-9]{32}$/;
@@ -383,6 +401,7 @@ function autoProfile(member: RegistryMember, salt: string): Profile {
     jobTitle: member.jobTitle,
     memberUntil: null,
     paid: member.paid,
+    country: member.country,
     joinedAt: member.since,
     updatedAt: member.since,
     auto: true,
@@ -444,7 +463,7 @@ export class DirectoryService {
     const live = new Map(registry.map((member) => [member.contactId, member]));
     const merged = state.profiles.map((profile) => {
       const member = live.get(profile.contactId);
-      return member ? { ...profile, memberUntil: null, paid: member.paid, honorary: member.honorary && member.member } : profile;
+      return member ? { ...profile, memberUntil: null, paid: member.paid, honorary: member.honorary && member.member, country: member.country } : profile;
     });
     if (!state.salt) return merged;
     const stored = new Set(state.profiles.map((profile) => profile.contactId));
@@ -471,6 +490,7 @@ export class DirectoryService {
       memberUntil: memberUntilOf(me, now),
       paid: paidOf(me),
       honorary: honoraryOf(me),
+      country: countryOfPhone(me.phone),
       joinedAt: stamp,
       updatedAt: stamp,
     };
@@ -518,7 +538,7 @@ export class DirectoryService {
    * M308: `full` only for the member he is introduced to. Everyone else reads the name and the category; the other
    * fields are sent empty (the app draws what it is given, on every build).
    */
-  private card(profile: Profile, lang: AppLang, full = false): PublicCard {
+  private card(profile: Profile, lang: AppLang, photos: Map<number, string>, full = false): PublicCard {
     return {
       id: profile.pid,
       name: profile.name,
@@ -527,7 +547,21 @@ export class DirectoryService {
       jobTitle: full ? profile.jobTitle : '',
       headline: full ? profile.headline : '',
       interests: full ? profile.interests.map((key) => ({ key, label: interestLabel(key, lang) })) : [],
+      photo: photos.get(profile.contactId) ?? '',
+      country: profile.country ?? '',
+      vip: profile.paid === true,
     };
+  }
+
+  /** M315: the pictures of these members, with one read. */
+  private async photos(profiles: Profile[]): Promise<Map<number, string>> {
+    if (!this.deps.pictures || !profiles.length) return new Map();
+    try {
+      return await this.deps.pictures.many(profiles.map((profile) => ({ contactId: profile.contactId, country: profile.country ?? '' })));
+    } catch (error) {
+      this.deps.log?.warn({ err: error }, 'directory: pictures failed');
+      return new Map();
+    }
   }
 
   /**
@@ -539,7 +573,7 @@ export class DirectoryService {
     const mine = state.profiles.find((profile) => profile.contactId === me.id);
     if (!mine) return;
     const until = memberUntilOf(me, now);
-    const same = mine.name === me.name && mine.persona === me.persona && mine.jobTitle === me.jobTitle && (mine.paid === true) === paidOf(me) && (mine.honorary === true) === honoraryOf(me) &&(mine.memberUntil === null) === (until === null) && Math.abs((mine.memberUntil ?? 0) - (until ?? 0)) < DAY_MS;
+    const same = mine.name === me.name && mine.persona === me.persona && mine.jobTitle === me.jobTitle && (mine.paid === true) === paidOf(me) && (mine.honorary === true) === honoraryOf(me) && (mine.country ?? '') === countryOfPhone(me.phone) && (mine.memberUntil === null) === (until === null) && Math.abs((mine.memberUntil ?? 0) - (until ?? 0)) < DAY_MS;
     if (same) return;
     await this.mutate((fresh) => {
       const profile = fresh.profiles.find((entry) => entry.contactId === me.id);
@@ -550,6 +584,7 @@ export class DirectoryService {
       profile.memberUntil = until;
       profile.paid = paidOf(me);
       profile.honorary = honoraryOf(me);
+      profile.country = countryOfPhone(me.phone);
     });
   }
 
@@ -561,7 +596,7 @@ export class DirectoryService {
   async browse(viewer: Me, filters: { q?: string; interest?: string; persona?: string }, lang: AppLang, now = Date.now()): Promise<PublicCard[]> {
     const { state, registry } = await this.read();
     const words = fold(filters.q ?? '').split(' ').filter(Boolean);
-    return this.everyone(state, registry)
+    const listed = this.everyone(state, registry)
       .filter((profile) => profile.contactId !== viewer.id && this.shown(state, profile, now))
       .filter((profile) => !filters.persona || profile.persona === filters.persona)
       .filter((profile) => {
@@ -571,8 +606,9 @@ export class DirectoryService {
       })
       // M309: paid members first, then the newest within each part.
       .sort((a, b) => Number(b.paid === true) - Number(a.paid === true) || b.joinedAt.localeCompare(a.joinedAt))
-      .slice(0, LIST_MAX)
-      .map((profile) => this.card(profile, lang));
+      .slice(0, LIST_MAX);
+    const photos = await this.photos(listed);
+    return listed.map((profile) => this.card(profile, lang, photos));
   }
 
   private sentToday(state: State, contactId: number, now: number): number {
@@ -624,6 +660,7 @@ export class DirectoryService {
       profile.memberUntil = memberUntilOf(me, now);
       profile.paid = paidOf(me);
       profile.honorary = honoraryOf(me);
+      profile.country = countryOfPhone(me.phone);
       profile.updatedAt = stamp;
       if (!existing) state.profiles.push(profile);
     });
@@ -676,10 +713,10 @@ export class DirectoryService {
     });
   }
 
-  private view(state: State, viewer: Me, profile: Profile, lang: AppLang): CardView {
+  private view(state: State, viewer: Me, profile: Profile, lang: AppLang, photos: Map<number, string>): CardView {
     // M308: the whole card (job, line, interests) goes only with an accepted introduction, in either direction.
-    const card = this.card(profile, lang);
-    const whole = (): PublicCard => this.card(profile, lang, true);
+    const card = this.card(profile, lang, photos);
+    const whole = (): PublicCard => this.card(profile, lang, photos, true);
     const sent = state.requests.find((entry) => entry.fromId === viewer.id && entry.toId === profile.contactId);
     // An introduction accepted the other way is what the card tells: a request of his own that was declined in
     // silence (it reads «بانتظار الرد» for good) must not hide the member he was introduced to since.
@@ -700,7 +737,7 @@ export class DirectoryService {
     const { state, registry } = await this.read();
     const profile = this.everyone(state, registry).find((entry) => entry.pid === pid);
     if (!profile || profile.contactId === viewer.id || !this.shown(state, profile, now)) return null;
-    return this.view(state, viewer, profile, lang);
+    return this.view(state, viewer, profile, lang, await this.photos([profile]));
   }
 
   /** The card a scanned QR opens. `self` when the member scanned his own. */
@@ -710,26 +747,26 @@ export class DirectoryService {
     const profile = state.profiles.find((entry) => entry.token === token);
     if (!profile || !this.shown(state, profile, now)) return null;
     if (profile.contactId === viewer.id) return 'self';
-    return this.view(state, viewer, profile, lang);
+    return this.view(state, viewer, profile, lang, await this.photos([profile]));
   }
 
-  /** «طلب تعارف»: one tap, an optional note, and the e-mail tick. His number is kept with the request and shown only if he is accepted. */
+  /** «طلب تواصل»: one tap, an optional note, and the e-mail tick. His number is kept with the request and shown only if he is accepted. */
   async ask(me: Me, input: AskInput, now = Date.now()): Promise<void> {
-    if (!this.canBrowse(me)) throw new RequestError('membership_required', 'طلب التعارف متاح لأصحاب العضوية السنوية', 403);
+    if (!this.canBrowse(me)) throw new RequestError('membership_required', 'طلب التواصل متاح لأصحاب العضوية السنوية', 403);
     const registry = await this.registry();
     const outcome = await this.mutate((state) => {
       // M314: a member listed by default has no record; the request carries his contact id like any other.
       const target = this.everyone(state, registry).find((entry) => entry.pid === input.to);
       if (!target || target.contactId === me.id || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذه البطاقة غير متاحة في دليل الأعضاء', 404);
       // M314c: an acceptance would hand his number to the other side, so only a paid (or honorary) member is asked.
-      if (!askable(target)) throw new RequestError('target_not_member', 'طلب التعارف متاح مع أصحاب العضوية السنوية فقط', 409);
+      if (!askable(target)) throw new RequestError('target_not_member', 'طلب التواصل متاح مع أصحاب العضوية السنوية فقط', 409);
       // One sentence for a waiting request, a declined one and an accepted one: a decline stays silent.
-      if (state.requests.some((entry) => entry.fromId === me.id && entry.toId === target.contactId)) throw new RequestError('already_requested', 'سبق أن أرسلت طلب تعارف إلى هذا العضو', 409);
+      if (state.requests.some((entry) => entry.fromId === me.id && entry.toId === target.contactId)) throw new RequestError('already_requested', 'سبق أن أرسلت طلب تواصل إلى هذا العضو', 409);
       // M308: a request of the other member that still waits for the team is unknown to this one, so it must not
       // answer for him here; the two requests then cross and the team sees both.
       const reverse = state.requests.find((entry) => entry.fromId === target.contactId && entry.toId === me.id && entry.state !== 'declined' && reached(entry));
-      if (reverse) throw new RequestError('incoming_request', reverse.state === 'accepted' ? 'التعارف بينكما قائم بالفعل' : 'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»', 409);
-      if (this.sentToday(state, me.id, now) >= this.dailyLimit) throw new RequestError('daily_limit', `بلغت الحد اليومي لطلبات التعارف وهو ${this.dailyLimit}. يمكنك إرسال طلبات جديدة غدًا`, 429);
+      if (reverse) throw new RequestError('incoming_request', reverse.state === 'accepted' ? 'التواصل بينكما قائم بالفعل' : 'لديك طلب تواصل من هذا العضو، ويمكنك الرد عليه من «طلبات التواصل»', 409);
+      if (this.sentToday(state, me.id, now) >= this.dailyLimit) throw new RequestError('daily_limit', `بلغت الحد اليومي لطلبات التواصل وهو ${this.dailyLimit}. يمكنك إرسال طلبات جديدة غدًا`, 429);
       const request: IntroRequest = {
         id: randomUUID(),
         fromId: me.id,
@@ -807,8 +844,8 @@ export class DirectoryService {
     if (outcome.approved) {
       this.tell(outcome.toId, (lang) =>
         lang === 'en'
-          ? { title: 'A new introduction request', body: `${outcome.name} would like to be introduced to you. Open the request to accept or decline.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' }
-          : { title: 'طلب تعارف جديد', body: `يرغب ${outcome.name} في التعارف معك. افتح الطلب للقبول أو الاعتذار.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' },
+          ? { title: 'A new contact request', body: `${outcome.name} would like to connect with you. Open the request to accept or decline.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' }
+          : { title: 'طلب تواصل جديد', body: `يرغب ${outcome.name} في التواصل معك. افتح الطلب للقبول أو الاعتذار.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' },
       );
     }
     return true;
@@ -826,6 +863,16 @@ export class DirectoryService {
       const profile = everyone.find((entry) => entry.contactId === contactId);
       return profile && this.shown(state, profile, now) ? profile : null;
     };
+    // M315: the other member's picture, flag and VIP mark — of a member still shown; one who left reads empty.
+    const others = state.requests
+      .filter((entry) => entry.toId === me.id || entry.fromId === me.id)
+      .map((entry) => profileOf(entry.toId === me.id ? entry.fromId : entry.toId))
+      .filter((profile): profile is Profile => profile !== null);
+    const photos = await this.photos(others);
+    const face = (contactId: number): { photo: string; country: string; vip: boolean } => {
+      const profile = profileOf(contactId);
+      return { photo: profile ? (photos.get(contactId) ?? '') : '', country: profile?.country ?? '', vip: profile?.paid === true };
+    };
     const newest = (a: IntroRequest, b: IntroRequest) => b.createdAt.localeCompare(a.createdAt);
     const incoming = state.requests
       // M308: only what the team let through.
@@ -838,7 +885,7 @@ export class DirectoryService {
           direction: 'incoming',
           state: accepted ? 'accepted' : 'pending',
           // M308: the requester's job, like every field beyond the name and the category, is read after the acceptance.
-          member: { id: profileOf(entry.fromId)?.pid ?? null, name: entry.fromName, persona: entry.fromPersona, personaLabel: personaShort(entry.fromPersona, lang), jobTitle: accepted ? entry.fromJobTitle : '' },
+          member: { id: profileOf(entry.fromId)?.pid ?? null, name: entry.fromName, persona: entry.fromPersona, personaLabel: personaShort(entry.fromPersona, lang), jobTitle: accepted ? entry.fromJobTitle : '', ...face(entry.fromId) },
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
@@ -857,7 +904,7 @@ export class DirectoryService {
           direction: 'outgoing',
           // A decline is silent: it reads exactly like a request still waiting, with no date of decision.
           state: accepted ? 'accepted' : 'pending',
-          member: { id: profileOf(entry.toId)?.pid ?? null, name: entry.toName, persona: entry.toPersona, personaLabel: personaShort(entry.toPersona, lang), jobTitle: accepted ? entry.toJobTitle : '' },
+          member: { id: profileOf(entry.toId)?.pid ?? null, name: entry.toName, persona: entry.toPersona, personaLabel: personaShort(entry.toPersona, lang), jobTitle: accepted ? entry.toJobTitle : '', ...face(entry.toId) },
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
@@ -878,7 +925,7 @@ export class DirectoryService {
       // M308: a request still with the team (or rejected by it) does not exist for him.
       const request = state.requests.find((entry) => entry.id === id && entry.toId === me.id && reached(entry));
       // M314c: an acceptance hands him the requester's number — only with the annual (or honorary) membership running.
-      if (request && accept && request.state === 'pending' && !this.canBrowse(me)) throw new RequestError('membership_required', 'قبول طلب التعارف متاح لأصحاب العضوية السنوية', 403);
+      if (request && accept && request.state === 'pending' && !this.canBrowse(me)) throw new RequestError('membership_required', 'قبول طلب التواصل متاح لأصحاب العضوية السنوية', 403);
       if (!request) return null;
       if (request.state !== 'pending') return { request, changed: false };
       const share = state.profiles.find((entry) => entry.contactId === me.id)?.share ?? { email: false };
@@ -898,8 +945,8 @@ export class DirectoryService {
     if (!result.changed || request.state !== 'accepted') return true;
     this.tell(request.fromId, (lang) =>
       lang === 'en'
-        ? { title: 'Your introduction request was accepted', body: `${request.toName} accepted your introduction request. Open it to see how you will be connected.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'request' }
-        : { title: 'قُبل طلب التعارف', body: `وافق ${request.toName} على طلب التعارف. افتح الطلب لمعرفة طريقة التواصل.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'request' },
+        ? { title: 'Your contact request was accepted', body: `${request.toName} accepted your contact request. Open it to see how you will be connected.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'request' }
+        : { title: 'قُبل طلب التواصل', body: `وافق ${request.toName} على طلب التواصل. افتح الطلب لمعرفة طريقة التواصل.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'request' },
     );
     this.deps.notifier?.introductionAccepted({
       id: request.id,
@@ -913,9 +960,12 @@ export class DirectoryService {
   /** The dashboard: who is listed, and every request with its state. Names of ticks only — the details stay in the member's own sheet. */
   async adminList(now = Date.now()): Promise<AdminDirectory> {
     const { state, registry } = await this.read();
+    const everyone = this.everyone(state, registry);
+    const photos = await this.photos(everyone);
+    const own = (await this.deps.pictures?.uploaded().catch(() => undefined)) ?? new Set<number>();
     return {
       // M314: the members listed by default too, so the team can hide any card the members read.
-      members: this.everyone(state, registry)
+      members: everyone
         .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt))
         .map((profile) => {
           const mark = state.hidden.find((entry) => entry.contactId === profile.contactId) ?? null;
@@ -936,6 +986,10 @@ export class DirectoryService {
             hidden: Boolean(mark),
             hiddenBy: mark?.by ?? null,
             hiddenAt: mark?.at ?? null,
+            photo: photos.get(profile.contactId) ?? '',
+            ownPhoto: own.has(profile.contactId),
+            country: profile.country ?? '',
+            vip: profile.paid === true,
           };
         }),
       requests: [...state.requests]

@@ -155,6 +155,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         remindersPermission: 'Investors Club adds your club bookings to your calendar when you ask it to.',
       },
     ],
+    // M315 «صورتي» (native: the first build after 1.3.9): the member picks ONE photo for his directory card from the
+    // system's own photo picker (no library permission is asked on iOS 14+ / Android 13+; the sentence below is for
+    // an older iOS). The camera and the microphone are never used. Older binaries have no module and fall back to
+    // the document picker (app/picture.tsx).
+    ['expo-image-picker', { photosPermission: 'Investors Club lets you choose a photo for your member profile.', cameraPermission: false, microphonePermission: false }],
     [
       'expo-splash-screen',
       {

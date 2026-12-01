@@ -3,7 +3,8 @@
 //
 //   node scripts/m270-photos.mjs [prod] [--dry-run] [--dir "<folder>"]
 //
-// It never replaces a picture the owner already uploaded: a filled slot is left alone. Two slot words mean
+// It never replaces a picture the owner already uploaded: a filled slot is left alone — unless the manifest row says
+// `"replace": true` (M315: the owner sent a new picture FOR that slot). Two slot words mean
 // "the first EMPTY slot" and are resolved on each server: `service.<key>` (that service's page banner) and
 // `hq` (the HQ gallery). What such a word was given is remembered in `placed.<test|prod>.json` beside the
 // manifest, so running the script again never places the same picture twice.
@@ -60,12 +61,12 @@ function candidates(word) {
 
 const taken = new Set();
 /** The slot a manifest row gets for one of its slot words: `{ slot }`, or `{ why }` when it gets none. */
-function target(file, word) {
+function target(file, word, replace = false) {
   const list = candidates(word);
   if (!list) {
     const slot = byKey.get(word);
     if (!slot) return { why: 'no such slot on this server' };
-    return slot.url ? { why: 'already filled' } : { slot };
+    return slot.url && !replace ? { why: "already filled" } : { slot };
   }
   if (placed[`${file}>${word}`]) return { why: `placed before in ${placed[`${file}>${word}`]}` };
   for (const key of list) {
@@ -82,7 +83,7 @@ let saved = 0;
 for (const row of manifest) {
   const uploaded = {};
   for (const word of row.slots) {
-    const { slot, why } = target(row.file, word);
+    const { slot, why } = target(row.file, word, row.replace === true);
     if (!slot) { console.log(`keep  ${word}: ${why}`); continue; }
     for (const [lang, file] of [['ar', row.file], ['en', row.fileEn]]) {
       if (!file) continue;

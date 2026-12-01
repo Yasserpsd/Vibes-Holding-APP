@@ -154,9 +154,9 @@ type Line = { id: string; state: string; member: { id: string | null; name: stri
 const requestsFor = async (key: string): Promise<{ incoming: Line[]; outgoing: Line[] }> => (await as(key, 'GET', '/api/directory/requests')).json() as { incoming: Line[]; outgoing: Line[] };
 const pushesTo = (key: string) => pushed.filter((message) => message.to === who(key).device);
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
-const teamMails = () => mailer.sent.filter((mail) => mail.subject.includes('قبول طلب تعارف'));
+const teamMails = () => mailer.sent.filter((mail) => mail.subject.includes('قبول طلب تواصل'));
 /** M295b: the team's mail for a request that was sent — one per request. */
-const requestMails = () => mailer.sent.filter((mail) => mail.subject.includes('طلب تعارف جديد'));
+const requestMails = () => mailer.sent.filter((mail) => mail.subject.includes('طلب تواصل جديد'));
 /** No mail to the team, of either kind, holds anybody's phone or e-mail. */
 const mailsSealed = () => {
   for (const mail of [...teamMails(), ...requestMails()]) for (const person of people) assert.ok(!`${mail.subject}${mail.text}${mail.html}`.includes(person.phone.slice(1)) && !`${mail.subject}${mail.text}${mail.html}`.toLowerCase().includes(person.email), `${mail.subject}: a detail of ${person.key}`);
@@ -200,7 +200,7 @@ test('m295: a card holds only what he published (M314: opening the directory lis
   const cards = await listFor('b');
   assert.equal(cards.length, 1);
   const card = cards[0] as Card;
-  assert.deepEqual(Object.keys(card).sort(), ['headline', 'id', 'interests', 'jobTitle', 'name', 'persona', 'personaLabel']);
+  assert.deepEqual(Object.keys(card).sort(), ['country', 'headline', 'id', 'interests', 'jobTitle', 'name', 'persona', 'personaLabel', 'photo', 'vip']);
   // M308: the card in the directory is the name and the category. His job, his line and his interests are kept for
   // the member he is introduced to, and reach nobody before that.
   assert.deepEqual([card.name, card.persona, card.personaLabel, card.jobTitle, card.headline, card.interests], ['سلمان الدوسري', 'investor', 'مستثمر', '', '', []]);
@@ -289,7 +289,7 @@ test('m295: a request tells the member in the app; the numbers pass both ways at
   assert.equal(sent.statusCode, 201, sent.body);
   await settle();
   assert.equal(pushesTo('a').length, 1);
-  assert.deepEqual([pushesTo('a')[0]?.title, pushesTo('a')[0]?.data.screen], ['طلب تعارف جديد', '/directory/requests']);
+  assert.deepEqual([pushesTo('a')[0]?.title, pushesTo('a')[0]?.data.screen], ['طلب تواصل جديد', '/directory/requests']);
   assert.ok(pushesTo('a')[0]?.body.includes('خالد الشمري'));
   assert.ok(!JSON.stringify(pushesTo('a')).includes(who('b').phone.slice(1)));
   // M295b: the team is mailed for this request at once — who asked and whom, the note, the time; no contact detail.
@@ -343,7 +343,7 @@ test('m295: a request tells the member in the app; the numbers pass both ways at
 
   // The requester is told in the app; the management is mailed with names and membership numbers, no detail.
   assert.equal(pushesTo('b').length, 1);
-  assert.equal(pushesTo('b')[0]?.title, 'قُبل طلب التعارف');
+  assert.equal(pushesTo('b')[0]?.title, 'قُبل طلب التواصل');
   assert.equal(teamMails().length, 1);
   const mail = teamMails()[0] as Mail;
   assert.ok(mail.text?.includes('خالد الشمري') && mail.text.includes('سلمان الدوسري') && mail.text.includes(who('a').me.cardNumber));
@@ -423,7 +423,7 @@ test('m295: the daily limit of requests, and a new day', async () => {
   assert.equal(sixth.statusCode, 429, sixth.body);
   assert.equal(sixth.json().error.code, 'daily_limit');
   const english = await as('b', 'POST', '/api/directory/requests', { to: await cardIdOf('l4') }, 'en');
-  assert.equal(english.json().error.message, 'You have reached the daily limit of 5 introduction requests. You can send new ones tomorrow.');
+  assert.equal(english.json().error.message, 'You have reached the daily limit of 5 contact requests. You can send new ones tomorrow.');
   assert.equal((await requestsFor('l4')).incoming.length, 0);
   // The two refused sends (Arabic and English) mailed nobody.
   assert.equal(requestMails().length, asks + 3);
@@ -678,7 +678,7 @@ test('m308: a request waits for the team — approved, it reaches the member wit
   assert.equal(pushesTo('p1').length, 0);
   assert.equal(requestMails().length, asks + 1);
   const mail = requestMails().at(-1) as Mail;
-  assert.ok(mail.subject.includes('طلب تعارف جديد بانتظار قراركم') && mail.subject.includes('سعود البقمي ← عادل القحطاني'), mail.subject);
+  assert.ok(mail.subject.includes('طلب تواصل جديد بانتظار قراركم') && mail.subject.includes('سعود البقمي ← عادل القحطاني'), mail.subject);
   for (const part of ['الطلب بانتظار قراركم، ولم يصل العضو بعد', 'عند رفضكم يُغلق الطلب دون إشعار أيٍّ منهما', 'أودّ عرض منصتنا عليك']) assert.ok(mail.text?.includes(part), part);
   assert.deepEqual((await requestsFor('p1')).incoming, []);
   assert.deepEqual([(await as('p1', 'GET', '/api/directory')).json().me.incoming, (await as('p1', 'GET', '/api/directory/me')).json().incoming], [0, 0]);
@@ -695,7 +695,7 @@ test('m308: a request waits for the team — approved, it reaches the member wit
   // Approved: now it is his — the notification, the count, the line, the card.
   assert.equal((await review(row.id, 'approve')).statusCode, 200);
   await settle();
-  assert.deepEqual([pushesTo('p1').length, pushesTo('p1')[0]?.title, pushesTo('p1')[0]?.data.screen], [1, 'طلب تعارف جديد', '/directory/requests']);
+  assert.deepEqual([pushesTo('p1').length, pushesTo('p1')[0]?.title, pushesTo('p1')[0]?.data.screen], [1, 'طلب تواصل جديد', '/directory/requests']);
   assert.ok(pushesTo('p1')[0]?.body.includes('سعود البقمي'));
   const approved = await rowOf('p2', 'p1');
   assert.deepEqual([approved.review, approved.state, approved.reviewedBy, Boolean(approved.reviewedAt)], ['approved', 'pending', 'ناصر العلي', true]);
@@ -768,7 +768,7 @@ test('m308: two requests that cross while they wait, a member who is gone before
   assert.ok((refusedApproval.json().error.message as string).includes('لم يعد ظاهرًا'));
   assert.equal((await rowOf('p1', 'p4')).review, 'waiting');
   await settle();
-  assert.equal(pushesTo('p4').filter((message) => message.title === 'طلب تعارف جديد').length, 1);
+  assert.equal(pushesTo('p4').filter((message) => message.title === 'طلب تواصل جديد').length, 1);
   assert.equal((await review(late.id, 'reject')).statusCode, 200);
   assert.equal((await as('p4', 'PUT', '/api/directory/me/visible', { visible: true })).statusCode, 200);
   assert.ok(!(await requestsFor('p4')).incoming.some((line) => line.member.name === 'عادل القحطاني'));

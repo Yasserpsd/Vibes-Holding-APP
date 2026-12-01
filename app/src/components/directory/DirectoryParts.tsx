@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Image, Linking, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { directoryApi, useDirectoryRefresh, useMyDirectory, type CardView, type DirectoryCard, type MyDirectory, type ShareChoice, type SharedContact } from '@/api/directory';
+import { flagOf } from '@/api/picture';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
@@ -20,15 +21,102 @@ import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
 const NOTE_MAX = 200;
 
+/**
+ * M315 (owner, 2026-12-01: «عايز العلم شكله شيك وحلو ومميز… وميبقاش واكل الصورة كلها»): the member's country as a
+ * small round pin with a thin gold rim — the flag fills the circle (its edges are cut by the rim), so it reads as
+ * a lapel pin on the corner of the picture and covers almost nothing of it.
+ */
+export function FlagPin({ country, size, style }: { country: string | undefined; size: number; style?: object }) {
+  const flag = flagOf(country);
+  if (!flag) return null;
+  return (
+    <View style={[styles.pin, { width: size, height: size }, style]} accessibilityLabel={country?.toUpperCase()}>
+      <Text style={{ fontSize: size * 1.38, lineHeight: size * 1.7, textAlign: 'center', includeFontPadding: false }} allowFontScaling={false}>
+        {flag}
+      </Text>
+    </View>
+  );
+}
+
+/** M315: the gold mark of an annual membership. */
+export function VipBadge({ style }: { style?: object }) {
+  return (
+    <GoldGradient style={[styles.vip, style]}>
+      <Ionicons name="diamond" size={10} color={colors.goldInk} />
+      <Text style={styles.vipText}>{t('directory.vip')}</Text>
+    </GoldGradient>
+  );
+}
+
+/** M315: the member's picture in a gold ring, the flag of his country on its lower corner. */
+export function MemberFace({ card, size }: { card: Pick<DirectoryCard, 'name' | 'photo' | 'country' | 'vip'>; size: number }) {
+  return (
+    <View style={{ width: size, height: size }}>
+      <GoldGradient style={[styles.face, { width: size, height: size }]}>
+        {card.photo ? (
+          <Image source={{ uri: card.photo }} style={{ width: size - 4, height: size - 4, borderRadius: radii.pill }} accessibilityLabel={card.name} />
+        ) : (
+          <Text style={styles.initial}>{card.name.trim().charAt(0)}</Text>
+        )}
+      </GoldGradient>
+      <FlagPin country={card.country} size={Math.round(size * 0.34)} style={styles.facePin} />
+    </View>
+  );
+}
+
+/**
+ * M315 (owner, 2026-12-01: «اللي يدخل الدليل يلاقي أشكال مميزه جدا و شيك… اعرف العضو ده منين بدون ما افتح الأكونت»):
+ * one member as a picture tile of the directory's grid — the photo, «VIP» on a paying member, the flag of his
+ * country under the picture, then the name and the category.
+ */
+export function MemberTile({ card, onPress }: { card: DirectoryCard; onPress: () => void }) {
+  return (
+    <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={card.vip ? `${card.name} · ${t('directory.vip')}` : card.name}>
+      <GlassCard golden={card.vip === true} radius={radii.lg} style={styles.tile}>
+        <View style={styles.tilePhotoBox}>
+          {card.photo ? (
+            <Image source={{ uri: card.photo }} style={styles.tilePhoto} />
+          ) : (
+            <GoldGradient style={[styles.tilePhoto, styles.tileFallback]}>
+              <Text style={styles.tileInitial}>{card.name.trim().charAt(0)}</Text>
+            </GoldGradient>
+          )}
+          {card.vip ? <VipBadge style={styles.tileVip} /> : null}
+          <FlagPin country={card.country} size={26} style={styles.tilePin} />
+        </View>
+        <Text style={styles.tileName} numberOfLines={2}>
+          {card.name}
+        </Text>
+        <Text style={styles.tileJob} numberOfLines={1}>
+          {card.personaLabel}
+        </Text>
+      </GlassCard>
+    </PressScale>
+  );
+}
+
+/** M315: the owner's notice, in plain sight wherever a member decides to appear or to ask. */
+export function DirectoryNotice() {
+  return (
+    <View style={styles.notice}>
+      <View style={styles.noticeHead}>
+        <Ionicons name="alert-circle" size={18} color={colors.gold} />
+        <Text style={styles.noticeTitle}>{t('directory.notice.title')}</Text>
+      </View>
+      <Text style={styles.noticeLead}>{t('directory.notice.accept')}</Text>
+      <Text style={styles.noticeText}>{t('directory.notice.disclaimer')}</Text>
+    </View>
+  );
+}
+
 /** M295: one member as the directory shows him — only what he published himself. */
 export function MemberCard({ card, onPress, large = false }: { card: DirectoryCard; onPress?: () => void; large?: boolean }) {
   const body = (
     <GlassCard golden={large} radius={radii.lg} style={styles.card}>
       <View style={styles.head}>
-        <GoldGradient style={styles.face}>
-          <Text style={styles.initial}>{card.name.trim().charAt(0)}</Text>
-        </GoldGradient>
+        <MemberFace card={card} size={large ? 84 : 56} />
         <View style={styles.headText}>
+          {card.vip ? <VipBadge /> : null}
           <Text style={styles.name} numberOfLines={large ? 2 : 1}>
             {card.name}
           </Text>
@@ -188,6 +276,7 @@ export function IntroAction({ view }: { view: CardView }) {
       </View>
     );
   }
+  if (view.canAsk === false) return <Notice tone="info" text={t('directory.card.notAskable')} />;
   return (
     <View style={styles.actions}>
       {error ? <Notice tone="warning" text={error} /> : null}
@@ -213,7 +302,25 @@ export function IntroAction({ view }: { view: CardView }) {
 const styles = themedStyles(() => ({
   card: { gap: spacing.sm, padding: spacing.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  face: { width: 48, height: 48, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  face: { borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  pin: { borderRadius: radii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceElevated, borderWidth: 1.5, borderColor: colors.gold },
+  facePin: { position: 'absolute', bottom: -2, end: -2 },
+  vip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, paddingVertical: 2, paddingHorizontal: 8, borderRadius: radii.pill, overflow: 'hidden' },
+  vipText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 16, letterSpacing: 1, color: colors.goldInk },
+  tile: { padding: spacing.sm, gap: 4 },
+  tilePhotoBox: { borderRadius: radii.md, overflow: 'hidden' },
+  tilePhoto: { width: '100%', aspectRatio: 1, borderRadius: radii.md, backgroundColor: colors.surfaceElevated },
+  tileFallback: { alignItems: 'center', justifyContent: 'center' },
+  tileInitial: { fontFamily: fonts.bold, fontSize: 44, lineHeight: 60, color: colors.goldInk },
+  tileVip: { position: 'absolute', top: 6, start: 6 },
+  tilePin: { position: 'absolute', bottom: 6, end: 6 },
+  tileName: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 22, color: colors.textPrimary, textAlign: 'center', marginTop: 4 },
+  tileJob: { ...typography.caption, color: colors.goldLightText, textAlign: 'center' },
+  notice: { gap: 4, padding: spacing.md, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderGold, backgroundColor: colors.goldFaint },
+  noticeHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  noticeTitle: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 24, color: colors.goldLightText, textAlign: textStart },
+  noticeLead: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.textPrimary, textAlign: textStart },
+  noticeText: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
   initial: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 28, color: colors.goldInk },
   headText: { flex: 1, gap: 2 },
   name: { ...typography.subtitle, color: colors.textPrimary, textAlign: textStart },

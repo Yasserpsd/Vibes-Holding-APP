@@ -58,6 +58,8 @@ import { langOf } from './lang.js';
 import { PostsEnglish } from './posts/english.js';
 import { contentRoutes } from './content/routes.js';
 import { discountsRoutes } from './discounts/routes.js';
+import { avatarRoutes } from './avatars/routes.js';
+import { AvatarService } from './avatars/service.js';
 import { directoryRoutes } from './directory/routes.js';
 import { memberRegistry } from './directory/registry.js';
 import { DirectoryService } from './directory/service.js';
@@ -937,9 +939,12 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(dashboardRoutes, { service: dashboard, auth, interests, legacy });
   // M295: the members directory, the introduction request and the QR card. A deleted account leaves it too.
   // M314: every active member is listed by default — the hub's registry, read through the remembered dashboard admin.
-  const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }) });
+  // M315: every account wears a picture — its own photo, a face it picked, or a face of its country.
+  const avatars = new AvatarService({ kv, store: mediaStore, publicUrl: config.PUBLIC_URL });
+  await app.register(avatarRoutes, { service: avatars, auth });
+  const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }), pictures: avatars });
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
-  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); } });
+  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });
   // M302: one search over the projects, the meetups and events, the services and the management messages — each through its own viewer function.
   await app.register(searchRoutes, { service: new SearchService({ kv, projects, agenda, posts, postViewer: (me) => postViewerFor(me, unverified), publicUrl: config.PUBLIC_URL }), auth });

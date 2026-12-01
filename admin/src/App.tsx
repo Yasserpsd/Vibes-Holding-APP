@@ -36,6 +36,10 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'home', label: 'الرئيسية', icon: 'home' },
   // M232 (owner): «أدوات التواصل» — the first thing after the home.
   { key: 'posts', label: 'أدوات التواصل', icon: 'posts' },
+  // M315 (owner, 2026-12-01: «معرفتش منين اعرف طلبات التواصل… لازم نميزها جدا وتحطها في مكان لوحده» and «نماذج
+  // التسجيل… صفحة مهمة جدا وطلعها فوق»): the members' contact requests in a place of their own, and the forms beside them.
+  { key: 'contacts', label: 'طلبات التواصل', icon: 'people' },
+  { key: 'forms', label: 'نماذج التسجيل', icon: 'forms' },
   { key: 'stats', label: 'الإحصائيات', icon: 'stats' },
   // M284 (owner, 2026-11-27): the 3D globe of the accounts by country.
   { key: 'map', label: 'خريطة الأعضاء', icon: 'map' },
@@ -48,8 +52,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'ratings', label: 'تقييمات المشاريع', icon: 'ratings' },
   { key: 'partners', label: 'شركاؤنا', icon: 'partners' },
   { key: 'cards', label: 'طلبات الكروت', icon: 'cards' },
-  // M295: who chose to appear in the app's members directory, and the introduction requests.
-  { key: 'directory', label: 'دليل الأعضاء', icon: 'people' },
+  // M295: the cards of the app's members directory (the contact requests have their own section since M315).
+  { key: 'directory', label: 'دليل الأعضاء', icon: 'members' },
   { key: 'invites', label: 'الدعوات', icon: 'invites' },
   { key: 'affiliates', label: 'ممثلو نادي المستثمرين', icon: 'partners' },
   { key: 'inbox', label: 'رسائل الأعضاء', icon: 'inbox' },
@@ -58,7 +62,6 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'people', label: 'شخصية ومسيرة', icon: 'people' },
   { key: 'personas', label: 'طلبات تغيير الفئة', icon: 'members' },
   { key: 'workshops', label: 'تسجيلات الورش', icon: 'workshops' },
-  { key: 'forms', label: 'نماذج التسجيل', icon: 'forms' },
   { key: 'requests', label: 'طلبات الخدمات', icon: 'forms' },
   { key: 'tickets', label: 'التذاكر', icon: 'tickets' },
   { key: 'leads', label: 'العملاء المحتملون', icon: 'leads' },
@@ -302,7 +305,8 @@ export function App() {
             {section === 'ratings' ? <Ratings /> : null}
             {section === 'partners' ? <Partners /> : null}
             {section === 'cards' ? <CardRequests /> : null}
-            {section === 'directory' ? <Directory /> : null}
+            {section === 'contacts' ? <Directory only="requests" /> : null}
+            {section === 'directory' ? <Directory only="members" /> : null}
             {section === 'invites' ? <Invites /> : null}
             {section === 'affiliates' ? <Affiliates /> : null}
             {section === 'inbox' ? <MemberMail /> : null}

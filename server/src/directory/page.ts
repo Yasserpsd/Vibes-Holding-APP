@@ -12,9 +12,9 @@ export function cardPage(token: string | null, appScheme: string, userAgent: str
   // Android follows the app address by itself; an iPhone without the app would show an error for it, so there the tap decides.
   const auto = token && /Android/i.test(userAgent) ? `<script>setTimeout(function(){location.href=${JSON.stringify(link)}},350)</script>` : '';
   const body = token
-    ? `<h1>بطاقة تعارف من Investors Club</h1>
+    ? `<h1>بطاقة تواصل من Investors Club</h1>
 <h2>An Investors Club introduction card</h2>
-<p>افتح البطاقة في التطبيق للاطلاع عليها وإرسال طلب تعارف.</p>
+<p>افتح البطاقة في التطبيق للاطلاع عليها وإرسال طلب تواصل.</p>
 <p class="en">Open the card in the app to view it and send an introduction request.</p>
 <a class="open" href="${link}">افتح البطاقة في التطبيق · Open in the app</a>
 <div class="hint">ليس لديك التطبيق؟ حمّله ثم امسح الرمز مرة أخرى · No app yet? Install it, then scan the code again</div>`
@@ -24,7 +24,7 @@ export function cardPage(token: string | null, appScheme: string, userAgent: str
 <p class="en">Ask the card holder to show the code from the app again.</p>`;
   return `<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>Investors Club — بطاقة تعارف</title>
+<title>Investors Club — بطاقة تواصل</title>
 <style>
 body{margin:0;background:#fff;color:#0d274a;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
 .card{max-width:440px;width:100%;text-align:center;border:1px solid #e7ad3f;border-radius:24px;padding:36px 28px;box-shadow:0 24px 60px rgba(13,39,74,.12)}

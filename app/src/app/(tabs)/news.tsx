@@ -49,6 +49,9 @@ type InboxItem = {
   unread?: boolean;
 };
 
+/** M315: how many management messages the inbox shows before «المزيد». */
+const MESSAGES_SHOWN = 2;
+
 const KIND_META: Record<InboxItem['kind'], { icon: IoniconName; label: StringKey }> = {
   post: { icon: 'megaphone-outline', label: 'inbox.kind.post' },
   event: { icon: 'calendar-outline', label: 'inbox.kind.event' },
@@ -112,6 +115,13 @@ export default function InboxScreen() {
     return [...messages, ...events.slice(0, 2), ...rest, ...events.slice(2), ...finished];
   }, [posts.data, agenda.data, projects.data, people.data, tips.data, read]);
 
+  // M315 (owner, 2026-12-01: «رسائل الإدارة كتير اوي ورا بعض خلي اقصي حاجه… اتنين وبعدين اللي حابب يعرف اكتر يضغط
+  // المزيد يشوف كله»): the list opens on the two newest messages; «المزيد» brings the rest in place.
+  const [allMessages, setAllMessages] = useState(false);
+  const hiddenMessages = allMessages ? 0 : Math.max(0, items.filter((item) => item.kind === 'post').length - MESSAGES_SHOWN);
+  // The messages lead the list, so the first rows are theirs.
+  const shownItems = hiddenMessages ? items.filter((item, index) => item.kind !== 'post' || index < MESSAGES_SHOWN) : items;
+
   const loading = posts.isLoading && agenda.isLoading;
   // Every source failed and nothing is cached: say so instead of «nothing new yet».
   const failed = items.length === 0 && posts.isError && agenda.isError && projects.isError && people.isError;
@@ -148,10 +158,16 @@ export default function InboxScreen() {
       ) : items.length === 0 ? (
         <Text style={styles.empty}>{t('inbox.empty')}</Text>
       ) : (
-        items.map((item, index) => (
+        shownItems.map((item, index) => (
           <FadeInView key={item.id} delay={entranceDelay(Math.min(index, 8), 60)}>
             {/* A management message is lit while it is unread; the other kinds while they are newer than the last visit. */}
             <InboxRow item={item} fresh={item.kind === 'post' ? Boolean(item.unread) : Boolean(item.time && Date.parse(item.time) > seen.inbox)} onPress={() => router.push(item.route)} />
+            {hiddenMessages && index === MESSAGES_SHOWN - 1 ? (
+              <PressScale onPress={() => setAllMessages(true)} style={styles.moreMessages} accessibilityRole="button" accessibilityLabel={t('inbox.moreMessages', { count: hiddenMessages })}>
+                <Text style={styles.moreMessagesText}>{t('inbox.moreMessages', { count: hiddenMessages })}</Text>
+                <Ionicons name="chevron-down" size={16} color={colors.goldLightText} />
+              </PressScale>
+            ) : null}
           </FadeInView>
         ))
       )}
@@ -250,6 +266,8 @@ const styles = themedStyles(() => ({
   iconBoxFresh: { backgroundColor: colors.gold, boxShadow: shadows.glowGoldFaint },
   texts: { flex: 1, gap: 2 },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  moreMessages: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: spacing.sm, paddingVertical: spacing.sm, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderGoldSoft, backgroundColor: colors.goldFaint },
+  moreMessagesText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.goldLightText },
   kind: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 16, color: colors.goldLightText },
   freshDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.goldNeon, boxShadow: shadows.glowGoldFaint },
   time: { ...typography.caption, fontSize: 11, color: colors.textMuted, marginStart: 'auto' },

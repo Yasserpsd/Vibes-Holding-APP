@@ -127,9 +127,9 @@ export const HOME_SEED: HomeContent = {
     {
       key: 'entrepreneur',
       title: 'رائد أعمال',
-      subtitle: 'لدي مشروع',
+      subtitle: 'مشروعي جاهز (الآن)',
       titleEn: 'Entrepreneur',
-      subtitleEn: 'Has a venture',
+      subtitleEn: 'I have a project ready (Now)',
       icon: 'rocket',
       target: 'entrepreneurs',
     },

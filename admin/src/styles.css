@@ -833,3 +833,18 @@ body.presenting .main { max-width: 1400px; padding: 28px 32px; }
 .pay-note { color: var(--muted); font-size: 0.78rem; line-height: 1.45; max-inline-size: 34ch; }
 .pay-ref { color: var(--muted); font-size: 0.72rem; }
 .pay-nowrap { white-space: nowrap; }
+
+/* M315: the directory cards' picture, the forms page's menu and folded settings, the status menu. */
+img.face { inline-size: 44px; block-size: 44px; border-radius: 50%; object-fit: cover; display: block; }
+.inline-select { display: inline-flex; align-items: center; gap: 8px; }
+.inline-select select { min-inline-size: 220px; }
+.row.wrap { flex-wrap: wrap; gap: 10px; }
+details.fold { margin-block-start: 18px; }
+details.fold > summary { cursor: pointer; display: flex; align-items: center; gap: 10px; }
+details.fold > form { margin-block-start: 12px; display: grid; gap: 10px; }
+.status-control .status-pick { padding: 4px 8px; font-size: 12.5px; max-inline-size: 150px; }
+.inline-select select, .status-control .status-pick { border-radius: 10px; border: 1px solid var(--line); background: var(--black); color: var(--text); font: inherit; }
+.inline-select select { padding: 9px 12px; }
+.inline-select select:focus, .status-control .status-pick:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.status-control .status-pick { font-size: 12.5px; }
+.filters .row.wrap .search { flex: 1 1 260px; }

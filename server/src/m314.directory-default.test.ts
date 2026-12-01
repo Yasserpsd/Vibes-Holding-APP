@@ -13,7 +13,7 @@ import { MemoryKV } from './store.js';
 // his own switch (or the team) takes him out. The honorary members stay apart. Nothing of the registry is stored.
 const me = (id: number, name: string, persona: string, kind: 'annual' | 'honorary' | 'partner' = 'annual', status = 'active'): Me =>
   ({ id, name, persona, jobTitle: 'مدير', phone: `+9665500000${id}`, email: `m${id}@example.com`, cardNumber: `I${id}`, membership: { status, kind, daysLeft: kind === 'honorary' ? null : 200, endDate: null } }) as unknown as Me;
-const row = (contactId: number, name: string, persona: string, extra: Partial<RegistryMember> = {}): RegistryMember => ({ contactId, name, persona, jobTitle: 'مدير شركة', honorary: false, member: true, staff: false, realName: true, paid: true, since: `2026-11-${String(10 + contactId).padStart(2, '0')}T00:00:00Z`, ...extra });
+const row = (contactId: number, name: string, persona: string, extra: Partial<RegistryMember> = {}): RegistryMember => ({ contactId, name, persona, jobTitle: 'مدير شركة', honorary: false, member: true, staff: false, realName: true, paid: true, country: 'sa', since: `2026-11-${String(10 + contactId).padStart(2, '0')}T00:00:00Z`, ...extra });
 
 function setup(rows: RegistryMember[] | null = [row(1, 'سلمان الدوسري', 'investor'), row(2, 'خالد الشمري', 'entrepreneur', { paid: false }), row(3, 'فهد المطيري', 'neutral'), row(4, 'عضو المجلس', 'investor', { honorary: true }), row(5, '', 'investor')]) {
   const kv = new MemoryKV();
@@ -148,7 +148,7 @@ test('m314b: every registered account is listed — without a membership too —
 
 test('m314: the registry reader — registered accounts only, every page once, cached, and null without a remembered admin', async () => {
   const account = (id: number, state: string, extra: Partial<HubAccount> = {}) => ({ id, name: ` عضو رقم${id === 1 ? '' : id} `, persona: 'investor', job_title: 'مدير', state, role: 'member', created_at: '2026-11-01 09:30:00', honorary: 0, partner: 0, ...extra }) as unknown as HubAccount;
-  assert.deepEqual(registryMember(account(1, 'member')), { contactId: 1, name: 'عضو رقم', persona: 'investor', jobTitle: 'مدير', honorary: false, member: true, staff: false, realName: true, paid: true, since: '2026-11-01T09:30:00.000Z' });
+  assert.deepEqual(registryMember(account(1, 'member')), { contactId: 1, name: 'عضو رقم', persona: 'investor', jobTitle: 'مدير', honorary: false, member: true, staff: false, realName: true, paid: true, country: '', since: '2026-11-01T09:30:00.000Z' });
   // M314b: an account without a membership running is registered too; a sign-up still waiting for its code and a lead are not.
   assert.deepEqual([registryMember(account(1, 'unpaid'))?.member, registryMember(account(1, 'unpaid'))?.paid, registryMember(account(1, 'expired'))?.member], [false, false, false]);
   assert.deepEqual([registryMember(account(2, 'pending')), registryMember(account(2, 'lead'))], [null, null]);
@@ -200,7 +200,7 @@ test('m314c: only the annual (or honorary) membership opens the directory, asks,
   // The door: annual and honorary in; Success Partners, an ended membership and none at all read the lock.
   assert.deepEqual([salman, me(5, 'عضو المجلس', 'investor', 'honorary'), partner, me(6, 'عضو سابق', 'neutral', 'annual', 'expired'), me(2, 'نورة القحطاني', 'entrepreneur', 'annual', 'unactivated')].map((who) => service.canBrowse(who)), [true, true, false, false, false]);
 
-  // A card says whether «طلب تعارف» may be offered: only toward a paid (or honorary) member.
+  // A card says whether «طلب تواصل» may be offered: only toward a paid (or honorary) member.
   const cards = await service.browse(salman, {}, 'ar');
   const idOf = (name: string) => cards.find((card) => card.name === name)!.id;
   assert.deepEqual([(await service.cardById(salman, idOf('فهد المطيري'), 'ar'))?.canAsk, (await service.cardById(salman, idOf('نورة القحطاني'), 'ar'))?.canAsk, (await service.cardById(salman, idOf('شريك النجاح'), 'ar'))?.canAsk], [true, false, false]);

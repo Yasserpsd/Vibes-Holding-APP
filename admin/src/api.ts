@@ -153,7 +153,7 @@ export type PersonaChangeRequest = {
 
 /** M295: the members directory as the dashboard reads it — names of the chosen details, never the details. */
 export type DirectoryAdmin = {
-  members: { contactId: number; name: string; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; paused?: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
+  members: { contactId: number; name: string; photo?: string; ownPhoto?: boolean; country?: string; vip?: boolean; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; paused?: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
   requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null; review?: 'waiting' | 'approved' | 'rejected'; reviewedAt?: string | null; reviewedBy?: string | null }[];
   dailyLimit: number;
 };
@@ -736,6 +736,8 @@ export const api = {
   cardRequestStatus: (id: string, status: RequestStatus, note = '') => call<{ request: CardRequest }>('POST', `/api/admin/card-requests/${id}/status`, { status, note }),
   // M295: the members directory and its introduction requests.
   directory: () => call<DirectoryAdmin>('GET', '/api/admin/directory'),
+  /** M315: takes down a photo the member uploaded; his library face shows instead. */
+  removeMemberPicture: (contactId: number) => call<{ removed: boolean }>('DELETE', `/api/admin/members/${contactId}/picture`),
   directoryHide: (contactId: number, hidden: boolean) => call<DirectoryAdmin>('POST', `/api/admin/directory/members/${contactId}/hidden`, { hidden }),
   // M308: the team's gate — an approved request reaches the listed member, a rejected one is closed in silence.
   directoryReview: (id: string, approve: boolean) => call<DirectoryAdmin>('POST', `/api/admin/directory/requests/${id}/${approve ? 'approve' : 'reject'}`),

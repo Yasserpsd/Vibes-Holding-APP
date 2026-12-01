@@ -7,6 +7,7 @@ import { Async, Chips, DataTable, MemberLink, messageOf, Pill, SectionHead, sess
 type MemberRow = DirectoryAdmin['members'][number];
 type RequestRow = DirectoryAdmin['requests'][number];
 type View = 'requests' | 'members';
+type Filter = 'team' | 'all';
 
 /**
  * M308: where a request stands, in the team's words. It waits for the team first; only an approved one reaches the
@@ -49,10 +50,12 @@ function Labels({ items }: { items: string[] }) {
  * request waits here for «قبول الطلب» or «رفض الطلب» before the listed member hears of it; the waiting ones lead
  * the table.
  */
-export function Directory() {
+export function Directory({ only }: { only: View }) {
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.directory(), []);
-  const [view, setView] = useState<View>('requests');
+  const view = only;
+  // M315: the requests page opens on what waits for the team's decision.
+  const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState<string | null>(null);
   const data = state.data;
   const waiting = data?.requests.filter((row) => row.state === 'accepted' && !row.introducedAt).length ?? 0;
@@ -78,10 +81,15 @@ export function Directory() {
     void act(`m${row.contactId}`, () => api.directoryHide(row.contactId, !row.hidden), row.hidden ? 'عادت البطاقة إلى الظهور في الدليل.' : 'أُخفيت البطاقة من الدليل.');
   }
 
+  function removePhoto(row: MemberRow) {
+    if (!window.confirm(`حذف الصورة التي رفعها «${row.name}»؟ تظهر بدلًا منها صورة رمزية تناسب دولته.`)) return;
+    void act(`p${row.contactId}`, () => api.removeMemberPicture(row.contactId), 'حُذفت صورة العضو، وتظهر الآن صورة رمزية.');
+  }
+
   function decide(row: RequestRow, approve: boolean) {
     const question = approve
-      ? `قبول طلب «${row.fromName}» للتعارف مع «${row.toName}»؟ يصل الطلب إلى العضو مع إشعار، ثم يقبل أو يعتذر بنفسه.`
-      : `رفض طلب «${row.fromName}» للتعارف مع «${row.toName}»؟ يُغلق الطلب ولا يصل العضو، ولا يُشعَر صاحب الطلب بالرفض.`;
+      ? `قبول طلب «${row.fromName}» للتواصل مع «${row.toName}»؟ يصل الطلب إلى العضو مع إشعار، ثم يقبل أو يعتذر بنفسه.`
+      : `رفض طلب «${row.fromName}» للتواصل مع «${row.toName}»؟ يُغلق الطلب ولا يصل العضو، ولا يُشعَر صاحب الطلب بالرفض.`;
     if (!window.confirm(question)) return;
     void act(row.id, () => api.directoryReview(row.id, approve), approve ? 'قُبل الطلب ووصل إلى العضو.' : 'رُفض الطلب وأُغلق دون إشعار أحد.');
   }
@@ -89,40 +97,43 @@ export function Directory() {
   return (
     <>
       <SectionHead
-        title="دليل الأعضاء"
-        hint={data ? `بانتظار قراركم: ${formatNumber(toDecide)} · في الدليل: ${formatNumber(data.members.filter((row) => row.visible).length)} · مقبولة بانتظار التعريف: ${formatNumber(waiting)}` : undefined}
+        title={view === 'requests' ? 'طلبات التواصل' : 'دليل الأعضاء'}
+        hint={!data ? undefined : view === 'requests' ? `بانتظار قراركم: ${formatNumber(toDecide)} · مقبولة بانتظار التعريف: ${formatNumber(waiting)}` : `ظاهرون في الدليل: ${formatNumber(data.members.filter((row) => row.visible).length)}`}
         onReload={state.reload}
         busy={state.loading}
       />
-      <p className="muted">
-        لا يظهر في الدليل إلا من اختار ذلك بنفسه من التطبيق، ولا يظهر فيه رقم ولا بريد. بعد قبول طلب التعارف يصل كل طرف رقم الآخر على واتساب تلقائيًا، ويصل البريد لمن اختار صاحبه مشاركته. من لا يوجد في حسابه رقم موثّق على واتساب لا يصل منه شيء، والتعريف به على فريق النادي. افتح العضو من اسمه للاطلاع على بياناته.
-      </p>
-      <p className="muted">
-        كل طلب تعارف جديد ينتظر قراركم أولًا: عند «قبول الطلب» يصل إلى العضو مع إشعاره، ثم يقبل أو يعتذر بنفسه. عند «رفض الطلب» يُغلق دون إشعار أيٍّ من الطرفين، ويبقى صاحب الطلب يقرأ «بانتظار الرد».
-      </p>
-      <p className="muted">يظهر للأعضاء في الدليل الاسم والفئة فقط. الوظيفة والنبذة والاهتمامات والرقم تصل إلى الطرف الآخر بعد قبولكم ثم قبول العضو.</p>
-      <div className="filters">
-        <Chips<View>
-          label="العرض"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'requests', label: 'طلبات التعارف', count: data?.requests.length ?? null },
-            { value: 'members', label: 'بطاقات الدليل', count: data?.members.length ?? null },
-          ]}
-        />
-      </div>
+      {view === 'requests' ? (
+        <>
+          <p className="muted">كل طلب تواصل جديد ينتظر قراركم أولًا: عند «قبول الطلب» يصل إلى العضو مع إشعاره، ثم يقبل أو يعتذر بنفسه. عند «رفض الطلب» يُغلق دون إشعار أيٍّ من الطرفين.</p>
+          <p className="muted">بعد قبول العضو يصل كل طرف رقم الآخر على واتساب تلقائيًا. من لا يوجد في حسابه رقم موثّق على واتساب لا يصل منه شيء، والتعريف به على فريق النادي.</p>
+          <div className="filters">
+            <Chips<Filter>
+              label="العرض"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'كل الطلبات', count: data?.requests.length ?? null },
+                { value: 'team', label: 'بانتظار قراركم', count: data ? toDecide : null },
+              ]}
+            />
+          </div>
+        </>
+      ) : (
+        <p className="muted">
+          يظهر في الدليل كل حساب مسجّل بصورته واسمه وفئته وعلم دولته، وتظهر شارة VIP على أصحاب العضوية السنوية. من لم يرفع صورته يظهر بصورة رمزية تناسب دولته. الوظيفة والنبذة والرقم تصل إلى الطرف الآخر بعد قبولكم طلب التواصل ثم قبول العضو.
+        </p>
+      )}
       <Async
         state={state}
         rows={6}
-        empty={(loaded) => (view === 'requests' ? loaded.requests.length === 0 : loaded.members.length === 0)}
-        emptyText={view === 'requests' ? 'لا توجد طلبات تعارف بعد.' : 'لم يختر أي عضو الظهور في الدليل بعد.'}
+        empty={(loaded) => (view === 'requests' ? loaded.requests.filter((row) => filter === 'all' || row.review === 'waiting').length === 0 : loaded.members.length === 0)}
+        emptyText={view === 'requests' ? (filter === 'team' ? 'لا توجد طلبات بانتظار قراركم.' : 'لا توجد طلبات تواصل بعد.') : 'لا توجد بطاقات في الدليل بعد.'}
       >
         {(loaded) =>
           view === 'requests' ? (
             <DataTable<RequestRow>
-              caption="طلبات التعارف"
-              rows={[...loaded.requests].sort((a, b) => Number(b.review === 'waiting') - Number(a.review === 'waiting'))}
+              caption="طلبات التواصل"
+              rows={loaded.requests.filter((row) => filter === 'all' || row.review === 'waiting').sort((a, b) => Number(b.review === 'waiting') - Number(a.review === 'waiting'))}
               rowKey={(row) => row.id}
               columns={[
                 { key: 'from', label: 'صاحب الطلب', cell: (row) => <MemberLink id={row.fromId} name={row.fromName} /> },
@@ -204,7 +215,32 @@ export function Directory() {
               rows={loaded.members}
               rowKey={(row) => row.contactId}
               columns={[
-                { key: 'who', label: 'العضو', cell: (row) => <MemberLink id={row.contactId} name={row.name} /> },
+                {
+                  key: 'photo',
+                  label: 'الصورة',
+                  cell: (row) => (
+                    <>
+                      {row.photo ? <img className="face" src={row.photo} alt="" width={44} height={44} loading="lazy" /> : '—'}
+                      {row.ownPhoto ? (
+                        <div className="row-actions">
+                          <button type="button" className="link" disabled={busy === `p${row.contactId}`} onClick={() => removePhoto(row)}>
+                            حذف صورته
+                          </button>
+                        </div>
+                      ) : null}
+                    </>
+                  ),
+                },
+                {
+                  key: 'who',
+                  label: 'العضو',
+                  cell: (row) => (
+                    <>
+                      <MemberLink id={row.contactId} name={row.name} /> {row.vip ? <Pill tone="gold">VIP</Pill> : null}
+                      {row.country ? <div className="muted num">{row.country.toUpperCase()}</div> : null}
+                    </>
+                  ),
+                },
                 { key: 'persona', label: 'الفئة والوظيفة', cell: (row) => (
                     <>
                       {row.personaLabel ? <span>{row.personaLabel}</span> : null}
@@ -215,7 +251,7 @@ export function Directory() {
                 },
                 { key: 'headline', label: 'نبذته', cell: (row) => <span lang="ar">{row.headline}</span> },
                 { key: 'interests', label: 'اهتماماته', cell: (row) => (row.interests.length ? <Labels items={row.interests} /> : '—') },
-                { key: 'share', label: 'بريده بعد التعارف', cell: (row) => <span>{row.share.email ? 'يشاركه' : 'لا يشاركه'}</span> },
+                { key: 'share', label: 'بريده بعد التواصل', cell: (row) => <span>{row.share.email ? 'يشاركه' : 'لا يشاركه'}</span> },
                 { key: 'at', label: 'انضم', cell: (row) => formatDateTime(row.joinedAt) },
                 {
                   key: 'state',

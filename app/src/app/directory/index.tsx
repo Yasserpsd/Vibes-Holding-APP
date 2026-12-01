@@ -7,11 +7,11 @@ import { useDirectory } from '@/api/directory';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { Chip } from '@/components/Chip';
-import { MemberCard } from '@/components/directory/DirectoryParts';
+import { DirectoryNotice, MemberTile } from '@/components/directory/DirectoryParts';
 import { FormField } from '@/components/FormField';
 import { GlassCard } from '@/components/lux';
 import { LockedNotice } from '@/components/LockedNotice';
-import { entranceDelay, FadeInView } from '@/components/motion';
+import { FadeInView } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
@@ -20,6 +20,9 @@ import { textStart } from '@/i18n/direction';
 import { useDebounced } from '@/lib/useDebounced';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, spacing, typography } from '@/theme/tokens';
+
+/** M315: the grid draws pictures, so it opens with this many tiles and grows by the same step on «عرض المزيد». */
+const PAGE = 40;
 
 const TEASER: StringKey[] = ['directory.teaser.point1', 'directory.teaser.point2', 'directory.teaser.point3'];
 
@@ -42,6 +45,7 @@ export default function DirectoryScreen() {
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
   const [persona, setPersona] = useState('');
+  const [pages, setPages] = useState(1);
   const list = useDirectory(q, persona, status !== 'loading');
   const data = list.data;
 
@@ -74,6 +78,8 @@ export default function DirectoryScreen() {
   }
 
   const searching = Boolean(q || persona);
+  const tiles = data.members.slice(0, pages * PAGE);
+  const rest = data.members.length - tiles.length;
   return (
     <Screen title={t('directory.title')} subtitle={t('directory.subtitle')}>
       <View style={styles.top}>
@@ -95,22 +101,42 @@ export default function DirectoryScreen() {
         <Notice tone="info" text={t('directory.selfHidden')} />
       ) : null}
 
-      <FormField label={t('directory.search')} value={text} onChangeText={setText} autoCorrect={false} returnKeyType="search" />
+      <DirectoryNotice />
+
+      <FormField
+        label={t('directory.search')}
+        value={text}
+        onChangeText={(next) => {
+          setText(next);
+          setPages(1);
+        }}
+        autoCorrect={false}
+        returnKeyType="search"
+      />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
         {FILTERS.map((item) => (
-          <Chip key={item.key || 'all'} label={t(item.label)} selected={persona === item.key} dimmed={Boolean(persona) && persona !== item.key} onPress={() => setPersona(item.key)} />
+          <Chip key={item.key || 'all'} label={t(item.label)} selected={persona === item.key} dimmed={Boolean(persona) && persona !== item.key} onPress={() => {
+              setPersona(item.key);
+              setPages(1);
+            }}
+          />
         ))}
       </ScrollView>
 
       {data.members.length === 0 ? (
         <Text style={styles.empty}>{t(searching ? 'directory.emptySearch' : 'directory.empty')}</Text>
       ) : (
-        data.members.map((card, index) => (
-          <FadeInView key={card.id} delay={entranceDelay(index, 50)}>
-            <MemberCard card={card} onPress={() => router.push(`/directory/member/${card.id}` as Href)} />
-          </FadeInView>
-        ))
+        <>
+          <View style={styles.grid}>
+            {tiles.map((card) => (
+              <View key={card.id} style={styles.cell}>
+                <MemberTile card={card} onPress={() => router.push(`/directory/member/${card.id}` as Href)} />
+              </View>
+            ))}
+          </View>
+          {rest > 0 ? <AppButton label={t('directory.more', { count: rest })} variant="outline" icon="chevron-down-outline" onPress={() => setPages((current) => current + 1)} /> : null}
+        </>
       )}
     </Screen>
   );
@@ -124,5 +150,7 @@ const styles = themedStyles(() => ({
   top: { flexDirection: 'row', gap: spacing.sm },
   topButton: { flex: 1 },
   filters: { gap: spacing.xs, paddingVertical: spacing.xs },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.sm },
+  cell: { width: '48.5%' },
   empty: { ...typography.body, color: colors.textMuted, textAlign: textStart },
 }));

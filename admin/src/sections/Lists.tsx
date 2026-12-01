@@ -59,15 +59,24 @@ export function RequestStatusControl({ status, busy, onChange }: { status: Reque
   return (
     <div className="status-control">
       <Pill tone={REQUEST_STATUS_TONE[status]}>{REQUEST_STATUS_LABEL[status]}</Pill>
-      <div className="row-actions">
+      <select
+        className="status-pick"
+        aria-label="تغيير الحالة"
+        value=""
+        disabled={busy}
+        onChange={(event) => {
+          if (event.target.value) pick(event.target.value as RequestStatus);
+        }}
+      >
+        <option value="">تغيير الحالة</option>
         {choices
           .filter((choice) => choice !== status)
           .map((choice) => (
-            <button key={choice} type="button" className={choice === 'rejected' ? 'danger' : undefined} disabled={busy} onClick={() => pick(choice)}>
+            <option key={choice} value={choice}>
               {REQUEST_STATUS_LABEL[choice]}
-            </button>
+            </option>
           ))}
-      </div>
+      </select>
     </div>
   );
 }

@@ -282,18 +282,18 @@ export const SENTENCES_EN: Record<string, string> = {
   'هذه الميزة حصرية لأعضاء نادي المستثمرين. انضم الآن للاستفادة من جميع مزايا العضوية.': 'This feature is exclusive to Investors Club members. Join now to enjoy all membership benefits.',
   'انتهى رصيدك في بنك المشاريع لهذا العام': 'Your Projects Bank balance for this year has been used up.',
   'رمز الإشعارات غير صالح': 'The notifications token is not valid.',
-  // M295: the members directory and the introduction request (directory/service.ts, directory/routes.ts).
+  // M295: the members directory and the contact request (directory/service.ts, directory/routes.ts).
   'اكتب نبذة قصيرة تظهر في بطاقتك': 'Write a short line that appears on your card.',
   'هذه البطاقة غير متاحة في دليل الأعضاء': 'This card is not available in the members directory.',
   'دليل الأعضاء متاح لأصحاب العضوية السنوية': 'The members directory is for members with an annual membership.',
-  'طلب التعارف متاح لأصحاب العضوية السنوية': 'Introduction requests are for members with an annual membership.',
-  'طلب التعارف متاح مع أصحاب العضوية السنوية فقط': 'Introductions can only be requested with members who hold an annual membership.',
-  'قبول طلب التعارف متاح لأصحاب العضوية السنوية': 'Accepting an introduction request is for members with an annual membership.',
+  'طلب التواصل متاح لأصحاب العضوية السنوية': 'Contact requests are for members with an annual membership.',
+  'طلب التواصل متاح مع أصحاب العضوية السنوية فقط': 'Introductions can only be requested with members who hold an annual membership.',
+  'قبول طلب التواصل متاح لأصحاب العضوية السنوية': 'Accepting a contact request is for members with an annual membership.',
   'انتهت العضوية السنوية لهذا العضو، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب': 'The annual membership of this member has ended, so the request cannot reach them. You can reject the request.',
-  'سبق أن أرسلت طلب تعارف إلى هذا العضو': 'You have already sent this member an introduction request.',
-  'التعارف بينكما قائم بالفعل': 'You two are already introduced.',
-  'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»': 'This member has sent you an introduction request. You can answer it from "Introduction requests".',
-  // M308: the team's gate on introduction requests (dashboard routes).
+  'سبق أن أرسلت طلب تواصل إلى هذا العضو': 'You have already sent this member a contact request.',
+  'التواصل بينكما قائم بالفعل': 'You two are already introduced.',
+  'لديك طلب تواصل من هذا العضو، ويمكنك الرد عليه من «طلبات التواصل»': 'This member has sent you a contact request. You can answer it from "Contact requests".',
+  // M308: the team's gate on contact requests (dashboard routes).
   'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب': 'This member is no longer shown in the members directory, so the request cannot reach them. You can reject the request.',
   'سبق البتّ في هذا الطلب': 'This request has already been decided.',
   // M306: the member's own gold alert (markets/gold.ts).
@@ -321,8 +321,8 @@ export const PATTERNS_EN: [pattern: RegExp, english: (match: RegExpMatchArray) =
   [/^القيمة أكبر من المسموح، الحد الأقصى: ([\d.]+)$/, (m) => `The value is too high; the limit is ${m[1]}.`],
   [/^النص أقصر من المطلوب، الحد الأدنى للأحرف: (\d+)$/, (m) => `The text is too short; write at least ${m[1]} characters.`],
   [/^القيمة أقل من المسموح، الحد الأدنى: ([\d.]+)$/, (m) => `The value is too low; the minimum is ${m[1]}.`],
-  // M295: the daily limit of introduction requests (directory/service.ts).
-  [/^بلغت الحد اليومي لطلبات التعارف وهو (\d+)\. يمكنك إرسال طلبات جديدة غدًا$/, (m) => `You have reached the daily limit of ${m[1]} introduction requests. You can send new ones tomorrow.`],
+  // M295: the daily limit of contact requests (directory/service.ts).
+  [/^بلغت الحد اليومي لطلبات التواصل وهو (\d+)\. يمكنك إرسال طلبات جديدة غدًا$/, (m) => `You have reached the daily limit of ${m[1]} contact requests. You can send new ones tomorrow.`],
 ];
 
 /** The general sentence of a code, for an Arabic sentence that has no twin above. */

@@ -21,6 +21,10 @@ export type DirectoryCard = {
   jobTitle: string;
   headline: string;
   interests: { key: string; label: string }[];
+  /** M315: his picture, the iso2 of his country (the flag) and the annual-membership «VIP» mark. Absent on an older server. */
+  photo?: string;
+  country?: string;
+  vip?: boolean;
 };
 
 /** The one detail a member still chooses to pass: his e-mail (off unless ticked). */
@@ -35,7 +39,7 @@ export type DirectoryList =
   | { locked: false; members: DirectoryCard[]; me: { listed: boolean; visible?: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
 
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
-export type CardView = { card: DirectoryCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean };
+export type CardView = { card: DirectoryCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean; /** M314c: false = the request button is not offered on this card. */ canAsk?: boolean };
 export type CardAnswer = DirectoryLock | ({ locked: false } & CardView);
 /** What a scanned QR opens; `self` = the member scanned his own code. */
 export type ScannedAnswer = DirectoryLock | { locked: false; self: true } | ({ locked: false; self: false } & CardView);
@@ -61,7 +65,7 @@ export type IntroRequest = {
   id: string;
   direction: 'incoming' | 'outgoing';
   state: 'pending' | 'accepted';
-  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string };
+  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string; photo?: string; country?: string; vip?: boolean };
   note: string;
   createdAt: string;
   decidedAt: string | null;

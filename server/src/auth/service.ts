@@ -26,7 +26,7 @@ export const PERSONAS: { key: Persona; label: string; labelEn: string }[] = [
   // The owner's wording and order (2026-09-21), the same three lines as the home portals.
   // M122: `labelEn` for the English member mails and pushes (the app shows its own strings).
   { key: 'neutral', label: 'محايد — أستكشف توجهي', labelEn: 'Neutral — exploring my direction' },
-  { key: 'entrepreneur', label: 'رائد أعمال — لدي مشروع', labelEn: 'Entrepreneur — I have a project' },
+  { key: 'entrepreneur', label: 'رائد أعمال — مشروعي جاهز (الآن)', labelEn: 'Entrepreneur — I have a project ready (Now)' },
   { key: 'investor', label: 'مستثمر — أبحث عن فرص', labelEn: 'Investor — looking for opportunities' },
 ];
 

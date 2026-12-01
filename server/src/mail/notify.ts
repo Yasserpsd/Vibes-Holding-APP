@@ -681,14 +681,14 @@ export class Notifier {
   introductionRequested(mail: { id: string; at: string; from: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }; to: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }; note: string }): void {
     const side = (label: string, person: { name: string; cardNumber: string; personaLabel: string; jobTitle: string }): string[] =>
       [`${label}: ${person.name || '—'}`, person.cardNumber ? `رقم العضوية: ${person.cardNumber}` : '', [person.personaLabel, person.jobTitle].filter(Boolean).join(' · ')].filter(Boolean);
-    this.dispatch(`طلب تعارف جديد بانتظار قراركم: ${mail.from.name} ← ${mail.to.name}`, [
-      `أرسل عضو طلب تعارف إلى عضو آخر من دليل الأعضاء في ${APP_NAME}.`,
+    this.dispatch(`طلب تواصل جديد بانتظار قراركم: ${mail.from.name} ← ${mail.to.name}`, [
+      `أرسل عضو طلب تواصل إلى عضو آخر من دليل الأعضاء في ${APP_NAME}.`,
       'الطلب بانتظار قراركم، ولم يصل العضو بعد. عند قبولكم يصله الطلب وإشعاره، ثم يقبل أو يعتذر بنفسه. عند رفضكم يُغلق الطلب دون إشعار أيٍّ منهما.',
       'لا يصل أيًّا منهما رقم الآخر قبل قبول العضو نفسه.',
       '',
       ...side('صاحب الطلب', mail.from),
       '',
-      ...side('العضو المطلوب التعارف معه', mail.to),
+      ...side('العضو المطلوب التواصل معه', mail.to),
       mail.note ? '' : null,
       mail.note ? `رسالة صاحب الطلب: ${mail.note}` : null,
       '',
@@ -713,8 +713,8 @@ export class Notifier {
       `ما يصل الطرف الآخر منه: ${passed(person.shared)}`,
     ].filter(Boolean);
     const direct = mail.from.shared.length > 0 && mail.to.shared.length > 0;
-    this.dispatch(`قبول طلب تعارف: ${mail.from.name} ← ${mail.to.name}`, [
-      `قبل عضو طلب تعارف وصله من دليل الأعضاء في ${APP_NAME}.`,
+    this.dispatch(`قبول طلب تواصل: ${mail.from.name} ← ${mail.to.name}`, [
+      `قبل عضو طلب تواصل وصله من دليل الأعضاء في ${APP_NAME}.`,
       direct ? 'وصل كل طرف رقم الآخر على واتساب تلقائيًا، ويمكنهما التواصل مباشرة.' : 'أحد الطرفين لا يوجد في حسابه رقم موثّق على واتساب: يتولى فريق النادي التعريف بينهما.',
       '',
       ...side('صاحب الطلب', mail.from),

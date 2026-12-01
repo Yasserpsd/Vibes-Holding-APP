@@ -1,20 +1,21 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Image, Switch, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { directoryApi, useDirectoryRefresh, useMyDirectory, type MyDirectory, type ShareChoice } from '@/api/directory';
 import { useInterests } from '@/api/interests';
+import { useMyPicture } from '@/api/picture';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
 import { Chip } from '@/components/Chip';
-import { EmailShare, MemberCard } from '@/components/directory/DirectoryParts';
+import { DirectoryNotice, EmailShare, MemberCard, MemberFace } from '@/components/directory/DirectoryParts';
 import { FormField } from '@/components/FormField';
 import { GlassCard } from '@/components/lux';
 import { LockedNotice } from '@/components/LockedNotice';
-import { FadeInView } from '@/components/motion';
+import { FadeInView, PressScale } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
@@ -65,6 +66,9 @@ export default function MyDirectoryScreen() {
 }
 
 function MyCard({ data }: { data: MyDirectory }) {
+  const router = useRouter();
+  const { me } = useAuth();
+  const picture = useMyPicture(true).data;
   const refresh = useDirectoryRefresh();
   const interests = useInterests();
   const [headline, setHeadline] = useState(data.profile?.headline ?? '');
@@ -144,6 +148,9 @@ function MyCard({ data }: { data: MyDirectory }) {
     jobTitle: data.account.jobTitle,
     headline: headline.trim(),
     interests: (interests.data?.interests ?? []).filter((item) => picked.includes(item.key)),
+    photo: picture?.url ?? '',
+    country: picture?.country ?? '',
+    vip: me?.membership.status === 'active' && me.membership.kind === 'annual',
   };
 
   return (
@@ -170,6 +177,20 @@ function MyCard({ data }: { data: MyDirectory }) {
         </View>
         <Text style={styles.switchText}>{t('directory.visible.explain')}</Text>
       </GlassCard>
+
+      <DirectoryNotice />
+
+      {/* M315: the picture his card wears; the page behind it uploads his own photo or picks another face. */}
+      <PressScale onPress={() => router.push('/picture' as Href)} accessibilityRole="button" accessibilityLabel={t('account.picture.change')}>
+        <GlassCard radius={radii.lg} style={styles.pictureRow}>
+          <MemberFace card={preview} size={56} />
+          <View style={styles.switchTexts}>
+            <Text style={styles.switchTitle}>{t('account.picture.title')}</Text>
+            <Text style={styles.switchState}>{t(picture?.source === 'photo' ? 'account.picture.sourcePhoto' : 'account.picture.rowHint')}</Text>
+          </View>
+          <Ionicons name="camera-outline" size={20} color={colors.goldLightText} />
+        </GlassCard>
+      </PressScale>
 
       {/* The QR opens nothing while the card is hidden, so it is not offered then. */}
       {shown && data.card ? (
@@ -220,6 +241,7 @@ function MyCard({ data }: { data: MyDirectory }) {
 
 const styles = themedStyles(() => ({
   switchCard: { gap: spacing.sm, padding: spacing.md },
+  pictureRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   switchTexts: { flex: 1, gap: 2 },
   switchTitle: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 25, color: colors.textPrimary, textAlign: textStart },

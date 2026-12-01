@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { BACKUP_ADMIN_UUID_KEY } from '../backup/service.js';
 import { nameRuleIssue } from '../auth/name.js';
+import { countryOfPhone } from '../avatars/library.js';
 import { hubCall, type HubAccount, type HubClient } from '../hub/types.js';
 import { parseHubTime } from '../riyadh.js';
 import type { KV } from '../store.js';
@@ -41,6 +42,8 @@ export function registryMember(account: HubAccount): RegistryMember | null {
     // M309: «دافع» = the annual membership running now; honorary and Success Partners are given by the dashboard.
     paid: member && !honorary && account.partner !== 1,
     since: isoOf(String(account.created_at ?? '')),
+    // M315: the flag on his card and the face he wears by default follow the country of his number.
+    country: countryOfPhone(String(account.phone ?? '')),
   };
 }
 

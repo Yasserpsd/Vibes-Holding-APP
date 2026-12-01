@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { displayProfile, useAuthConfig, useMembershipContent, type Me } from '@/api/auth';
 import { QuickEntryForm } from '@/components/QuickEntryForm';
 import { useStoreConfig } from '@/api/membership';
+import { useMyPicture } from '@/api/picture';
 import { useAuth } from '@/auth/AuthProvider';
 import { hasSecureStorage } from '@/auth/storage';
 import { AppButton } from '@/components/AppButton';
@@ -233,17 +234,20 @@ function ProfileHeader({ me }: { me: Me }) {
   // M109e: the English app shows the member's own data in English (display only).
   const shown = displayProfile(me);
   const initial = shown.name.trim().charAt(0) || (getLang() === 'en' ? '?' : '؟');
+  // M315: the picture every account wears (his photo, the face he picked, or a face of his country); a tap changes it.
+  const router = useRouter();
+  const picture = useMyPicture(true).data?.url || me.avatarUrl;
   // M103: the completion meter around the avatar — golden dots fill as the profile does.
   const percent = profileCompletion(me);
   // M209: the verification rosette sits on the avatar's corner — grey while only the number is proven, gold with a glow once a membership is active.
   const tier = badgeTierOf(me);
   return (
     <View style={styles.header}>
-      <View>
+      <PressScale onPress={() => router.push('/picture' as Href)} accessibilityRole="button" accessibilityLabel={t('account.picture.change')}>
         <CompletionMeter percent={percent} size={78}>
           <GoldGradient style={styles.avatarRing}>
-            {me.avatarUrl ? (
-              <Image source={{ uri: sized(me.avatarUrl, 70) }} style={styles.avatar} accessibilityLabel={me.name} />
+            {picture ? (
+              <Image source={{ uri: sized(picture, 70) }} style={styles.avatar} accessibilityLabel={me.name} />
             ) : (
               <View style={[styles.avatar, styles.avatarFallback]}>
                 <Text style={styles.avatarInitial}>{initial}</Text>
@@ -252,7 +256,10 @@ function ProfileHeader({ me }: { me: Me }) {
           </GoldGradient>
         </CompletionMeter>
         {tier ? <VerifiedBadge tier={tier} size={28} style={styles.badge} /> : null}
-      </View>
+        <View style={styles.avatarEdit}>
+          <Ionicons name="camera" size={12} color={colors.goldInk} />
+        </View>
+      </PressScale>
       <View style={styles.headerText}>
         <View style={styles.nameRow}>
           <Text style={styles.name}>{shown.name}</Text>
@@ -336,6 +343,7 @@ const styles = themedStyles(() => ({
     boxShadow: shadows.glowGoldFaint,
   },
   avatar: { width: 70, height: 70, borderRadius: radii.pill },
+  avatarEdit: { position: 'absolute', bottom: 0, start: 0, width: 22, height: 22, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gold, borderWidth: 1.5, borderColor: colors.black },
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceElevated },
   avatarInitial: { ...typography.title, color: colors.gold },
   headerText: { flex: 1, gap: 2 },
