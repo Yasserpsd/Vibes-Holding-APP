@@ -285,8 +285,11 @@ export const SENTENCES_EN: Record<string, string> = {
   // M295: the members directory and the introduction request (directory/service.ts, directory/routes.ts).
   'اكتب نبذة قصيرة تظهر في بطاقتك': 'Write a short line that appears on your card.',
   'هذه البطاقة غير متاحة في دليل الأعضاء': 'This card is not available in the members directory.',
-  'دليل الأعضاء متاح لأصحاب العضوية الفعّالة': 'The members directory is for members with an active membership.',
-  'طلب التعارف متاح لأصحاب العضوية الفعّالة': 'Introduction requests are for members with an active membership.',
+  'دليل الأعضاء متاح لأصحاب العضوية السنوية': 'The members directory is for members with an annual membership.',
+  'طلب التعارف متاح لأصحاب العضوية السنوية': 'Introduction requests are for members with an annual membership.',
+  'طلب التعارف متاح مع أصحاب العضوية السنوية فقط': 'Introductions can only be requested with members who hold an annual membership.',
+  'قبول طلب التعارف متاح لأصحاب العضوية السنوية': 'Accepting an introduction request is for members with an annual membership.',
+  'انتهت العضوية السنوية لهذا العضو، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب': 'The annual membership of this member has ended, so the request cannot reach them. You can reject the request.',
   'سبق أن أرسلت طلب تعارف إلى هذا العضو': 'You have already sent this member an introduction request.',
   'التعارف بينكما قائم بالفعل': 'You two are already introduced.',
   'لديك طلب تعارف من هذا العضو، ويمكنك الرد عليه من «طلبات التعارف»': 'This member has sent you an introduction request. You can answer it from "Introduction requests".',

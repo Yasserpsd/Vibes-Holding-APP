@@ -20,7 +20,11 @@ test('m309: the directory filters by category and lists paid members first', asy
     member(5, 'محايد سنوي', 'neutral', 'annual'),
   ];
   // Joined in this order, so the newest-first rule alone would put the given memberships before the paid ones.
-  for (const [index, me] of people.entries()) await service.join(me, { headline: 'سطر', interests: [], share: { email: false } }, Date.now() + index * 1000);
+  // M314c: a Success Partners membership no longer writes a card; it is listed by default, and its switch writes the record.
+  for (const [index, me] of people.entries()) {
+    if (me.membership.kind === 'partner') await service.setVisible(me, true, Date.now() + index * 1000);
+    else await service.join(me, { headline: 'سطر', interests: [], share: { email: false } }, Date.now() + index * 1000);
+  }
   const viewer = member(9, 'زائر', 'neutral', 'annual');
   const names = async (persona?: string) => (await service.browse(viewer, persona ? { persona } : {}, 'ar')).map((card) => card.name);
 

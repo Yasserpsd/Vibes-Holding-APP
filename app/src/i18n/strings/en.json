@@ -1099,7 +1099,7 @@
   "directory.empty": "No members are in the directory yet. Be the first to appear, from \"My card\".",
   "directory.emptySearch": "No members match your search.",
   "directory.locked.guest": "The members directory is for club members. Sign in and subscribe to meet the members and ask for introductions.",
-  "directory.locked.membership": "The members directory is for members with an active membership. Subscribe to meet the members and ask for introductions.",
+  "directory.locked.membership": "The members directory is for members with an annual membership. Subscribe to meet the members and ask for introductions.",
   "directory.teaser.title": "Relationships are your real capital",
   "directory.teaser.point1": "Entrepreneurs and investors who chose to appear and connect",
   "directory.teaser.point2": "An introduction request in one tap, and a QR introduction card for meetups",

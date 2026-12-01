@@ -236,6 +236,8 @@ test('m295: a guest and an account without a membership get a locked answer with
       assert.deepEqual(answer.json(), { locked: true, reason }, url);
       assert.ok(!answer.body.includes('سلمان'));
     }
+    // M314c: not even the introductions list (names, contacts, counts) without the membership.
+    if (viewer) assert.deepEqual((await as(viewer, 'GET', '/api/directory/requests')).json(), { locked: true, reason, incoming: [], outgoing: [] });
     const asked = await as(viewer, 'POST', '/api/directory/requests', { to: id });
     assert.equal(asked.statusCode, viewer ? 403 : 401, asked.body);
   }

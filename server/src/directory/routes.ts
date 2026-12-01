@@ -167,7 +167,11 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
     guard(async (request, reply) => {
       const current = await requireSession(request, reply);
       if (!current) return;
-      return service.requestsOf(await auth.me(current.session), langOf(request));
+      const me = await auth.me(current.session);
+      // M314c («ولا يشوف ولا اي شئ»): without the annual (or honorary) membership, no name, no contact, no count —
+      // not even of introductions made while he had it.
+      if (!service.canBrowse(me)) return { ...locked(me), incoming: [], outgoing: [] };
+      return service.requestsOf(me, langOf(request));
     }),
   );
 

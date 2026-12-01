@@ -96,6 +96,8 @@ type Profile = {
   updatedAt: string;
   /** M314: built from the hub's registry for this answer only (he has no record); never stored. */
   auto?: boolean;
+  /** M314c: an honorary member — he may be asked like a paid one. Written with `paid`. */
+  honorary?: boolean;
 };
 
 /** M314: an active member as the hub's registry has him (directory/registry.ts). */
@@ -170,7 +172,12 @@ export type PublicCard = {
 
 /** How the viewer stands with the member of a card. A declined request reads `sent`, like a waiting one. */
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
-export type CardView = { card: PublicCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean };
+/**
+ * `canAsk` (M314c): whether «طلب تعارف» may be offered on this card — no request between the two yet and the member
+ * of the card holds the annual membership (or the honorary one). A build before M314c ignores it, and the server
+ * refuses the request with a sentence.
+ */
+export type CardView = { card: PublicCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean; canAsk: boolean };
 
 export type RequestView = {
   id: string;
@@ -332,6 +339,14 @@ function contactOf(me: Me, share: ShareChoice): SharedContact {
 const sharedNames = (contact: SharedContact | null): string[] => [...(contact?.whatsapp ? ['whatsapp'] : []), ...(contact?.email ? ['email'] : [])];
 /** M309: «اللي دافع يظهر ديمًا في البداية» — the annual membership is the paid one; honorary and partner are given. */
 const paidOf = (me: Me): boolean => me.membership.kind === 'annual';
+/** M314c: the honorary membership running now. */
+const honoraryOf = (me: Me): boolean => me.membership.status === 'active' && me.membership.kind === 'honorary';
+/**
+ * M314c: may this card's member be asked? Only a paid (annual) or honorary member: an acceptance hands him the
+ * requester's number, and contacts pass only between those. A record stored before M314c without the marks reads
+ * as not askable until its member opens the directory (the registry, when it answers, marks it at once).
+ */
+const askable = (profile: Profile): boolean => profile.paid === true || profile.honorary === true;
 
 /**
  * M314: the card id of a member: a UUID drawn from his contact id and the directory's salt. Stable (the same card
@@ -429,7 +444,7 @@ export class DirectoryService {
     const live = new Map(registry.map((member) => [member.contactId, member]));
     const merged = state.profiles.map((profile) => {
       const member = live.get(profile.contactId);
-      return member ? { ...profile, memberUntil: null, paid: member.paid } : profile;
+      return member ? { ...profile, memberUntil: null, paid: member.paid, honorary: member.honorary && member.member } : profile;
     });
     if (!state.salt) return merged;
     const stored = new Set(state.profiles.map((profile) => profile.contactId));
@@ -455,6 +470,7 @@ export class DirectoryService {
       jobTitle: me.jobTitle,
       memberUntil: memberUntilOf(me, now),
       paid: paidOf(me),
+      honorary: honoraryOf(me),
       joinedAt: stamp,
       updatedAt: stamp,
     };
@@ -487,7 +503,10 @@ export class DirectoryService {
 
   /** An active membership is the door: to browse, to be listed and to ask for an introduction. */
   canBrowse(me: Me | null | undefined): me is Me {
-    return Boolean(me && me.membership.status === 'active');
+    // M314c (owner, 2026-12-01: «ميقدرش يتواصل غير اللي دافع فقط… اللي معاه عضوية سنوية فقط… ولا يشوف ولا اي شئ»):
+    // the annual membership running now opens the directory, its requests and every contact; the honorary members
+    // keep the access they had. A Success Partners membership or none at all reads the lock (the membership upsell).
+    return Boolean(me && me.membership.status === 'active' && (me.membership.kind === 'annual' || me.membership.kind === 'honorary'));
   }
 
   private shown(state: State, profile: Profile, now: number): boolean {
@@ -520,7 +539,7 @@ export class DirectoryService {
     const mine = state.profiles.find((profile) => profile.contactId === me.id);
     if (!mine) return;
     const until = memberUntilOf(me, now);
-    const same = mine.name === me.name && mine.persona === me.persona && mine.jobTitle === me.jobTitle && (mine.paid === true) === paidOf(me) && (mine.memberUntil === null) === (until === null) && Math.abs((mine.memberUntil ?? 0) - (until ?? 0)) < DAY_MS;
+    const same = mine.name === me.name && mine.persona === me.persona && mine.jobTitle === me.jobTitle && (mine.paid === true) === paidOf(me) && (mine.honorary === true) === honoraryOf(me) &&(mine.memberUntil === null) === (until === null) && Math.abs((mine.memberUntil ?? 0) - (until ?? 0)) < DAY_MS;
     if (same) return;
     await this.mutate((fresh) => {
       const profile = fresh.profiles.find((entry) => entry.contactId === me.id);
@@ -530,6 +549,7 @@ export class DirectoryService {
       profile.jobTitle = me.jobTitle;
       profile.memberUntil = until;
       profile.paid = paidOf(me);
+      profile.honorary = honoraryOf(me);
     });
   }
 
@@ -581,14 +601,15 @@ export class DirectoryService {
       numberPasses: Boolean(passableNumber(me)),
       profile: profile ? { headline: profile.headline, interests: profile.interests, share: { email: profile.share.email === true } } : null,
       card: profile ? { id: profile.pid, url, qr: withQr ? await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 480 }) : '' } : null,
-      incoming: state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending' && reached(entry)).length,
+      // M314c: no count of any kind for an account the directory is locked for.
+      incoming: this.canBrowse(me) ? state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending' && reached(entry)).length : 0,
       daily: { limit: this.dailyLimit, left: Math.max(0, this.dailyLimit - this.sentToday(state, me.id, now)) },
     };
   }
 
   /** He chooses to appear, or edits what appears. The name, the category and the job are his account's. */
   async join(me: Me, input: JoinInput, now = Date.now()): Promise<void> {
-    if (!this.canBrowse(me)) throw new RequestError('membership_required', 'دليل الأعضاء متاح لأصحاب العضوية الفعّالة', 403);
+    if (!this.canBrowse(me)) throw new RequestError('membership_required', 'دليل الأعضاء متاح لأصحاب العضوية السنوية', 403);
     const interests = [...new Set(input.interests.filter(isInterestKey))].slice(0, MAX_INTERESTS);
     const stamp = new Date(now).toISOString();
     await this.mutate((state) => {
@@ -602,6 +623,7 @@ export class DirectoryService {
       profile.jobTitle = me.jobTitle;
       profile.memberUntil = memberUntilOf(me, now);
       profile.paid = paidOf(me);
+      profile.honorary = honoraryOf(me);
       profile.updatedAt = stamp;
       if (!existing) state.profiles.push(profile);
     });
@@ -664,13 +686,13 @@ export class DirectoryService {
     const introduced = sent?.state !== 'accepted' && state.requests.some((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state === 'accepted');
     if (sent && !introduced) {
       const accepted = sent.state === 'accepted';
-      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact) };
+      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact), canAsk: false };
     }
     // M308: a request the team has not let through is not his to see — the card reads as if nobody asked.
     const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined' && reached(entry));
-    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact) };
-    if (received) return { card, relation: 'incoming', requestId: received.id, contact: null, viaManagement: false };
-    return { card, relation: 'none', requestId: null, contact: null, viaManagement: false };
+    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact), canAsk: false };
+    if (received) return { card, relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false };
+    return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: askable(profile) };
   }
 
   /** One card by its public id; null when that member is not shown (left, hidden, lapsed, or never existed). */
@@ -693,12 +715,14 @@ export class DirectoryService {
 
   /** «طلب تعارف»: one tap, an optional note, and the e-mail tick. His number is kept with the request and shown only if he is accepted. */
   async ask(me: Me, input: AskInput, now = Date.now()): Promise<void> {
-    if (!this.canBrowse(me)) throw new RequestError('membership_required', 'طلب التعارف متاح لأصحاب العضوية الفعّالة', 403);
+    if (!this.canBrowse(me)) throw new RequestError('membership_required', 'طلب التعارف متاح لأصحاب العضوية السنوية', 403);
     const registry = await this.registry();
     const outcome = await this.mutate((state) => {
       // M314: a member listed by default has no record; the request carries his contact id like any other.
       const target = this.everyone(state, registry).find((entry) => entry.pid === input.to);
       if (!target || target.contactId === me.id || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذه البطاقة غير متاحة في دليل الأعضاء', 404);
+      // M314c: an acceptance would hand his number to the other side, so only a paid (or honorary) member is asked.
+      if (!askable(target)) throw new RequestError('target_not_member', 'طلب التعارف متاح مع أصحاب العضوية السنوية فقط', 409);
       // One sentence for a waiting request, a declined one and an accepted one: a decline stays silent.
       if (state.requests.some((entry) => entry.fromId === me.id && entry.toId === target.contactId)) throw new RequestError('already_requested', 'سبق أن أرسلت طلب تعارف إلى هذا العضو', 409);
       // M308: a request of the other member that still waits for the team is unknown to this one, so it must not
@@ -764,6 +788,8 @@ export class DirectoryService {
       if (approve) {
         const target = this.everyone(state, registry).find((entry) => entry.contactId === request.toId);
         if (!target || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب', 409);
+        // M314c: his annual membership ended while the request waited.
+        if (!askable(target)) throw new RequestError('target_not_member', 'انتهت العضوية السنوية لهذا العضو، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب', 409);
       }
       const stamp = new Date(now).toISOString();
       request.review = approve ? 'approved' : 'rejected';
@@ -851,6 +877,8 @@ export class DirectoryService {
     const result = await this.mutate((state) => {
       // M308: a request still with the team (or rejected by it) does not exist for him.
       const request = state.requests.find((entry) => entry.id === id && entry.toId === me.id && reached(entry));
+      // M314c: an acceptance hands him the requester's number — only with the annual (or honorary) membership running.
+      if (request && accept && request.state === 'pending' && !this.canBrowse(me)) throw new RequestError('membership_required', 'قبول طلب التعارف متاح لأصحاب العضوية السنوية', 403);
       if (!request) return null;
       if (request.state !== 'pending') return { request, changed: false };
       const share = state.profiles.find((entry) => entry.contactId === me.id)?.share ?? { email: false };
