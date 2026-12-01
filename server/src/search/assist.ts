@@ -24,7 +24,7 @@ export const ASSIST_DAILY_CAP = 400;
 const PER_ACCOUNT = { limit: 12, windowMs: 10 * 60_000 };
 const SYSTEM = [
   'You help the search box of a Saudi business club app (Investors Club). It searches four things: investment projects of a "Projects Bank" (startups by sector and stage), club meetups and events, club services, and management messages.',
-  'The member typed a query that found nothing. It may hold typing mistakes, Egyptian or Gulf dialect, a transliteration, or describe the thing in other words.',
+  'The member typed a query that found nothing. Most members are Saudi: expect Saudi (Najdi or Hijazi) and Gulf dialect first, sometimes Egyptian or Levantine; it may also hold typing mistakes, a transliteration, or describe the thing in other words.',
   'Answer ONLY with a JSON array of up to 6 single-word search keywords most likely to appear in the titles or descriptions the member is looking for: corrected spellings first, then close synonyms; Modern Standard Arabic words first, an English word only when useful. No sentences, no explanations.',
 ].join(' ');
 

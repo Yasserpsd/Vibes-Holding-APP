@@ -10,7 +10,7 @@ import { localizeProject } from '../projectsBank/lang.js';
 import type { ProjectsService } from '../projectsBank/service.js';
 import { makeExcerpt } from '../projectsBank/text.js';
 import type { KV } from '../store.js';
-import { nearest, score, scoreWord, wordsOf, type Indexed } from './match.js';
+import { nearest, score, scoreWord, telling, wordsOf, type Indexed } from './match.js';
 
 /**
  * M302 «بحث واحد في التطبيق»: one field over the Projects Bank, the meetups and events, the services and the
@@ -149,17 +149,24 @@ export class SearchService {
     let groups = groupsFor(typed, 'all');
     if (groups.length) return { q, short: false, groups };
 
-    // Nothing holds these words as typed: a word found nowhere gives way to the closest word the texts do hold.
+    // Nothing holds all these words as typed. First the words typed AROUND the subject go («عايز», «كيف»).
+    const words = telling(typed);
+    if (words.length < typed.length) {
+      groups = groupsFor(words, 'all');
+      if (groups.length) return { q, short: false, groups };
+    }
     const everything = Object.values(pool).flat();
     const vocabulary = new Map<string, number>();
     for (const { doc } of everything) {
       for (const word of doc.title) vocabulary.set(word, (vocabulary.get(word) ?? 0) + 3);
       for (const word of doc.rest) vocabulary.set(word, (vocabulary.get(word) ?? 0) + 1);
     }
-    const mended = typed.map((word) => (everything.some(({ doc }) => scoreWord(doc, word) > 0) ? word : (nearest(word, vocabulary) ?? word)));
-    if (mended.some((word, index) => word !== typed[index])) {
-      groups = groupsFor(mended, 'all');
-      if (groups.length) return { q, short: false, groups, corrected: mended.join(' ') };
+    // A word found nowhere gives way to the closest word the texts do hold. Every word must still be found: when
+    // one of them has nothing close, nothing is guessed (a search never answers by ignoring what was typed).
+    const repaired = words.map((word) => (everything.some(({ doc }) => scoreWord(doc, word) > 0) ? word : nearest(word, vocabulary)));
+    if (repaired.every((word): word is string => word !== null) && repaired.some((word, index) => word !== words[index])) {
+      groups = groupsFor(repaired, 'all');
+      if (groups.length) return { q, short: false, groups, corrected: repaired.join(' ') };
     }
 
     // Still nothing: the advisor's model says what the member most likely means, and those words are searched.

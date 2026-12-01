@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { SearchAssist } from './search/assist.js';
-import { nearest, score, scoreWord, slips, stem, wordsOf } from './search/match.js';
+import { nearest, score, scoreWord, slips, stem, telling, wordsOf } from './search/match.js';
 import { SearchService } from './search/service.js';
 import { MemoryKV } from './store.js';
 
@@ -83,6 +83,22 @@ test('m317: the search ranks a title first, repairs a spelling and says so, and 
   assert.equal(typo.corrected, 'حجوزات عيادات');
   const swapped = await ask('مرزعة الخضار');
   assert.deepEqual([projectTitles(swapped), swapped.corrected], [['مزرعة الخضار العضوية'], 'مزرعه خضار']);
+  // Seen on the live data: «عايز اعمل بودكاست» repaired «عايز» into «عايد». The words typed around the subject are
+  // left out, never repaired; a query made of such a word alone is still searched («علي» is a name too).
+  assert.deepEqual(telling(wordsOf('عايز اعمل منصة للعيادات')), ['منصه', 'عيادات']);
+  assert.deepEqual(telling(wordsOf('علي')), ['علي']);
+  // Most searches are Saudi (owner, 2026-12-02): the Saudi and Gulf ways of asking are left out the same way.
+  assert.deepEqual(telling(wordsOf('أبغى أسوّي بودكاست')), ['بودكاست']);
+  assert.deepEqual(telling(wordsOf('وش عندكم ورش عمل')), ['ورش', 'عمل']);
+  assert.deepEqual(telling(wordsOf('وين أحصل قاعة اجتماعات')), ['قاعه', 'اجتماعات']);
+  assert.deepEqual(telling(wordsOf('ودّي أشوف مشاريع العقار')), ['مشاريع', 'عقار']);
+  const dialect = await ask('عايز اعمل منصة في العيادات');
+  assert.deepEqual([projectTitles(dialect), dialect.corrected], [['منصة حجوزات العيادات'], undefined]);
+  // One word right and one mistyped: both are searched, the mistyped one as repaired.
+  const mixed = await ask('الخضار العيادت');
+  assert.deepEqual([projectTitles(mixed), mixed.corrected], [['مزرعة الخضار العضوية'], 'خضار عيادات']);
+  // A word with nothing close is never dropped to force an answer.
+  assert.deepEqual(projectTitles(await ask('العيادات زمردية')), []);
   // A right spelling is never «corrected».
   assert.equal((await ask('مزرعة')).corrected, undefined);
 });

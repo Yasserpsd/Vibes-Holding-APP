@@ -30,6 +30,29 @@ export function wordsOf(...parts: (string | null | undefined)[]): string[] {
     .map(stem);
 }
 
+/**
+ * Words a member types AROUND what he looks for («عايز اعمل بودكاست», «كيف احجز قاعة»): they name nothing, and the
+ * spelling repair must never turn them into some other word (seen on the live data: «عايز» became «عايد»).
+ * Folded spellings. A query made of these alone is searched as typed («علي» is also a name).
+ * Owner, 2026-12-02: «معظم سيرش هيكون سعودي اصلا مش مصري» — the Saudi and Gulf words lead the list (أبغى، أبي، ودّي،
+ * وش، ايش، وين، ليش، حاب، عشان، أسوّي…); the Egyptian ones stay beside them.
+ */
+const FILLER = new Set(
+  `ابغي ابغا ابي ابا نبغي نبغا نبي تبغي يبغي ودي ودنا حاب حابه حابين احتاج نحتاج محتاج محتاجه محتاجين وش ايش شنو شلون كيف
+  وين وينه وينها متي ليش ليه عشان علشان حق حقي حقتي تبع تبعي ترا مره سمحت فضلك عندك عندكم لديكم فيه هنا اسوي اسويه نسوي
+  اشوف احصل القي الاقي ادور ابحث اعرف
+  عايز عاوز عايزه عاوزه اريد بدي نفسي حابب ازاي فين ايه هل لو
+  انا انت احنا نحن اللي الي التي الذي هذا هذه ده دي في من علي عن مع او ثم بس يعني ممكن عندي عندنا لي لك يا ان انه كان
+  اعمل
+  i want need how the a an to for of in on with is are my me please looking find do make`.split(/\s+/).filter(Boolean),
+);
+
+/** The typed words without the filler ones — unless nothing else was typed. */
+export function telling(words: string[]): string[] {
+  const kept = words.filter((word) => !FILLER.has(word));
+  return kept.length ? kept : words;
+}
+
 export type Indexed = { title: string[]; rest: string[] };
 
 /** How well one query word is found in a text; 0 = not at all. */
