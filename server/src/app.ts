@@ -141,6 +141,7 @@ import { PushService } from './push/service.js';
 import { MemberNotices } from './requests/notices.js';
 import { requestsRoutes } from './requests/routes.js';
 import { RequestsService } from './requests/service.js';
+import { SearchAssist } from './search/assist.js';
 import { searchRoutes } from './search/routes.js';
 import { SearchService } from './search/service.js';
 import { AccountDeletionStore } from './auth/deletion.js';
@@ -947,7 +948,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });
   // M302: one search over the projects, the meetups and events, the services and the management messages — each through its own viewer function.
-  await app.register(searchRoutes, { service: new SearchService({ kv, projects, agenda, posts, postViewer: (me) => postViewerFor(me, unverified), publicUrl: config.PUBLIC_URL }), auth });
+  await app.register(searchRoutes, { service: new SearchService({ kv, projects, agenda, posts, postViewer: (me) => postViewerFor(me, unverified), publicUrl: config.PUBLIC_URL, assist: config.OPENAI_API_KEY && config.SEARCH_ASSIST === '1' ? new SearchAssist({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, kv, log: app.log, fetchImpl }) : null }), auth });
   // M158: the downloads card — devices per platform today, the stores' own installs once the keys are set; one snapshot per Riyadh day.
   const apple = config.ASC_ISSUER_ID && config.ASC_KEY_ID && config.ASC_PRIVATE_KEY && config.ASC_VENDOR_NUMBER
     ? new AppStoreClient({ issuerId: config.ASC_ISSUER_ID, keyId: config.ASC_KEY_ID, privateKey: config.ASC_PRIVATE_KEY, vendorNumber: config.ASC_VENDOR_NUMBER, appleId: config.ASC_APP_ID }, fetchImpl)

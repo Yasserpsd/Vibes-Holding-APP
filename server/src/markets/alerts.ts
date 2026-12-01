@@ -20,6 +20,10 @@ import type { MarketGroup, MarketQuote, MarketsService } from './service.js';
  * threshold of its own (`goldPercent`, 1% by default — the metals' 3% is a move gold makes a few days a year). Every
  * day the price is watched; the day gold rises or falls that much against the previous close, every account is told
  * once. The other quotes stay silent, as M222 decided.
+ *
+ * M316b (owner, 2026-12-02, asked «عايز سطر يومي ثابت حتى لو الحركة صغيرة؟» → «نفذ»): on a day with no such alert, one
+ * calm line goes out at a fixed Riyadh hour (`goldDailyHour`, 17:00) — «الذهب اليوم: ارتفع 0.3%» with the price — so
+ * gold speaks every trading day. Still ONE gold push a day in all; a closed market (weekend) sends nothing.
  */
 const SETTINGS_KEY = 'markets:alerts:settings';
 const STATE_KEY = 'markets:alerts:state';
@@ -42,6 +46,9 @@ export type MarketAlertSettings = {
   quietTo: number;
   /** M316: gold's own threshold (percent against the previous close), apart from the other metals. */
   goldPercent: number;
+  /** M316b: the calm daily gold line, and the Riyadh hour (0–23) from which it may go out. */
+  goldDaily: boolean;
+  goldDailyHour: number;
 };
 
 export const ALERT_DEFAULTS: MarketAlertSettings = {
@@ -51,6 +58,8 @@ export const ALERT_DEFAULTS: MarketAlertSettings = {
   quietFrom: 23,
   quietTo: 7,
   goldPercent: 1,
+  goldDaily: true,
+  goldDailyHour: 17,
 };
 
 const settingsSchema = z.object({
@@ -61,6 +70,8 @@ const settingsSchema = z.object({
   quietTo: z.number().int().min(0).max(23),
   // Optional: a dashboard bundle from before M316 saves without it, and the saved value must stay.
   goldPercent: z.number().min(0.5, 'أقل حد 0.5%').max(20, 'أعلى حد 20%').optional(),
+  goldDaily: z.boolean().optional(),
+  goldDailyHour: z.number().int().min(0).max(23).optional(),
 });
 
 type State = { day: string; keys: string[] };
@@ -104,6 +115,28 @@ export function alertMessage(alert: MarketAlert, lang: 'ar' | 'en', now = Date.n
   const prompt = english ? `Explain today's move in ${label} briefly` : `اشرح لي حركة ${label} اليوم بإيجاز`;
   const query = new URLSearchParams({ ctxType: 'screen', ctxId: 'markets', ctxTitle: english ? 'Markets' : 'الأسواق', ctxNonce: String(now), prompt });
   return { title, body, data: { screen: `/advisor?${query.toString()}`, type: 'market-alert', key: quote.key } };
+}
+
+/** M316b: the calm daily line about gold — the day's move as it stands and the price, the same disclaimer. */
+export function goldDailyMessage(quote: MarketQuote, lang: 'ar' | 'en', now = Date.now()): PushMessage {
+  const english = lang === 'en';
+  const flat = Math.abs(quote.changePct) < 0.05;
+  const up = quote.changePct > 0;
+  const pct = clean(Math.abs(quote.changePct));
+  const price = amount(quote.price);
+  const unit = english ? quote.unitEn : quote.unit;
+  const title = english ? (flat ? 'Gold today: steady' : `Gold today: ${up ? 'up' : 'down'} ${pct}%`) : flat ? 'الذهب اليوم: مستقر' : `الذهب اليوم: ${up ? 'ارتفع' : 'انخفض'} ${pct}%`;
+  const move = english
+    ? flat
+      ? 'little changed from the previous close'
+      : `${up ? 'up' : 'down'} ${pct}% from the previous close`
+    : flat
+      ? 'دون تغيّر يُذكر عن الإغلاق السابق'
+      : `${up ? 'بارتفاع' : 'بانخفاض'} ${pct}% عن الإغلاق السابق`;
+  const body = english ? `Gold is trading at ${price} ${unit}, ${move} (Yahoo Finance). ${DISCLAIMER_EN}.` : `يتداول الذهب عند ${price} ${unit}، ${move} (المصدر: Yahoo Finance). ${DISCLAIMER}.`;
+  const prompt = english ? 'Explain today\'s move in Gold briefly' : 'اشرح لي حركة الذهب اليوم بإيجاز';
+  const query = new URLSearchParams({ ctxType: 'screen', ctxId: 'markets', ctxTitle: english ? 'Markets' : 'الأسواق', ctxNonce: String(now), prompt });
+  return { title, body, data: { screen: `/advisor?${query.toString()}`, type: 'market-alert', key: 'gold' } };
 }
 
 const inQuiet = (settings: MarketAlertSettings, hour: number): boolean => {
@@ -185,7 +218,7 @@ export class MarketAlertsService {
       if (room <= 0) return 0;
       const { quotes } = await this.deps.markets.quotes(now);
       const fresh = this.candidates(quotes, settings, now).filter((alert) => !state.keys.includes(alert.quote.key)).slice(0, room);
-      if (!fresh.length) return 0;
+      if (!fresh.length) return this.goldDaily(settings, state, quotes, day, now);
       // The mark lands BEFORE the sends: a crash mid-way never double-messages the members.
       await this.deps.kv.set(STATE_KEY, { day, keys: [...state.keys, ...fresh.map((alert) => alert.quote.key)] });
       const muted = await this.deps.muted();
@@ -198,6 +231,23 @@ export class MarketAlertsService {
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * M316b: the calm daily gold line — only in gold-only mode, from the set hour on, when gold was not spoken of
+   * today and the reading is live (a closed market sends nothing). Marked before the sends, like an alert.
+   */
+  private async goldDaily(settings: MarketAlertSettings, state: State, quotes: MarketQuote[], day: string, now: number): Promise<number> {
+    if (!this.deps.only?.includes('gold') || !settings.goldDaily || riyadhHour(now) < settings.goldDailyHour || state.keys.includes('gold')) return 0;
+    const quote = quotes.find((entry) => entry.key === 'gold');
+    const age = quote ? now - new Date(quote.at).getTime() : Number.NaN;
+    if (!quote || !Number.isFinite(age) || age > FRESH_MIN * 60_000) return 0;
+    await this.deps.kv.set(STATE_KEY, { day, keys: [...state.keys, 'gold'] });
+    const muted = await this.deps.muted();
+    const goldTold = this.goldTold ? await this.goldTold(day).catch(() => new Set<number>()) : new Set<number>();
+    const outcome = await this.deps.push.broadcastEach((device) => (muted.has(device.contactId) || goldTold.has(device.contactId) ? null : goldDailyMessage(quote, device.lang === 'en' ? 'en' : 'ar', now)));
+    this.deps.log.info({ key: 'gold', daily: true, changePct: quote.changePct, ...outcome }, 'market alert push');
+    return 1;
   }
 
   async status(now = Date.now()): Promise<{ enabled: boolean; sentToday: string[]; watching: { key: string; label: string; group: MarketGroup; changePct: number; threshold: number; delayedMin: number | null; crossed: boolean }[] }> {

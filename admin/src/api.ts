@@ -924,7 +924,7 @@ export type CompanionData = {
 
 /** M179 — mirrors server/src/markets/alerts.ts. */
 export type MarketGroup = 'stocks' | 'metals' | 'oil' | 'fx' | 'crypto';
-export type MarketAlertSettings = { enabled: boolean; thresholds: Record<MarketGroup, number>; dailyCap: number; quietFrom: number; quietTo: number; /** M316: gold's own threshold; absent on an older server. */ goldPercent?: number };
+export type MarketAlertSettings = { enabled: boolean; thresholds: Record<MarketGroup, number>; dailyCap: number; quietFrom: number; quietTo: number; /** M316: gold's own threshold; absent on an older server. */ goldPercent?: number; /** M316b: the calm daily gold line and its Riyadh hour. */ goldDaily?: boolean; goldDailyHour?: number };
 export type MarketAlertsData = {
   settings: MarketAlertSettings;
   defaults: MarketAlertSettings;

@@ -170,3 +170,37 @@ test('m316: the owner sets gold\'s threshold; a save without it (an older dashbo
   await off.service.save({ enabled: false });
   assert.equal(await off.service.tick(NOON), 0);
 });
+
+// M316b (owner, 2026-12-02: «نفذ» on «سطر يومي ثابت حتى لو الحركة صغيرة»): a calm day still says one line about gold.
+test('m316b: on a calm day one daily gold line goes out from 17:00, once, to everyone not muted', async () => {
+  const { goldDailyMessage } = await import('./markets/alerts.js');
+  const at17 = at(17);
+  const calm = rig([quote({ changePct: 0.3, at: new Date(at17 - 60_000).toISOString() })], [3], ['gold']);
+  // Before the hour: nothing.
+  calm.answer.quotes = [quote({ changePct: 0.3 })];
+  assert.equal(await calm.service.tick(NOON), 0);
+  calm.answer.quotes = [quote({ changePct: 0.3, at: new Date(at17 - 60_000).toISOString() })];
+  assert.equal(await calm.service.tick(at17), 1);
+  assert.deepEqual(calm.sent.map((entry) => entry.device.contactId), [1, 2]);
+  assert.equal(calm.sent[0]?.message.title, 'الذهب اليوم: ارتفع 0.3%');
+  assert.match(calm.sent[0]?.message.body ?? '', /يتداول الذهب عند 2,650\.5 دولار\/أونصة، بارتفاع 0\.3% عن الإغلاق السابق .*للاطلاع فقط وليست توصية استثمارية/);
+  assert.equal(calm.sent[1]?.message.title, 'Gold today: up 0.3%');
+  assert.equal(await calm.service.tick(at17 + 3_600_000), 0);
+  assert.equal(goldDailyMessage(quote({ changePct: -0.02 }), 'ar').title, 'الذهب اليوم: مستقر');
+  assert.equal(goldDailyMessage(quote({ changePct: -0.6 }), 'ar').title, 'الذهب اليوم: انخفض 0.6%');
+
+  // A day that already had its sharp-move alert gets no second gold push.
+  const moved = rig([quote({ changePct: 1.5 })], [], ['gold']);
+  assert.equal(await moved.service.tick(NOON), 1);
+  moved.answer.quotes = [quote({ changePct: 1.1, at: new Date(at17 - 60_000).toISOString() })];
+  assert.equal(await moved.service.tick(at17), 0);
+
+  // A closed market (an old reading) sends nothing; the owner's switch stops the line; all quotes mode never sends it.
+  const closed = rig([quote({ changePct: 0.3, at: new Date(at17 - 3 * 3_600_000).toISOString() })], [], ['gold']);
+  assert.equal(await closed.service.tick(at17), 0);
+  const off = rig([quote({ changePct: 0.3, at: new Date(at17 - 60_000).toISOString() })], [], ['gold']);
+  await off.service.save({ goldDaily: false });
+  assert.equal(await off.service.tick(at17), 0);
+  const every = rig([quote({ changePct: 0.3, at: new Date(at17 - 60_000).toISOString() })]);
+  assert.equal(await every.service.tick(at17), 0);
+});

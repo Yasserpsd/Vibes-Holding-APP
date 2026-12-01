@@ -1,0 +1,99 @@
+import { fold } from '../directory/service.js';
+
+/**
+ * M317 «بحث أقوى» (owner, 2026-12-01: «احيان بكتب كلام بيطلع حاجات انا مش عايزها خالص… لو كتبت كلمة غلط… يشوف اقرب
+ * كلمة ويقدر يحدد بالظبط انا بدور علي ايه»). The first search (M302) looked for the typed letters ANYWHERE in a text,
+ * so «مال» found every «أعمال» and a long description outweighed a title. Here a text is its WORDS:
+ *  - a query word counts when it is a word of the text or the start of one — never a fragment in its middle
+ *    (a fragment of four letters or more still counts, weakly, inside a TITLE word);
+ *  - a hit in the title outweighs any number of hits in the description, a whole word outweighs a beginning;
+ *  - Arabic words are compared without their article and one-letter prefixes («المشاريع», «والمشاريع» = «مشاريع»);
+ *  - a word found nowhere is replaced by the closest word the texts really hold (one slip, two in a long word — a
+ *    swapped pair counts as one), so a typing mistake still finds its target.
+ * Nothing here calls a model; `assist.ts` is the separate last resort.
+ */
+
+const PREFIXES = ['وال', 'بال', 'كال', 'فال', 'لل', 'ال'];
+
+/** A folded word without the Arabic article or a joined «و»: what two spellings of one word share. */
+export function stem(word: string): string {
+  for (const prefix of PREFIXES) if (word.startsWith(prefix) && word.length - prefix.length >= 3) return word.slice(prefix.length);
+  if (word.startsWith('و') && word.length >= 5) return word.slice(1);
+  return word;
+}
+
+/** The words of a text, folded and stemmed; signs and punctuation separate them. */
+export function wordsOf(...parts: (string | null | undefined)[]): string[] {
+  return fold(parts.filter(Boolean).join(' ').replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' '))
+    .split(' ')
+    .filter(Boolean)
+    .map(stem);
+}
+
+export type Indexed = { title: string[]; rest: string[] };
+
+/** How well one query word is found in a text; 0 = not at all. */
+export function scoreWord(doc: Indexed, word: string): number {
+  let best = 0;
+  for (const token of doc.title) {
+    if (token === word) return 10;
+    if (word.length >= 2 && token.startsWith(word)) best = Math.max(best, 6);
+    else if (word.length >= 4 && token.includes(word)) best = Math.max(best, 1.5);
+  }
+  if (best >= 6) return best;
+  for (const token of doc.rest) {
+    if (token === word) return Math.max(best, 4);
+    if (word.length >= 3 && token.startsWith(word)) best = Math.max(best, 2);
+  }
+  return best;
+}
+
+/** `all`: every word must be found (the typed query); `any`: the sum of what is found (the assistant's keywords). */
+export function score(doc: Indexed, words: string[], mode: 'all' | 'any' = 'all'): number {
+  let total = 0;
+  for (const word of words) {
+    const found = scoreWord(doc, word);
+    if (!found && mode === 'all') return 0;
+    total += found;
+  }
+  return total;
+}
+
+/** Edit distance where a swapped pair of neighbours is one slip; stops caring above `limit`. */
+export function slips(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const table: number[][] = Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i < rows; i += 1) {
+    let least = limit + 1;
+    for (let j = 1; j < cols; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let value = Math.min((table[i - 1]?.[j] ?? 0) + 1, (table[i]?.[j - 1] ?? 0) + 1, (table[i - 1]?.[j - 1] ?? 0) + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) value = Math.min(value, (table[i - 2]?.[j - 2] ?? 0) + 1);
+      (table[i] as number[])[j] = value;
+      least = Math.min(least, value);
+    }
+    if (least > limit) return limit + 1;
+  }
+  return table[rows - 1]?.[cols - 1] ?? limit + 1;
+}
+
+/**
+ * The word the texts hold that is closest to a mistyped one: within one slip for a word of four to seven letters,
+ * two for a longer one that keeps its first letter; a word of three letters or fewer is never guessed. Among equals the word seen most (a
+ * title counts three times) wins. `null` = nothing close.
+ */
+export function nearest(word: string, vocabulary: Map<string, number>): string | null {
+  if (word.length < 4) return null;
+  const limit = word.length >= 8 ? 2 : 1;
+  let best: { word: string; distance: number; weight: number } | null = null;
+  for (const [candidate, weight] of vocabulary) {
+    if (candidate.length < 3 || candidate === word) continue;
+    const distance = slips(word, candidate, limit);
+    // Two slips are accepted only when the word still starts as typed: «سيارات» must not turn into «عقارات».
+    if (distance > limit || (distance === 2 && candidate[0] !== word[0])) continue;
+    if (!best || distance < best.distance || (distance === best.distance && weight > best.weight)) best = { word: candidate, distance, weight };
+  }
+  return best?.word ?? null;
+}

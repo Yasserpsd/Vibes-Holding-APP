@@ -8,8 +8,9 @@ import type { AppLang } from '../lang.js';
 import { coverOf, type Post, type PostsService, type PostViewer } from '../posts/service.js';
 import { localizeProject } from '../projectsBank/lang.js';
 import type { ProjectsService } from '../projectsBank/service.js';
-import { makeExcerpt, normalizeForSearch } from '../projectsBank/text.js';
+import { makeExcerpt } from '../projectsBank/text.js';
 import type { KV } from '../store.js';
+import { nearest, score, scoreWord, wordsOf, type Indexed } from './match.js';
 
 /**
  * M302 «بحث واحد في التطبيق»: one field over the Projects Bank, the meetups and events, the services and the
@@ -25,7 +26,10 @@ import type { KV } from '../store.js';
  * they are not in what those functions return. A hit then carries a handful of display fields picked by name.
  *
  * Left out on purpose: the members (the directory keeps its own rules, M295), the news (rule 7) and the videos.
- * No AI anywhere: plain folded substring matching, every word of the query must be found.
+ * M317 (owner, 2026-12-01 / 12-02): the matching is by WORDS and ranked (search/match.ts) — every word of the query
+ * must be found, a title hit first; a word found nowhere gives way to its closest spelling; and when that still
+ * finds nothing the advisor's model suggests words to search (search/assist.ts). The model never writes a hit:
+ * every result still comes out of the four functions above.
  */
 export const SEARCH_KINDS = ['projects', 'events', 'services', 'messages'] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -49,7 +53,16 @@ export type SearchHit = {
 };
 
 export type SearchGroup = { kind: SearchKind; /** Every match, not only the ones sent. */ total: number; items: SearchHit[] };
-export type SearchAnswer = { q: string; /** The query is under two letters: nothing was searched. */ short: boolean; groups: SearchGroup[] };
+export type SearchAnswer = {
+  q: string;
+  /** The query is under two letters: nothing was searched. */
+  short: boolean;
+  groups: SearchGroup[];
+  /** M317: the words really searched when a typed word was found nowhere and its closest spelling was («هل تقصد»). */
+  corrected?: string;
+  /** M317: the hits come from words the advisor's model suggested for a query that found nothing. */
+  assisted?: boolean;
+};
 
 /** Hits per group when every kind is searched, and when the app asks for ONE kind («عرض كل النتائج»). */
 export const SEARCH_GROUP_CAP = 5;
@@ -66,10 +79,13 @@ type Deps = {
   /** The inbox's own viewer builder (posts/routes.ts `postViewerFor`). */
   postViewer: (me: Me | null) => Promise<PostViewer>;
   publicUrl?: string;
+  /** M317: the advisor's model as the last resort of an empty search (search/assist.ts); absent = never asked. */
+  assist?: { keywords(q: string, who: string): Promise<string[]> } | null;
 };
 
-/** A candidate of the three kinds matched here: the hit, and its folded text in both languages (title apart, for the ranking). */
-type Candidate = { hit: SearchHit; title: string; rest: string };
+/** A candidate: its words (title apart, for the ranking), and the hit as it reads once the final words are known. */
+type Candidate = { doc: Indexed; hit: (words: string[]) => SearchHit };
+type Pool = Partial<Record<SearchKind, Candidate[]>>;
 
 /** The passage of `text` around the first word that matched; the opening lines when the match is in the title. */
 function excerptAround(text: string | null | undefined, words: string[]): string {
@@ -93,68 +109,96 @@ function excerptAround(text: string | null | undefined, words: string[]): string
   return `…${picked.join(' ')}${index < tokens.length ? '…' : ''}`;
 }
 
-/** The query's words: folded like the texts, signs dropped (a query of signs only is no query), a handful at most. */
-function queryWords(q: string): string[] {
-  return fold(q.replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')).split(' ').filter(Boolean).slice(0, MAX_WORDS);
-}
-
-const folded = (...parts: (string | null | undefined)[]): string => fold(parts.filter(Boolean).join(' '));
-
-/** Every word must be found; the candidates whose TITLE holds them all lead, the source's own order is kept inside each half. */
-function matchAll(candidates: Candidate[], words: string[]): SearchHit[] {
-  const inTitle: SearchHit[] = [];
-  const elsewhere: SearchHit[] = [];
-  for (const candidate of candidates) {
-    if (words.every((word) => candidate.title.includes(word))) inTitle.push(candidate.hit);
-    else if (words.every((word) => candidate.title.includes(word) || candidate.rest.includes(word))) elsewhere.push(candidate.hit);
-  }
-  return [...inTitle, ...elsewhere];
+/** The best matches first; among equals the source's own order (newest, soonest) is kept. `floor` drops weak hits. */
+function rank(candidates: Candidate[], words: string[], mode: 'all' | 'any', floor = 0): SearchHit[] {
+  return candidates
+    .map((candidate, index) => ({ candidate, index, points: score(candidate.doc, words, mode) }))
+    .filter((entry) => entry.points > floor)
+    .sort((a, b) => b.points - a.points || a.index - b.index)
+    .map((entry) => entry.candidate.hit(words));
 }
 
 export class SearchService {
+  /** The projects' words, kept while the Projects Bank copy they were read from stays the same. */
+  private projectIndex: { at: string | null; lang: AppLang; candidates: Candidate[] } | null = null;
+
   constructor(private readonly deps: Deps) {}
 
-  async search(input: { q: string; me: Me | null; lang: AppLang; kind?: SearchKind }): Promise<SearchAnswer> {
+  async search(input: { q: string; me: Me | null; lang: AppLang; kind?: SearchKind; who?: string }): Promise<SearchAnswer> {
     const q = input.q.replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY);
-    const words = queryWords(q);
-    if (words.join('').length < 2) return { q, short: true, groups: [] };
+    const typed = [...new Set(wordsOf(q))].slice(0, MAX_WORDS);
+    if (typed.join('').length < 2) return { q, short: true, groups: [] };
 
     const cap = input.kind ? SEARCH_KIND_CAP : SEARCH_GROUP_CAP;
     const wanted = (kind: SearchKind) => !input.kind || input.kind === kind;
     const [projects, events, services, messages] = await Promise.all([
-      wanted('projects') ? this.projects(q, input.lang, cap) : null,
-      wanted('events') ? this.events(words, input.me, input.lang, cap) : null,
-      wanted('services') ? this.services(words, input.me, input.lang, cap) : null,
-      wanted('messages') ? this.messages(words, input.me, input.lang, cap) : null,
+      wanted('projects') ? this.projects(input.lang) : null,
+      wanted('events') ? this.events(input.me, input.lang) : null,
+      wanted('services') ? this.services(input.me, input.lang) : null,
+      wanted('messages') ? this.messages(input.me, input.lang) : null,
     ]);
-    const groups = [projects, events, services, messages].filter((group): group is SearchGroup => group !== null && group.total > 0);
-    return { q, short: false, groups };
+    const pool: Pool = { ...(projects ? { projects } : {}), ...(events ? { events } : {}), ...(services ? { services } : {}), ...(messages ? { messages } : {}) };
+    const groupsFor = (words: string[], mode: 'all' | 'any', floor = 0): SearchGroup[] =>
+      SEARCH_KINDS.flatMap((kind) => {
+        const hits = pool[kind] ? rank(pool[kind], words, mode, floor) : [];
+        return hits.length ? [{ kind, total: hits.length, items: hits.slice(0, cap) }] : [];
+      });
+
+    let groups = groupsFor(typed, 'all');
+    if (groups.length) return { q, short: false, groups };
+
+    // Nothing holds these words as typed: a word found nowhere gives way to the closest word the texts do hold.
+    const everything = Object.values(pool).flat();
+    const vocabulary = new Map<string, number>();
+    for (const { doc } of everything) {
+      for (const word of doc.title) vocabulary.set(word, (vocabulary.get(word) ?? 0) + 3);
+      for (const word of doc.rest) vocabulary.set(word, (vocabulary.get(word) ?? 0) + 1);
+    }
+    const mended = typed.map((word) => (everything.some(({ doc }) => scoreWord(doc, word) > 0) ? word : (nearest(word, vocabulary) ?? word)));
+    if (mended.some((word, index) => word !== typed[index])) {
+      groups = groupsFor(mended, 'all');
+      if (groups.length) return { q, short: false, groups, corrected: mended.join(' ') };
+    }
+
+    // Still nothing: the advisor's model says what the member most likely means, and those words are searched —
+    // any of them may match, and a hit must be a real one (a title word, or a whole word of the text).
+    const suggested = this.deps.assist ? [...new Set(wordsOf(...(await this.deps.assist.keywords(q, input.who ?? 'anyone'))))].slice(0, 8) : [];
+    if (suggested.length) {
+      groups = groupsFor(suggested, 'any', 3.9);
+      if (groups.length) return { q, short: false, groups, assisted: true };
+    }
+    return { q, short: false, groups: [] };
   }
 
-  /** The Projects Bank tab's own search (number, title, company, founder name, sector, stage, description — both languages). */
-  private projects(q: string, lang: AppLang, cap: number): SearchGroup {
-    // `list` reads an empty query as «no filter»: a query of signs only (nothing left after its own folding) finds nothing here.
-    if (normalizeForSearch(q).replace(/\s/g, '').length < 2) return { kind: 'projects', total: 0, items: [] };
-    const page = this.deps.projects.list({ q, sort: 'latest', page: 1, limit: cap });
-    const words = queryWords(q);
-    const items = page.items.map((raw): SearchHit => {
+  /** The whole Projects Bank as the tab lists it (the public mapper's output), each project as its words. */
+  private projects(lang: AppLang): Candidate[] {
+    const page = this.deps.projects.list({ q: '', sort: 'latest', page: 1, limit: 5000 });
+    if (this.projectIndex && this.projectIndex.at === page.updatedAt && this.projectIndex.lang === lang && this.projectIndex.candidates.length === page.items.length) return this.projectIndex.candidates;
+    const candidates = page.items.map((raw): Candidate => {
       const project = localizeProject(raw, lang);
       return {
-        type: 'project',
-        id: String(project.id),
-        title: project.title,
-        text: excerptAround(project.excerpt || project.details, words),
-        // The app loads every project photo through the server (projectsBank/routes.ts `proxied`).
-        image: project.image ? (this.deps.publicUrl ? `${this.deps.publicUrl}/img/pb/${project.id}` : project.image) : null,
-        date: null,
-        tag: project.sector?.name ?? null,
+        doc: {
+          title: wordsOf(String(raw.number ?? ''), raw.title, raw.titleEn),
+          rest: wordsOf(raw.companyName, raw.companyNameEn, raw.founderName, raw.founderNameEn, raw.sector?.name, raw.stage?.name, raw.excerpt, raw.excerptEn, raw.details, raw.detailsEn),
+        },
+        hit: (words) => ({
+          type: 'project',
+          id: String(project.id),
+          title: project.title,
+          text: excerptAround(project.excerpt || project.details, words),
+          // The app loads every project photo through the server (projectsBank/routes.ts `proxied`).
+          image: project.image ? (this.deps.publicUrl ? `${this.deps.publicUrl}/img/pb/${project.id}` : project.image) : null,
+          date: null,
+          tag: project.sector?.name ?? null,
+        }),
       };
     });
-    return { kind: 'projects', total: page.total, items };
+    this.projectIndex = { at: page.updatedAt, lang, candidates };
+    return candidates;
   }
 
   /** The agenda as this viewer reads it (upcoming first, then the past ones), then the club's meetups catalogue. */
-  private async events(words: string[], me: Me | null, lang: AppLang, cap: number): Promise<SearchGroup> {
+  private async events(me: Me | null, lang: AppLang): Promise<Candidate[]> {
     const other: AppLang = lang === 'en' ? 'ar' : 'en';
     const [shown, alsoEvents, meetups, alsoMeetups] = await Promise.all([
       this.deps.agenda.forViewer(me, lang),
@@ -165,60 +209,50 @@ export class SearchService {
     const eventIn = new Map<string, PublicAgendaEvent>(alsoEvents.map((event) => [event.id, event]));
     const meetupIn = new Map<string, Meetup>(alsoMeetups.meetups.map((meetup) => [meetup.key, meetup]));
     const meetupText = (meetup: Meetup | undefined) => (meetup ? [meetup.tagline, meetup.description, ...meetup.features.flatMap((feature) => [feature.title, feature.text])] : []);
-    const candidates: Candidate[] = [
+    return [
       ...shown.map((event): Candidate => {
         const also = eventIn.get(event.id);
         const attachments = [...event.recordings, ...event.files].map((entry) => entry.title);
         return {
-          hit: { type: 'event', id: event.id, title: event.title, text: excerptAround(event.blurb, words) || event.place, image: event.coverUrl ?? event.imageUrl, date: event.date, tag: null, past: event.past },
-          title: folded(event.title, also?.title),
-          rest: folded(event.blurb, event.place, also?.blurb, also?.place, ...attachments),
+          doc: { title: wordsOf(event.title, also?.title), rest: wordsOf(event.blurb, event.place, also?.blurb, also?.place, ...attachments) },
+          hit: (words) => ({ type: 'event', id: event.id, title: event.title, text: excerptAround(event.blurb, words) || event.place, image: event.coverUrl ?? event.imageUrl, date: event.date, tag: null, past: event.past }),
         };
       }),
       ...meetups.meetups.map((meetup): Candidate => {
         const also = meetupIn.get(meetup.key);
         return {
-          hit: { type: 'meetup', id: meetup.key, title: meetup.title, text: excerptAround(meetup.description, words), image: null, date: null, tag: meetup.badge || null },
-          title: folded(meetup.title, also?.title),
-          rest: folded(...meetupText(meetup), ...meetupText(also)),
+          doc: { title: wordsOf(meetup.title, also?.title), rest: wordsOf(...meetupText(meetup), ...meetupText(also)) },
+          hit: (words) => ({ type: 'meetup', id: meetup.key, title: meetup.title, text: excerptAround(meetup.description, words), image: null, date: null, tag: meetup.badge || null }),
         };
       }),
     ];
-    const hits = matchAll(candidates, words);
-    return { kind: 'events', total: hits.length, items: hits.slice(0, cap) };
   }
 
   /** The services list as this account reads it; a locked service is found too, flagged, exactly as its screen shows it. */
-  private async services(words: string[], me: Me | null, lang: AppLang, cap: number): Promise<SearchGroup> {
+  private async services(me: Me | null, lang: AppLang): Promise<Candidate[]> {
     const other: AppLang = lang === 'en' ? 'ar' : 'en';
     const [content, alsoContent, images] = await Promise.all([getServicesContent(this.deps.kv, lang), getServicesContent(this.deps.kv, other), serviceImages(this.deps.kv, lang)]);
     const alsoIn = new Map<string, PublicService>(publicServices(alsoContent, me).services.map((service) => [service.key, service]));
-    const candidates = publicServices(content, me).services.map((service): Candidate => {
+    return publicServices(content, me).services.map((service): Candidate => {
       const also = alsoIn.get(service.key);
       return {
-        hit: { type: 'service', id: service.key, title: service.title, text: excerptAround(service.summary || service.detail, words), image: images[service.key] ?? null, date: null, tag: null, locked: service.locked },
-        title: folded(service.title, also?.title),
-        rest: folded(service.summary, service.detail, also?.summary, also?.detail),
+        doc: { title: wordsOf(service.title, also?.title), rest: wordsOf(service.summary, service.detail, also?.summary, also?.detail) },
+        hit: (words) => ({ type: 'service', id: service.key, title: service.title, text: excerptAround(service.summary || service.detail, words), image: images[service.key] ?? null, date: null, tag: null, locked: service.locked }),
       };
     });
-    const hits = matchAll(candidates, words);
-    return { kind: 'services', total: hits.length, items: hits.slice(0, cap) };
   }
 
   /** The inbox as this viewer reads it: published, not a popup, for everyone or for him — newest first. */
-  private async messages(words: string[], me: Me | null, lang: AppLang, cap: number): Promise<SearchGroup> {
+  private async messages(me: Me | null, lang: AppLang): Promise<Candidate[]> {
     const viewer = await this.deps.postViewer(me);
     const { posts } = await this.deps.posts.listPublished(Number.MAX_SAFE_INTEGER, undefined, viewer);
-    const candidates = posts.map((post: Post): Candidate => {
+    return posts.map((post: Post): Candidate => {
       const en = post.en ?? null;
       const shown = lang === 'en' ? { title: en?.title || post.title, body: en?.body || post.body } : { title: post.title, body: post.body };
       return {
-        hit: { type: 'message', id: post.id, title: shown.title, text: excerptAround(shown.body, words), image: coverOf(post), date: post.publishedAt ?? null, tag: null },
-        title: folded(post.title, en?.title),
-        rest: folded(post.body, en?.body, post.event?.place, en?.place),
+        doc: { title: wordsOf(post.title, en?.title), rest: wordsOf(post.body, en?.body, post.event?.place, en?.place) },
+        hit: (words) => ({ type: 'message', id: post.id, title: shown.title, text: excerptAround(shown.body, words), image: coverOf(post), date: post.publishedAt ?? null, tag: null }),
       };
     });
-    const hits = matchAll(candidates, words);
-    return { kind: 'messages', total: hits.length, items: hits.slice(0, cap) };
   }
 }

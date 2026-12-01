@@ -62,7 +62,7 @@ export function MarketAlerts() {
                 {data.enabled ? <Pill tone="ok">الخدمة مفعّلة</Pill> : <Pill tone="muted">الخدمة موقوفة (MARKET_ALERTS=0)</Pill>}
                 <Pill tone={data.sentToday.length ? 'gold' : 'muted'}>{`أُرسل اليوم: ${data.sentToday.length}`}</Pill>
               </div>
-              <p className="muted">يراقب المستشار سعر الذهب كل يوم. في اليوم الذي يرتفع فيه الذهب أو ينخفض عن الإغلاق السابق بالنسبة أدناه أو أكثر، يصل كل الأعضاء إشعار واحد بالحركة والسعر. الأيام الهادئة لا يُرسل فيها شيء.</p>
+              <p className="muted">يراقب المستشار سعر الذهب كل يوم. في اليوم الذي يرتفع فيه الذهب أو ينخفض عن الإغلاق السابق بالنسبة أدناه أو أكثر، يصل كل الأعضاء إشعار واحد بالحركة والسعر. في الأيام الهادئة يصلهم سطر يومي واحد بسعر الذهب وحركته في الساعة المحددة أدناه (إشعار واحد عن الذهب في اليوم على الأكثر، ولا شيء في عطلة السوق).</p>
               <p className="muted">النص أرقام السوق الحقيقية فقط مع عبارة «للاطلاع فقط وليست توصية استثمارية». من أوقف رسائل المستشار لا يصله شيء.</p>
               <label className="row" style={{ gap: 8 }}>
                 <input type="checkbox" checked={settings.enabled} onChange={(event) => change({ enabled: event.target.checked })} />
@@ -80,6 +80,16 @@ export function MarketAlerts() {
                 <label>
                   نهاية ساعات الهدوء
                   <input type="number" min={0} max={23} value={settings.quietTo} onChange={(event) => change({ quietTo: Number(event.target.value) })} />
+                </label>
+              </div>
+              <label className="row" style={{ gap: 8 }}>
+                <input type="checkbox" checked={settings.goldDaily ?? true} onChange={(event) => change({ goldDaily: event.target.checked })} />
+                سطر يومي عن الذهب في الأيام الهادئة
+              </label>
+              <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+                <label>
+                  ساعة السطر اليومي (الرياض)
+                  <input type="number" min={0} max={23} value={settings.goldDailyHour ?? 17} onChange={(event) => change({ goldDailyHour: Number(event.target.value) })} />
                 </label>
               </div>
               <div className="row-actions">

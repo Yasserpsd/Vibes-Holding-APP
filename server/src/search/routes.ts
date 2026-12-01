@@ -34,7 +34,7 @@ export const searchRoutes: FastifyPluginAsync<SearchRoutesOptions> = async (app,
       if (!limiter.hit(key, 120, 5 * 60_000)) return reply.code(429).send(RATE);
       const query = parse(querySchema, request.query, reply);
       if (!query) return;
-      return service.search({ q: query.q, me: who?.me ?? null, lang: langOf(request), kind: query.kind });
+      return service.search({ q: query.q, me: who?.me ?? null, lang: langOf(request), kind: query.kind, who: key });
     }),
   );
 };
