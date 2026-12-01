@@ -70,6 +70,8 @@ export const SEARCH_KIND_CAP = 30;
 const MAX_QUERY = 80;
 const MAX_WORDS = 6;
 const EXCERPT = 120;
+/** M317: the most hits one kind shows for the advisor's words (they are suggestions, not a list to page through). */
+const ASSISTED_CAP = 8;
 
 type Deps = {
   kv: KV;
@@ -160,14 +162,44 @@ export class SearchService {
       if (groups.length) return { q, short: false, groups, corrected: mended.join(' ') };
     }
 
-    // Still nothing: the advisor's model says what the member most likely means, and those words are searched —
-    // any of them may match, and a hit must be a real one (a title word, or a whole word of the text).
+    // Still nothing: the advisor's model says what the member most likely means, and those words are searched.
     const suggested = this.deps.assist ? [...new Set(wordsOf(...(await this.deps.assist.keywords(q, input.who ?? 'anyone'))))].slice(0, 8) : [];
-    if (suggested.length) {
-      groups = groupsFor(suggested, 'any', 3.9);
-      if (groups.length) return { q, short: false, groups, assisted: true };
+    groups = suggested.length ? this.assisted(pool, suggested, cap) : [];
+    return groups.length ? { q, short: false, groups, assisted: true } : { q, short: false, groups: [] };
+  }
+
+  /**
+   * The hits for the advisor's words. Seen on the live data on 2026-12-02: «محتاج فلوس لمشروعي» gave words like
+   * «مشروع» and «استثمار», which half the Projects Bank mentions, and the answer was a hundred projects. So here a
+   * word weighs by how FEW texts hold it (a word in more than a quarter of them weighs nothing), a hit must hold a
+   * weighing word as a title word or a whole word of its text, and only the hits close to the best one are kept —
+   * a handful per kind, the closest first.
+   */
+  private assisted(pool: Pool, words: string[], cap: number): SearchGroup[] {
+    const everything = Object.values(pool).flat();
+    const weights = new Map<string, number>();
+    for (const word of words) {
+      const holders = everything.filter(({ doc }) => scoreWord(doc, word) >= 4).length;
+      if (holders > 0 && holders <= Math.max(3, everything.length * 0.25)) weights.set(word, Math.log(1 + everything.length / holders));
     }
-    return { q, short: false, groups: [] };
+    if (!weights.size) return [];
+    const points = (doc: Indexed): number => {
+      let total = 0;
+      for (const [word, weight] of weights) {
+        const found = scoreWord(doc, word);
+        if (found >= 4) total += found * weight;
+      }
+      return total;
+    };
+    const scored = SEARCH_KINDS.map((kind) => ({ kind, hits: (pool[kind] ?? []).map((candidate, index) => ({ candidate, index, points: points(candidate.doc) })).filter((entry) => entry.points > 0) }));
+    const best = Math.max(0, ...scored.flatMap((group) => group.hits.map((entry) => entry.points)));
+    return scored.flatMap(({ kind, hits }) => {
+      const kept = hits
+        .filter((entry) => entry.points >= best * 0.5)
+        .sort((a, b) => b.points - a.points || a.index - b.index)
+        .slice(0, Math.min(cap, ASSISTED_CAP));
+      return kept.length ? [{ kind, total: kept.length, items: kept.map((entry) => entry.candidate.hit(words)) }] : [];
+    });
   }
 
   /** The whole Projects Bank as the tab lists it (the public mapper's output), each project as its words. */

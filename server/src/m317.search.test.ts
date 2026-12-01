@@ -41,6 +41,8 @@ test('m317: a mistyped word finds the closest word the texts hold — never a wi
   assert.equal(nearest('عيادت', vocabulary), 'عيادات');
   assert.equal(nearest('لوجيستات', vocabulary), 'لوجستيات');
   assert.equal(nearest('مرزعه', vocabulary), 'مزرعه');
+  // Among equally close words the one the typed word begins with wins: its search finds the longer forms too.
+  assert.equal(nearest('عقارت', vocabulary), 'عقار');
   // Too short to guess, and too far to be the same word.
   assert.equal(nearest('عقر', vocabulary), null);
   assert.equal(nearest('سيارات', vocabulary), null);
@@ -53,10 +55,10 @@ const PROJECTS = [
   project(3, 'شركة لوجستيات الشمال', 'نقل وتخزين وإدارة الأعمال اللوجستية', 'النقل'),
 ];
 
-function service(assist?: { keywords(q: string, who: string): Promise<string[]> } | null) {
+function service(assist?: { keywords(q: string, who: string): Promise<string[]> } | null, projects = PROJECTS) {
   return new SearchService({
     kv: new MemoryKV(),
-    projects: { list: () => ({ items: PROJECTS, page: 1, limit: 5000, total: PROJECTS.length, hasMore: false, updatedAt: '2026-12-01T00:00:00Z' }) } as never,
+    projects: { list: () => ({ items: projects, page: 1, limit: 5000, total: projects.length, hasMore: false, updatedAt: '2026-12-01T00:00:00Z' }) } as never,
     agenda: { forViewer: async () => [] } as never,
     posts: { listPublished: async () => ({ posts: [] }) } as never,
     postViewer: async () => ({}) as never,
@@ -101,9 +103,17 @@ test('m317: only an empty search asks the advisor, and his words are searched ov
   // «عايز احجز عند دكتور»: none of these words is in any text, and none is close to one.
   const helped = await ask('عايز احجز عند دكتور');
   assert.equal(helped.assisted, true);
-  // «العيادات» in a title and «صحي» in its description: that project leads; the one that only mentions the word follows.
-  assert.deepEqual(projectTitles(helped), ['منصة حجوزات العيادات', 'مزرعة الخضار العضوية']);
+  // «العيادات» in a title and «صحي» in its description: that project is the answer; the farm that only mentions
+  // clinics is far from it and is left out — the advisor's words give a few close hits, never a long list.
+  assert.deepEqual(projectTitles(helped), ['منصة حجوزات العيادات']);
   assert.deepEqual(asked, ['عايز احجز عند دكتور']);
+  // Seen on the live data: «محتاج فلوس لمشروعي» → words like «مشروع», which most of the bank mentions → a hundred
+  // projects. A word that common weighs nothing: alone it brings no list, and beside a telling word only that word counts.
+  const bank = [...Array.from({ length: 60 }, (_unused, index) => project(100 + index, `شركة رقم ${index + 1}`, 'مشروع قائم يخدم عملاءه في المنطقة')), project(900, 'مصنع بطاريات السيارات', 'مشروع صناعي للتخزين')];
+  const vague = service({ keywords: async () => ['مشروع'] }, bank);
+  assert.deepEqual((await vague.search({ q: 'محتاج حاجة كده', me: null, lang: 'ar', kind: 'projects' })).groups, []);
+  const telling = service({ keywords: async () => ['مشروع', 'بطاريات'] }, bank);
+  assert.deepEqual(projectTitles(await telling.search({ q: 'عايز حاجة للعربيات', me: null, lang: 'ar', kind: 'projects' })), ['مصنع بطاريات السيارات']);
   // No words from the advisor: an honest empty answer.
   const nothing = await ask('كلام لا علاقة له بشيء');
   assert.deepEqual([nothing.groups.length, nothing.assisted], [0, undefined]);

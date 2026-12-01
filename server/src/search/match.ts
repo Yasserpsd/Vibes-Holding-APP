@@ -87,13 +87,16 @@ export function slips(a: string, b: string, limit: number): number {
 export function nearest(word: string, vocabulary: Map<string, number>): string | null {
   if (word.length < 4) return null;
   const limit = word.length >= 8 ? 2 : 1;
-  let best: { word: string; distance: number; weight: number } | null = null;
+  // Among equals a word the typed one BEGINS with wins first («عقارت» → «عقار», whose search also finds «عقارات»
+  // and «عقاري»), then the word seen most.
+  let best: { word: string; distance: number; stem: boolean; weight: number } | null = null;
   for (const [candidate, weight] of vocabulary) {
     if (candidate.length < 3 || candidate === word) continue;
     const distance = slips(word, candidate, limit);
     // Two slips are accepted only when the word still starts as typed: «سيارات» must not turn into «عقارات».
     if (distance > limit || (distance === 2 && candidate[0] !== word[0])) continue;
-    if (!best || distance < best.distance || (distance === best.distance && weight > best.weight)) best = { word: candidate, distance, weight };
+    const opens = word.startsWith(candidate);
+    if (!best || distance < best.distance || (distance === best.distance && (Number(opens) > Number(best.stem) || (opens === best.stem && weight > best.weight)))) best = { word: candidate, distance, stem: opens, weight };
   }
   return best?.word ?? null;
 }
