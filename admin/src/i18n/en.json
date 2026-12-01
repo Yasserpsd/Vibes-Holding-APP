@@ -2102,5 +2102,11 @@
  "تشغيل تنبيه الذهب": "Turn on the gold alert",
  "نسبة حركة الذهب التي تستحق التنبيه (%)": "Gold move that triggers the alert (%)",
  "الذهب الآن": "Gold now",
- "تنبيه الذهب": "Gold alert"
+ "تنبيه الذهب": "Gold alert",
+ "صور سيدات": "Women’s avatars",
+ "صور رجال": "Men’s avatars",
+ "عرض صور الرجال للعضو «{0}» بدل صور السيدات؟": "Offer “{0}” the men’s avatars instead of the women’s?",
+ "عرض صور السيدات للعضوة «{0}» بدل صور الرجال؟": "Offer “{0}” the women’s avatars instead of the men’s?",
+ "تغيّر نوع الصور الرمزية لهذا الحساب.": "The avatar set of this account was changed.",
+ "يظهر في الدليل كل حساب مسجّل بصورته واسمه وفئته وعلم دولته، وتظهر شارة VIP على أصحاب العضوية السنوية. من لم يرفع صورته يظهر بصورة رمزية تناسب دولته: للرجل صور الرجال وللسيدة صور السيدات (حسب الاسم الأول، ويمكنكم تصحيحها من عمود الصورة). الوظيفة والنبذة والرقم تصل إلى الطرف الآخر بعد قبولكم طلب التواصل ثم قبول العضو.": "Every registered account appears in the directory with its picture, name, category and country flag, and members with an annual membership wear the VIP badge. An account with no uploaded photo shows an avatar that suits its country: men’s avatars for a man and women’s for a woman (read from the first name; you can correct it in the picture column). The job, the short line and the number reach the other side after you approve the contact request and the member accepts it."
 }

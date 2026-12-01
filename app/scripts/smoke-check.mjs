@@ -632,21 +632,25 @@ async function runCheck() {
       link('directory/me');
       // M308: the page opens on the show / hide switch and its explanation; the form sits under them.
       await waitFor(`«${D('me.title')}» with its switch «${D('visible.title')}»`, (nodes) => written(nodes, D('visible.title'), pkg), 90);
-      const form = await reach(`the form of «${D('me.title')}»`, (nodes) => (has(nodes, D('me.headline'), pkg) ? fieldsOn(nodes)[0] : null), 6);
+      const form = await reach(`the form of «${D('me.title')}»`, (nodes) => (has(nodes, D('me.headline'), pkg) ? fieldsOn(nodes)[0] : null), 12);
       tap(form.found);
       await sleep(1500);
       const line = await typeName('أبحث عن فرص شراكة في المشاريع الناشئة', 'Looking for new partnerships', notes);
       await hideKeyboard();
       // The sentence about the number must be in sight above the button, never behind a tap (M295b).
-      const save = await reach(`«${D('me.numberNote')}» above «${D('me.save')}»`, (nodes) => (written(nodes, D('me.numberNote'), pkg) ? written(nodes, D('me.save'), pkg) : null), 6);
+      const save = await reach(`«${D('me.numberNote')}» above «${D('me.save')}»`, (nodes) => (written(nodes, D('me.numberNote'), pkg) ? written(nodes, D('me.update'), pkg) || written(nodes, D('me.save'), pkg) : null), 12);
       const note = written(save.nodes, D('me.numberNote'), pkg);
       tap(save.found);
       await sleep(3000);
       link('directory/me');
-      const qr = await waitFor(`the saved card with its QR («${D('qr.label')}»)`, (nodes) => nodes.find((node) => node.pkg === pkg && node.desc === clean(D('qr.label')) && node.w >= 300 && node.h >= 300), 60);
+      // M315: the page is longer (the notice, the picture row) and keeps its place after a save: back to its top first.
+      for (let swipe = 0; swipe < 6; swipe += 1) shell('input', 'swipe', '540', '700', '540', '1900', '250');
+      await sleep(1200);
+      const qr = await reach(`the saved card with its QR («${D('qr.label')}»)`, (nodes) => nodes.find((node) => node.pkg === pkg && node.desc === clean(D('qr.label')) && node.w >= 300 && node.h >= 300), 12);
 
       link('directory');
-      const row = await waitFor(`«${helper.name}» in the list`, (nodes) => written(nodes, helper.name, pkg), 60);
+      // M315: the list is a picture grid under the notice, so the name may sit below the first screen.
+      const row = await reach(`«${helper.name}» in the list`, (nodes) => written(nodes, helper.name, pkg), 12);
       tap(row.found);
       const ask = await waitFor(`his card with «${D('ask.numberNote')}» and «${D('card.ask')}»`, (nodes) => (written(nodes, D('ask.numberNote'), pkg) && written(nodes, helper.name, pkg) ? written(nodes, D('card.ask'), pkg) : null), 40);
       // M308: before an accepted introduction the card is the name and the category — never the job.

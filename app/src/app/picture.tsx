@@ -125,7 +125,7 @@ function Picture({ data }: { data: MyPicture }) {
       <GlassCard golden radius={radii.xl} style={styles.current}>
         <View>
           <GoldGradient style={styles.ring}>{data.url ? <Image source={{ uri: data.url }} style={styles.photo} /> : <Ionicons name="person" size={64} color={colors.goldInk} />}</GoldGradient>
-          <FlagPin country={data.country} size={34} style={styles.pin} />
+          <FlagPin uri={data.flag} size={38} style={styles.pin} />
         </View>
         <Text style={styles.state}>{t(data.source === 'photo' ? 'account.picture.sourcePhoto' : data.source === 'library' ? 'account.picture.sourceLibrary' : 'account.picture.sourceAuto')}</Text>
       </GlassCard>
@@ -143,11 +143,13 @@ function Picture({ data }: { data: MyPicture }) {
       {data.source === 'photo' ? <AppButton label={t('account.picture.remove')} variant="outline" icon="trash-outline" loading={busy === 'remove'} disabled={Boolean(busy)} onPress={() => void act('remove', () => pictureApi.removePhoto())} /> : null}
 
       <Text style={styles.section}>{t('account.picture.choose')}</Text>
+      <Text style={styles.hint}>{t('account.picture.kindHint')}</Text>
       <View style={styles.grid}>
         {faces.map((face) => {
           const selected = data.source !== 'photo' && data.avatar === face.id;
           return (
-            <PressScale key={face.id} style={styles.cell} disabled={Boolean(busy)} onPress={() => void act(face.id, () => pictureApi.choose(face.id))} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={t('account.picture.face')}>
+            <View key={face.id} style={styles.cell}>
+              <PressScale disabled={Boolean(busy)} onPress={() => void act(face.id, () => pictureApi.choose(face.id))} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={t('account.picture.face')}>
               <View style={[styles.faceBox, selected && styles.faceSelected]}>
                 <Image source={{ uri: face.thumb }} style={styles.face} />
                 {busy === face.id ? (
@@ -161,7 +163,8 @@ function Picture({ data }: { data: MyPicture }) {
                   </View>
                 ) : null}
               </View>
-            </PressScale>
+              </PressScale>
+            </View>
           );
         })}
       </View>
@@ -179,9 +182,10 @@ const styles = themedStyles(() => ({
   advice: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, padding: spacing.md, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderGold, backgroundColor: colors.goldFaint },
   adviceText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.textPrimary, textAlign: textStart, flex: 1 },
   section: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 26, color: colors.goldLightText, textAlign: textStart, marginTop: spacing.sm },
+  hint: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.sm },
   cell: { width: '23%' },
-  faceBox: { borderRadius: radii.lg, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
+  faceBox: { width: '100%', borderRadius: radii.lg, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
   faceSelected: { borderColor: colors.gold },
   face: { width: '100%', aspectRatio: 1, backgroundColor: colors.surfaceElevated },
   faceBusy: { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },

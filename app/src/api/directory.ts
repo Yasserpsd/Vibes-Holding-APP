@@ -24,6 +24,8 @@ export type DirectoryCard = {
   /** M315: his picture, the iso2 of his country (the flag) and the annual-membership «VIP» mark. Absent on an older server. */
   photo?: string;
   country?: string;
+  /** The round flag picture of his country (the server's own drawing: the same on every phone). */
+  flag?: string;
   vip?: boolean;
 };
 
@@ -65,7 +67,7 @@ export type IntroRequest = {
   id: string;
   direction: 'incoming' | 'outgoing';
   state: 'pending' | 'accepted';
-  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string; photo?: string; country?: string; vip?: boolean };
+  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string; photo?: string; country?: string; flag?: string; vip?: boolean };
   note: string;
   createdAt: string;
   decidedAt: string | null;

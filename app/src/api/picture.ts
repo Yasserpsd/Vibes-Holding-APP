@@ -13,6 +13,10 @@ export type MyPicture = {
   avatar: string;
   /** iso2 of the country his number names; '' unknown. */
   country: string;
+  /** The account is offered the women's faces (else the men's). */
+  woman?: boolean;
+  /** The round flag picture of that country; '' unknown. */
+  flag?: string;
   /** The library, the faces of his country first. */
   library: { id: string; url: string; thumb: string }[];
 };
@@ -37,10 +41,4 @@ export function usePictureRefresh() {
     if (next) queryClient.setQueryData(['picture', 'me'], next);
     return queryClient.invalidateQueries({ queryKey: ['directory'] });
   };
-}
-
-/** 🇸🇦 from `sa`: the two regional-indicator letters of an iso2 code; '' for anything else. */
-export function flagOf(country: string | undefined): string {
-  if (!country || !/^[a-z]{2}$/i.test(country)) return '';
-  return [...country.toUpperCase()].map((letter) => String.fromCodePoint(0x1f1e6 + letter.charCodeAt(0) - 65)).join('');
 }

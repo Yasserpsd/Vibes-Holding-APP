@@ -150,6 +150,7 @@ function MyCard({ data }: { data: MyDirectory }) {
     interests: (interests.data?.interests ?? []).filter((item) => picked.includes(item.key)),
     photo: picture?.url ?? '',
     country: picture?.country ?? '',
+    flag: picture?.flag ?? '',
     vip: me?.membership.status === 'active' && me.membership.kind === 'annual',
   };
 

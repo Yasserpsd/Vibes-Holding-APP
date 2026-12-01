@@ -81,6 +81,13 @@ export function Directory({ only }: { only: View }) {
     void act(`m${row.contactId}`, () => api.directoryHide(row.contactId, !row.hidden), row.hidden ? 'عادت البطاقة إلى الظهور في الدليل.' : 'أُخفيت البطاقة من الدليل.');
   }
 
+  // M315: a man is offered the men's avatars and a woman the women's; the first name decides, and the team corrects it here.
+  function switchKind(row: MemberRow) {
+    const question = row.woman ? `عرض صور الرجال للعضو «${row.name}» بدل صور السيدات؟` : `عرض صور السيدات للعضوة «${row.name}» بدل صور الرجال؟`;
+    if (!window.confirm(question)) return;
+    void act(`k${row.contactId}`, () => api.setMemberPictureKind(row.contactId, !row.woman), 'تغيّر نوع الصور الرمزية لهذا الحساب.');
+  }
+
   function removePhoto(row: MemberRow) {
     if (!window.confirm(`حذف الصورة التي رفعها «${row.name}»؟ تظهر بدلًا منها صورة رمزية تناسب دولته.`)) return;
     void act(`p${row.contactId}`, () => api.removeMemberPicture(row.contactId), 'حُذفت صورة العضو، وتظهر الآن صورة رمزية.');
@@ -120,7 +127,7 @@ export function Directory({ only }: { only: View }) {
         </>
       ) : (
         <p className="muted">
-          يظهر في الدليل كل حساب مسجّل بصورته واسمه وفئته وعلم دولته، وتظهر شارة VIP على أصحاب العضوية السنوية. من لم يرفع صورته يظهر بصورة رمزية تناسب دولته. الوظيفة والنبذة والرقم تصل إلى الطرف الآخر بعد قبولكم طلب التواصل ثم قبول العضو.
+          يظهر في الدليل كل حساب مسجّل بصورته واسمه وفئته وعلم دولته، وتظهر شارة VIP على أصحاب العضوية السنوية. من لم يرفع صورته يظهر بصورة رمزية تناسب دولته: للرجل صور الرجال وللسيدة صور السيدات (حسب الاسم الأول، ويمكنكم تصحيحها من عمود الصورة). الوظيفة والنبذة والرقم تصل إلى الطرف الآخر بعد قبولكم طلب التواصل ثم قبول العضو.
         </p>
       )}
       <Async
@@ -221,6 +228,11 @@ export function Directory({ only }: { only: View }) {
                   cell: (row) => (
                     <>
                       {row.photo ? <img className="face" src={row.photo} alt="" width={44} height={44} loading="lazy" /> : '—'}
+                      <div className="row-actions">
+                        <button type="button" className="link" disabled={busy === `k${row.contactId}`} onClick={() => switchKind(row)}>
+                          {row.woman ? 'صور سيدات' : 'صور رجال'}
+                        </button>
+                      </div>
                       {row.ownPhoto ? (
                         <div className="row-actions">
                           <button type="button" className="link" disabled={busy === `p${row.contactId}`} onClick={() => removePhoto(row)}>

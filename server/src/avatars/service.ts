@@ -5,13 +5,15 @@ import sharp from 'sharp';
 import { RequestError } from '../auth/guard.js';
 import type { MediaStore } from '../media/store.js';
 import type { KV } from '../store.js';
-import { autoAvatar, countryOfPhone, isLibraryAvatar, libraryFor } from './library.js';
+import { autoAvatar, countryOfPhone, flagUrl, isLibraryAvatar, isWomanAvatar, libraryFor } from './library.js';
+import { looksFemale } from './names.js';
 
 /**
  * M315: the picture every account wears in the members directory. Three sources, the first that exists wins:
  *  1. the photo he uploaded himself (cut square, 512 px WebP, kept in the club's storage under `avatars/`);
  *  2. the library face he picked;
- *  3. a library face of his country, drawn from his contact id (`autoAvatar`) — so no account is without a picture.
+ *  3. a library face of his country, drawn from his contact id (`autoAvatar`) — a woman's face when the first name
+ *     reads as a woman's — so no account is without a picture.
  * What is kept here is only his own choice (a file name or a face id by contact id): no name, no number (rule 2).
  */
 export const AVATARS_KEY = 'avatars:state';
@@ -20,7 +22,8 @@ export const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'im
 const PHOTO_SIZE = 512;
 export const PHOTO_FILE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.webp$/;
 
-type Pick = { photo?: string; avatar?: string; at: string };
+/** `woman`: the team's own word on which faces this account is offered (M315); absent = read from the first name. */
+type Pick = { photo?: string; avatar?: string; woman?: boolean; at: string };
 type State = { picks: Record<string, Pick> };
 
 export type PictureSource = 'photo' | 'library' | 'auto';
@@ -30,6 +33,10 @@ export type MyPicture = {
   /** The face he wears or picked ('' while his own photo shows). */
   avatar: string;
   country: string;
+  /** Which faces the account is offered: the women's sheets or the men's. */
+  woman: boolean;
+  /** The round flag picture of that country; '' unknown. */
+  flag: string;
   /** The library, the faces of his country first. */
   library: { id: string; url: string; thumb: string }[];
 };
@@ -56,6 +63,11 @@ export class AvatarService {
     return run;
   }
 
+  /** The women's faces or the men's: the team's word when it gave one, else the first name's reading. */
+  private kind(pick: Pick | undefined, name: string): boolean {
+    return pick?.woman ?? looksFemale(name);
+  }
+
   libraryUrl(id: string): string {
     return `${this.deps.publicUrl}/avatars/${id}.webp`;
   }
@@ -64,17 +76,19 @@ export class AvatarService {
     return `${this.deps.publicUrl}/avatars/photo/${file}`;
   }
 
-  private resolve(pick: Pick | undefined, contactId: number, country: string): { url: string; source: PictureSource; avatar: string } {
+  private resolve(pick: Pick | undefined, contactId: number, country: string, name: string): { url: string; source: PictureSource; avatar: string } {
     if (pick?.photo) return { url: this.photoUrl(pick.photo), source: 'photo', avatar: '' };
-    if (pick?.avatar && isLibraryAvatar(pick.avatar)) return { url: this.libraryUrl(pick.avatar), source: 'library', avatar: pick.avatar };
-    const avatar = autoAvatar(contactId, country);
+    const woman = this.kind(pick, name);
+    // A picked face of the other kind (the team changed the account's kind since) does not show.
+    if (pick?.avatar && isLibraryAvatar(pick.avatar) && isWomanAvatar(pick.avatar) === woman) return { url: this.libraryUrl(pick.avatar), source: 'library', avatar: pick.avatar };
+    const avatar = autoAvatar(contactId, country, woman);
     return { url: avatar ? this.libraryUrl(avatar) : '', source: 'auto', avatar };
   }
 
   /** The pictures of many accounts with one read: contact id → URL ('' only when the library itself is missing). */
-  async many(members: { contactId: number; country: string }[]): Promise<Map<number, string>> {
+  async many(members: { contactId: number; country: string; name: string }[]): Promise<Map<number, string>> {
     const state = members.length ? await this.load() : { picks: {} };
-    return new Map(members.map((member) => [member.contactId, this.resolve(state.picks[String(member.contactId)], member.contactId, member.country).url]));
+    return new Map(members.map((member) => [member.contactId, this.resolve(state.picks[String(member.contactId)], member.contactId, member.country, member.name).url]));
   }
 
   /** Who uploaded a photo of his own (the dashboard marks those: only they can be taken down). */
@@ -83,19 +97,26 @@ export class AvatarService {
     return new Set(Object.entries(state.picks).filter(([, pick]) => pick.photo).map(([id]) => Number(id)));
   }
 
-  async mine(contactId: number, phone: string): Promise<MyPicture> {
+  async mine(contactId: number, phone: string, name: string): Promise<MyPicture> {
     const country = countryOfPhone(phone);
     const state = await this.load();
-    return { ...this.resolve(state.picks[String(contactId)], contactId, country), country, library: libraryFor(country).map((item) => ({ id: item.id, url: this.libraryUrl(item.id), thumb: `${this.deps.publicUrl}/avatars/thumb/${item.id}.webp` })) };
+    const pick = state.picks[String(contactId)];
+    const woman = this.kind(pick, name);
+    return { ...this.resolve(pick, contactId, country, name), country, woman, flag: flagUrl(this.deps.publicUrl, country), library: libraryFor(country, woman).map((item) => ({ id: item.id, url: this.libraryUrl(item.id), thumb: `${this.deps.publicUrl}/avatars/thumb/${item.id}.webp` })) };
   }
 
   /** He picks a library face; '' = back to the face of his country. His own photo, if any, is removed: the pick shows. */
-  async choose(contactId: number, avatar: string, now = Date.now()): Promise<void> {
+  async choose(contactId: number, avatar: string, name: string, now = Date.now()): Promise<void> {
     if (avatar && !isLibraryAvatar(avatar)) throw new RequestError('invalid_avatar', 'هذه الصورة غير متاحة، اختر صورة أخرى', 400);
     const old = await this.mutate((state) => {
-      const previous = state.picks[String(contactId)]?.photo ?? '';
-      if (avatar) state.picks[String(contactId)] = { avatar, at: new Date(now).toISOString() };
-      else delete state.picks[String(contactId)];
+      const current = state.picks[String(contactId)];
+      // A man picks among the men's faces and a woman among the women's — the server's rule, not only the screen's.
+      if (avatar && isWomanAvatar(avatar) !== this.kind(current, name)) throw new RequestError('invalid_avatar', 'هذه الصورة غير متاحة لحسابك، اختر صورة من الصور المعروضة', 400);
+      const previous = current?.photo ?? '';
+      const kept = current?.woman === undefined ? {} : { woman: current.woman };
+      if (avatar) state.picks[String(contactId)] = { avatar, ...kept, at: new Date(now).toISOString() };
+      else if (current?.woman === undefined) delete state.picks[String(contactId)];
+      else state.picks[String(contactId)] = { ...kept, at: new Date(now).toISOString() };
       return previous;
     });
     if (old) await this.deps.store.remove(`avatars/${old}`).catch(() => undefined);
@@ -114,7 +135,7 @@ export class AvatarService {
     await this.deps.store.put(`avatars/${file}`, picture, 'image/webp');
     const old = await this.mutate((state) => {
       const previous = state.picks[String(contactId)];
-      state.picks[String(contactId)] = { photo: file, ...(previous?.avatar ? { avatar: previous.avatar } : {}), at: new Date(now).toISOString() };
+      state.picks[String(contactId)] = { photo: file, ...(previous?.avatar ? { avatar: previous.avatar } : {}), ...(previous?.woman === undefined ? {} : { woman: previous.woman }), at: new Date(now).toISOString() };
       return previous?.photo ?? '';
     });
     if (old) await this.deps.store.remove(`avatars/${old}`).catch(() => undefined);
@@ -125,12 +146,29 @@ export class AvatarService {
     const old = await this.mutate((state) => {
       const pick = state.picks[String(contactId)];
       const previous = pick?.photo ?? '';
-      if (forget || (pick && !pick.avatar)) delete state.picks[String(contactId)];
+      if (forget || (pick && !pick.avatar && pick.woman === undefined)) delete state.picks[String(contactId)];
       else if (pick) delete pick.photo;
       return previous;
     });
     if (old) await this.deps.store.remove(`avatars/${old}`).catch(() => undefined);
     return Boolean(old);
+  }
+
+  /**
+   * The team says which faces an account is offered (a first name the list read wrongly). A face he had picked from
+   * the other sheets stops showing by itself (`resolve`).
+   */
+  async setKind(contactId: number, woman: boolean, now = Date.now()): Promise<void> {
+    await this.mutate((state) => {
+      const pick = state.picks[String(contactId)];
+      state.picks[String(contactId)] = { ...(pick?.photo ? { photo: pick.photo } : {}), ...(pick?.avatar && isWomanAvatar(pick.avatar) === woman ? { avatar: pick.avatar } : {}), woman, at: new Date(now).toISOString() };
+    });
+  }
+
+  /** Of these accounts, the ones offered the women's faces (the dashboard's column). */
+  async women(members: { contactId: number; name: string }[]): Promise<Set<number>> {
+    const state = members.length ? await this.load() : { picks: {} as State['picks'] };
+    return new Set(members.filter((member) => this.kind(state.picks[String(member.contactId)], member.name)).map((member) => member.contactId));
   }
 
   /** The stored photo behind `/avatars/photo/<file>`. */

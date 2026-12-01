@@ -200,7 +200,7 @@ test('m295: a card holds only what he published (M314: opening the directory lis
   const cards = await listFor('b');
   assert.equal(cards.length, 1);
   const card = cards[0] as Card;
-  assert.deepEqual(Object.keys(card).sort(), ['country', 'headline', 'id', 'interests', 'jobTitle', 'name', 'persona', 'personaLabel', 'photo', 'vip']);
+  assert.deepEqual(Object.keys(card).sort(), ['country', 'flag', 'headline', 'id', 'interests', 'jobTitle', 'name', 'persona', 'personaLabel', 'photo', 'vip']);
   // M308: the card in the directory is the name and the category. His job, his line and his interests are kept for
   // the member he is introduced to, and reach nobody before that.
   assert.deepEqual([card.name, card.persona, card.personaLabel, card.jobTitle, card.headline, card.interests], ['سلمان الدوسري', 'investor', 'مستثمر', '', '', []]);

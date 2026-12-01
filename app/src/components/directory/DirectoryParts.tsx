@@ -4,7 +4,6 @@ import { Image, Linking, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { directoryApi, useDirectoryRefresh, useMyDirectory, type CardView, type DirectoryCard, type MyDirectory, type ShareChoice, type SharedContact } from '@/api/directory';
-import { flagOf } from '@/api/picture';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
@@ -22,18 +21,16 @@ import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 const NOTE_MAX = 200;
 
 /**
- * M315 (owner, 2026-12-01: «عايز العلم شكله شيك وحلو ومميز… وميبقاش واكل الصورة كلها»): the member's country as a
- * small round pin with a thin gold rim — the flag fills the circle (its edges are cut by the rim), so it reads as
- * a lapel pin on the corner of the picture and covers almost nothing of it.
+ * M315 (owner, 2026-12-01: «عايز العلم شكله شيك وحلو ومميز… وميبقاش واكل الصورة كلها», then on the first try «العلم مش
+ * مظبوط»): the member's country as a small round pin with a thin gold rim on the corner of the picture. The flag is
+ * a PICTURE the server drew (a round crop of the real flag, `/flags/<code>.webp`), never an emoji: each system
+ * draws a flag emoji its own way and off-centre, which is what the owner saw on the emulator.
  */
-export function FlagPin({ country, size, style }: { country: string | undefined; size: number; style?: object }) {
-  const flag = flagOf(country);
-  if (!flag) return null;
+export function FlagPin({ uri, size, style }: { uri: string | undefined; size: number; style?: object }) {
+  if (!uri) return null;
   return (
-    <View style={[styles.pin, { width: size, height: size }, style]} accessibilityLabel={country?.toUpperCase()}>
-      <Text style={{ fontSize: size * 1.38, lineHeight: size * 1.7, textAlign: 'center', includeFontPadding: false }} allowFontScaling={false}>
-        {flag}
-      </Text>
+    <View style={[styles.pin, { width: size, height: size }, style]}>
+      <Image source={{ uri }} style={{ width: size - 3, height: size - 3, borderRadius: radii.pill }} />
     </View>
   );
 }
@@ -49,7 +46,7 @@ export function VipBadge({ style }: { style?: object }) {
 }
 
 /** M315: the member's picture in a gold ring, the flag of his country on its lower corner. */
-export function MemberFace({ card, size }: { card: Pick<DirectoryCard, 'name' | 'photo' | 'country' | 'vip'>; size: number }) {
+export function MemberFace({ card, size }: { card: Pick<DirectoryCard, 'name' | 'photo' | 'flag' | 'vip'>; size: number }) {
   return (
     <View style={{ width: size, height: size }}>
       <GoldGradient style={[styles.face, { width: size, height: size }]}>
@@ -59,7 +56,7 @@ export function MemberFace({ card, size }: { card: Pick<DirectoryCard, 'name' | 
           <Text style={styles.initial}>{card.name.trim().charAt(0)}</Text>
         )}
       </GoldGradient>
-      <FlagPin country={card.country} size={Math.round(size * 0.34)} style={styles.facePin} />
+      <FlagPin uri={card.flag} size={Math.round(size * 0.36)} style={styles.facePin} />
     </View>
   );
 }
@@ -82,7 +79,7 @@ export function MemberTile({ card, onPress }: { card: DirectoryCard; onPress: ()
             </GoldGradient>
           )}
           {card.vip ? <VipBadge style={styles.tileVip} /> : null}
-          <FlagPin country={card.country} size={26} style={styles.tilePin} />
+          <FlagPin uri={card.flag} size={30} style={styles.tilePin} />
         </View>
         <Text style={styles.tileName} numberOfLines={2}>
           {card.name}
@@ -303,7 +300,7 @@ const styles = themedStyles(() => ({
   card: { gap: spacing.sm, padding: spacing.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   face: { borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  pin: { borderRadius: radii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceElevated, borderWidth: 1.5, borderColor: colors.gold },
+  pin: { borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gold },
   facePin: { position: 'absolute', bottom: -2, end: -2 },
   vip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, paddingVertical: 2, paddingHorizontal: 8, borderRadius: radii.pill, overflow: 'hidden' },
   vipText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 16, letterSpacing: 1, color: colors.goldInk },

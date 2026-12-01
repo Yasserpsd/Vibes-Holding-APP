@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 
 import { RequestError } from '../auth/guard.js';
 import { nameRuleIssue } from '../auth/name.js';
-import { countryOfPhone } from '../avatars/library.js';
+import { countryOfPhone, flagUrl } from '../avatars/library.js';
 import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
@@ -175,8 +175,9 @@ export type PublicCard = {
   interests: { key: InterestKey; label: string }[];
   /** M315: his picture — his own photo, the face he picked, or a face of his country. '' only when no picture source is wired. */
   photo: string;
-  /** M315: iso2 of the country his number names ('' unknown): the app draws its flag on the picture. */
+  /** M315: iso2 of the country his number names ('' unknown), and the round picture of its flag the app pins on the photo. */
   country: string;
+  flag: string;
   /** M315: the annual membership running now — the gold «VIP» mark. */
   vip: boolean;
 };
@@ -194,7 +195,7 @@ export type RequestView = {
   id: string;
   direction: 'incoming' | 'outgoing';
   state: 'pending' | 'accepted';
-  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string; photo: string; country: string; vip: boolean };
+  member: { id: string | null; name: string; persona: string; personaLabel: string; jobTitle: string; photo: string; country: string; flag: string; vip: boolean };
   note: string;
   createdAt: string;
   decidedAt: string | null;
@@ -247,6 +248,8 @@ export type AdminDirectory = {
     /** M315: the picture his card shows, and whether it is a photo he uploaded (the team can take that one down). */
     photo: string;
     ownPhoto: boolean;
+    /** M315: offered the women's faces (the team can correct it). */
+    woman: boolean;
     country: string;
     vip: boolean;
   }[];
@@ -304,7 +307,7 @@ export type DirectoryDeps = {
   /** M314: the active members of the hub (cached by the caller); null = unknown now, the saved cards only. */
   registry?: () => Promise<RegistryMember[] | null>;
   /** M315: the pictures (avatars/service.ts). Absent = cards carry no picture. */
-  pictures?: { many(members: { contactId: number; country: string }[]): Promise<Map<number, string>>; uploaded(): Promise<Set<number>> };
+  pictures?: { many(members: { contactId: number; country: string; name: string }[]): Promise<Map<number, string>>; uploaded(): Promise<Set<number>>; women(members: { contactId: number; name: string }[]): Promise<Set<number>> };
 };
 
 const TOKEN_SHAPE = /^[a-f0-9]{32}$/;
@@ -549,6 +552,7 @@ export class DirectoryService {
       interests: full ? profile.interests.map((key) => ({ key, label: interestLabel(key, lang) })) : [],
       photo: photos.get(profile.contactId) ?? '',
       country: profile.country ?? '',
+      flag: flagUrl(this.deps.publicUrl, profile.country),
       vip: profile.paid === true,
     };
   }
@@ -557,7 +561,7 @@ export class DirectoryService {
   private async photos(profiles: Profile[]): Promise<Map<number, string>> {
     if (!this.deps.pictures || !profiles.length) return new Map();
     try {
-      return await this.deps.pictures.many(profiles.map((profile) => ({ contactId: profile.contactId, country: profile.country ?? '' })));
+      return await this.deps.pictures.many(profiles.map((profile) => ({ contactId: profile.contactId, country: profile.country ?? '', name: profile.name })));
     } catch (error) {
       this.deps.log?.warn({ err: error }, 'directory: pictures failed');
       return new Map();
@@ -869,9 +873,9 @@ export class DirectoryService {
       .map((entry) => profileOf(entry.toId === me.id ? entry.fromId : entry.toId))
       .filter((profile): profile is Profile => profile !== null);
     const photos = await this.photos(others);
-    const face = (contactId: number): { photo: string; country: string; vip: boolean } => {
+    const face = (contactId: number): { photo: string; country: string; flag: string; vip: boolean } => {
       const profile = profileOf(contactId);
-      return { photo: profile ? (photos.get(contactId) ?? '') : '', country: profile?.country ?? '', vip: profile?.paid === true };
+      return { photo: profile ? (photos.get(contactId) ?? '') : '', country: profile?.country ?? '', flag: flagUrl(this.deps.publicUrl, profile?.country), vip: profile?.paid === true };
     };
     const newest = (a: IntroRequest, b: IntroRequest) => b.createdAt.localeCompare(a.createdAt);
     const incoming = state.requests
@@ -963,6 +967,7 @@ export class DirectoryService {
     const everyone = this.everyone(state, registry);
     const photos = await this.photos(everyone);
     const own = (await this.deps.pictures?.uploaded().catch(() => undefined)) ?? new Set<number>();
+    const women = (await this.deps.pictures?.women(everyone.map((profile) => ({ contactId: profile.contactId, name: profile.name }))).catch(() => undefined)) ?? new Set<number>();
     return {
       // M314: the members listed by default too, so the team can hide any card the members read.
       members: everyone
@@ -988,6 +993,7 @@ export class DirectoryService {
             hiddenAt: mark?.at ?? null,
             photo: photos.get(profile.contactId) ?? '',
             ownPhoto: own.has(profile.contactId),
+            woman: women.has(profile.contactId),
             country: profile.country ?? '',
             vip: profile.paid === true,
           };

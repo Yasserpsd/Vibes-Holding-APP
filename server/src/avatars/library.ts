@@ -7,13 +7,15 @@ import { COUNTRIES } from '../hub/phone.js';
  * M315 (owner, 2026-12-01: «لازم كل اكونت ليه صورة… النظام اوتوماتيك يعرف العضو منين ويختارله صوره مناسبة حسب الدولة»):
  * the club's own avatar library — the owner's sheets cut into single faces by `scripts/avatars-cut.mjs` (files and
  * `manifest.json` under `server/assets/avatars`). An account that uploaded no photo and picked no avatar wears one of
- * the faces of its country's group, always the same one (drawn from its contact id).
+ * the faces of its country's group, always the same one (drawn from its contact id) — a woman's face when its first
+ * name reads as a woman's (`names.ts`).
  */
-export type AvatarGroup = 'gulf' | 'oman' | 'yemen' | 'arab' | 'maghreb' | 'sudan' | 'southasia' | 'eastasia' | 'seasia' | 'central' | 'western' | 'latin' | 'africa';
-export type LibraryAvatar = { id: string; group: AvatarGroup };
+export type AvatarGroup = 'gulf' | 'oman' | 'yemen' | 'arab' | 'maghreb' | 'sudan' | 'southasia' | 'eastasia' | 'seasia' | 'central' | 'western' | 'latin' | 'africa' | 'niqab';
+/** `woman`: a face of the women's sheets (ids `w-<group>-NN`). */
+export type LibraryAvatar = { id: string; group: AvatarGroup; woman?: boolean };
 
 const ASSETS = new URL('../../assets/avatars/', import.meta.url);
-export const AVATAR_ID = /^[a-z]+-\d{2}$/;
+export const AVATAR_ID = /^(?:w-)?[a-z]+-\d{2}$/;
 
 let cached: LibraryAvatar[] | null = null;
 /** Every face of the library, in the manifest's order. Empty when the folder is missing (the directory then shows no picture). */
@@ -28,6 +30,8 @@ export function avatarLibrary(): LibraryAvatar[] {
 }
 
 export const isLibraryAvatar = (id: string): boolean => avatarLibrary().some((item) => item.id === id);
+/** Whether a face belongs to the women's sheets. */
+export const isWomanAvatar = (id: string): boolean => avatarLibrary().some((item) => item.id === id && item.woman === true);
 
 /** The picture file of a library face; null for an unknown id. */
 export function readLibraryAvatar(id: string, thumb = false): Buffer | null {
@@ -65,22 +69,41 @@ export function groupsOfCountry(country: string): AvatarGroup[] {
  * The face an account wears by itself: one of its country's first group, fixed by its contact id. An unknown country
  * (no number on the account) reads as the club's home, the Gulf.
  */
-export function autoAvatar(contactId: number, country: string): string {
-  const library = avatarLibrary();
-  if (!library.length) return '';
-  const groups = groupsOfCountry(country);
-  const pool = library.filter((item) => item.group === groups[0]);
+export function autoAvatar(contactId: number, country: string, woman = false): string {
+  const library = avatarLibrary().filter((item) => (item.woman === true) === woman);
+  if (!library.length) return woman ? autoAvatar(contactId, country) : '';
+  // The closest group that has a face of this kind. The women's sheets draw fewer regions: a woman of a country with
+  // none of her own wears a businesswoman's suit (`arab`), and where a hijab is the custom the `gulf` faces follow.
+  const groups = woman ? [...groupsOfCountry(country), 'arab' as const, 'gulf' as const] : groupsOfCountry(country);
+  const pool = groups.map((group) => library.filter((item) => item.group === group)).find((faces) => faces.length) ?? [];
   const faces = pool.length ? pool : library;
   const pick = createHash('sha256').update(`avatar:${contactId}`).digest().readUInt32BE(0) % faces.length;
   return faces[pick]?.id ?? '';
 }
 
-/** The library as a picker shows it: the faces of the account's own country first, then every other one. */
-export function libraryFor(country: string): LibraryAvatar[] {
+/** The library as a picker shows it to one account: the faces of its own kind, its own country's first. */
+export function libraryFor(country: string, woman = false): LibraryAvatar[] {
   const groups = groupsOfCountry(country);
   const rank = (group: AvatarGroup): number => (groups.includes(group) ? groups.indexOf(group) : groups.length);
-  return [...avatarLibrary()].sort((a, b) => rank(a.group) - rank(b.group));
+  // Owner (2026-12-01: «ما ينفع رجل يختار افتار ست او ست تختار افتار رجل»): a man is offered the men's faces only and
+  // a woman the women's only (the niqab faces among them), the faces of the account's own country first.
+  return avatarLibrary()
+    .filter((item) => (item.woman === true) === woman)
+    .sort((a, b) => rank(a.group) - rank(b.group));
 }
+
+const FLAGS = new URL('../../assets/flags/', import.meta.url);
+/** The round flag picture of a country (cut by `scripts/flags-cut.mjs`); null for an unknown code. */
+export function readFlag(country: string): Buffer | null {
+  if (!/^[a-z]{2}$/.test(country)) return null;
+  try {
+    return readFileSync(new URL(`${country}.webp`, FLAGS));
+  } catch {
+    return null;
+  }
+}
+/** Where the app reads a country's round flag; '' when the account names no country. */
+export const flagUrl = (publicUrl: string, country: string | undefined): string => (country && /^[a-z]{2}$/.test(country) ? `${publicUrl}/flags/${country}.webp` : '');
 
 const DIALS = [...new Set(COUNTRIES.map((country) => country.dial))].sort((a, b) => b.length - a.length);
 
