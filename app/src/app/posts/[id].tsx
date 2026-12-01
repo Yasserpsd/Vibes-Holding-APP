@@ -76,6 +76,24 @@ export default function PostScreen() {
               <Image source={{ uri: sized(post.cover, 720) }} style={styles.cover} resizeMode="cover" accessibilityLabel={post.title} />
             </FadeInView>
           ) : null}
+          {/* M311 (owner, 2026-12-01: «اول حاجه تظهر الصورة فوق… الصورة او الفيديو اول شئ»): the message's pictures and
+              videos come first, above the letter; the link buttons stay at the end. */}
+          {post.youtubeId ? (
+            <FadeInView delay={entranceDelay(0)}>
+              <InlineVideo url={`https://www.youtube.com/watch?v=${post.youtubeId}`} title={post.title} />
+            </FadeInView>
+          ) : null}
+          {/* M19: the uploaded video plays in expo-video. M292 (owner, 2026-11-29): both videos play HERE, in the message. */}
+          {post.video?.url ? (
+            <FadeInView delay={entranceDelay(0)}>
+              <InlineVideo url={post.video.url} poster={post.video.poster || null} title={post.title} />
+            </FadeInView>
+          ) : null}
+          {(post.cover ? post.images.slice(1) : post.images).map((uri, index) => (
+            <FadeInView key={`${index}:${uri}`} delay={entranceDelay(1 + index)}>
+              <Image source={{ uri: sized(uri, 400) }} style={styles.image} resizeMode="contain" accessibilityLabel={post.title} />
+            </FadeInView>
+          ))}
           <View style={styles.meta}>
             <PopIn style={styles.badge}>
               <Ionicons name={event ? 'calendar' : isPoll ? 'stats-chart' : 'megaphone-outline'} size={14} color={colors.goldInk} />
@@ -109,23 +127,6 @@ export default function PostScreen() {
               <PollCard postId={post.id} initial={post.poll} />
             </FadeInView>
           ) : null}
-          {post.youtubeId ? (
-            <FadeInView delay={entranceDelay(5)}>
-              <InlineVideo url={`https://www.youtube.com/watch?v=${post.youtubeId}`} title={post.title} />
-            </FadeInView>
-          ) : null}
-          {/* M19: the uploaded video plays in expo-video. M292 (owner, 2026-11-29): both videos play HERE, in the message —
-              the tile that opened the «مشاهدة» screen is gone. */}
-          {post.video?.url ? (
-            <FadeInView delay={entranceDelay(5)}>
-              <InlineVideo url={post.video.url} poster={post.video.poster || null} title={post.title} />
-            </FadeInView>
-          ) : null}
-          {(post.cover ? post.images.slice(1) : post.images).map((uri, index) => (
-            <FadeInView key={`${index}:${uri}`} delay={entranceDelay(6 + index)}>
-              <Image source={{ uri: sized(uri, 400) }} style={styles.image} resizeMode="contain" accessibilityLabel={post.title} />
-            </FadeInView>
-          ))}
           {post.links.map((link, index) => (
             <FadeInView key={`${link.label}:${link.url}`} delay={entranceDelay(7 + index)}>
               <AppButton label={link.label} variant="outline" icon="open-outline" onPress={() => void openLink(link.url)} />
