@@ -507,8 +507,8 @@ test('m295: the QR carries an opaque token; a revoked one opens nothing', async 
   assert.equal((await as('c', 'GET', `/api/directory/card/${token}`)).statusCode, 404);
   assert.equal((await as('c', 'GET', `/api/directory/card/${fresh}`)).statusCode, 200);
   assert.equal((await as('c', 'GET', `/api/directory/card/${'f'.repeat(32)}`)).statusCode, 404);
-  // An account that is not listed has no QR to renew.
-  assert.equal((await as('n', 'POST', '/api/directory/me/token')).statusCode, 404);
+  // M314b: an account without a membership is listed by default too, so it has a card and a QR to renew.
+  assert.equal((await as('n', 'POST', '/api/directory/me/token')).statusCode, 200);
   sealed(FIRST);
 });
 
@@ -820,11 +820,11 @@ test('m308: the member hides his own card — nobody sees it or can ask him, its
   assert.equal((await as('p4', 'GET', `/api/directory/card/${token}`)).statusCode, 200);
   assert.equal((await storedState()).profiles.find((entry) => entry.contactId === who('p2').me.id)?.paused, undefined);
 
-  // Without a membership: no card, no switch; showing is the members' door. Deleting the card is the other act
-  // (M314: it stays hidden, and saving a new line does not show it — the switch does).
-  assert.equal((await as('n', 'PUT', '/api/directory/me/visible', { visible: false })).statusCode, 404);
-  assert.equal((await as('n', 'PUT', '/api/directory/me/visible', { visible: true })).statusCode, 403);
-  assert.equal((await as('n', 'DELETE', '/api/directory/me')).json().listed, false);
+  // M314b: an account without a membership is listed by default too, so the switch is his as well. Deleting the card
+  // is the other act (M314: it stays hidden, and saving a new line does not show it — the switch does).
+  assert.equal((await as('n', 'PUT', '/api/directory/me/visible', { visible: false })).json().visible, false);
+  assert.equal((await as('n', 'PUT', '/api/directory/me/visible', { visible: true })).json().visible, true);
+  assert.deepEqual([(await as('n', 'DELETE', '/api/directory/me')).json().listed, (await as('n', 'GET', '/api/directory/me')).json().visible], [true, false]);
   assert.equal((await as('p2', 'PUT', '/api/directory/me/visible', {})).statusCode, 400);
   await as('p2', 'PUT', '/api/directory/me/visible', { visible: false });
   await as('p2', 'DELETE', '/api/directory/me');

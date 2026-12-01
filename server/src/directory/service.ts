@@ -4,6 +4,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import QRCode from 'qrcode';
 
 import { RequestError } from '../auth/guard.js';
+import { nameRuleIssue } from '../auth/name.js';
 import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
@@ -47,6 +48,8 @@ import type { KV } from '../store.js';
  *    the directory gives him his record (switch on, QR). Only his switch, or the team, takes him out; deleting the
  *    card wipes its text and QR and leaves him HIDDEN (a deleted record would bring him back by himself). The
  *    honorary members (the board) stay apart (M232): none is listed unless he fills «بطاقتي» himself.
+ *  - M314b (owner, the same day: «انا عايز كل اللي مسجل حساب في ابلكيشن يظهر هنا»): every REGISTERED account is listed,
+ *    with or without a membership — `listedFromRegistry()` says who. Opening the directory stays the members' door.
  * Every answer that leaves this file is built by the functions below from named fields — a stored record is never
  * sent as it is.
  */
@@ -56,7 +59,11 @@ export const DIRECTORY_DAILY_REQUESTS = 5;
 export const HEADLINE_MAX = 160;
 export const NOTE_MAX = 200;
 const MAX_REQUESTS = 5000;
-const LIST_MAX = 300;
+/**
+ * M314b: every registered account is listed (about 475 on production on 2026-12-01), so the cap rose from 300; the
+ * app draws the list without virtualization, so a list far above this wants paging in a store build first.
+ */
+const LIST_MAX = 1000;
 
 /** M295b: the one detail a member still chooses — his e-mail, off unless he ticked it. The WhatsApp number passes at an acceptance without a tick. */
 export type ShareChoice = { email: boolean };
@@ -92,7 +99,21 @@ type Profile = {
 };
 
 /** M314: an active member as the hub's registry has him (directory/registry.ts). */
-export type RegistryMember = { contactId: number; name: string; persona: string; jobTitle: string; honorary: boolean; paid: boolean; since: string };
+export type RegistryMember = {
+  contactId: number;
+  name: string;
+  persona: string;
+  jobTitle: string;
+  honorary: boolean;
+  /** A membership is running now (hub state `member`). M314b: the others are registered accounts without one. */
+  member: boolean;
+  /** A dashboard role (admin, publisher) with no membership of its own: the team's working account. */
+  staff: boolean;
+  /** M156's rule pass on the name. */
+  realName: boolean;
+  paid: boolean;
+  since: string;
+};
 
 type HiddenMark = { contactId: number; by: string; at: string };
 
@@ -322,6 +343,17 @@ function derivedPid(salt: string, contactId: number): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * M314 / M314b: who of the registry is listed without a record — every registered account, membership or not, except
+ * the honorary members (they opt in, M232), the team's working accounts, and a name that is missing or, for an
+ * account without a membership, not a real one (M156: a placeholder, one word, a kunya alone). An active member keeps
+ * the M314 rule (any name), so nobody shown before M314b leaves.
+ */
+function listedFromRegistry(member: RegistryMember): boolean {
+  if (member.honorary || member.staff || !member.name) return false;
+  return member.member || member.realName;
+}
+
 /** M314: a member listed by default — name and category from the registry, no line, no interests, no QR. */
 function autoProfile(member: RegistryMember, salt: string): Profile {
   return {
@@ -402,7 +434,7 @@ export class DirectoryService {
     if (!state.salt) return merged;
     const stored = new Set(state.profiles.map((profile) => profile.contactId));
     for (const member of registry) {
-      if (stored.has(member.contactId) || member.honorary || !member.name || this.gone.has(member.contactId)) continue;
+      if (stored.has(member.contactId) || this.gone.has(member.contactId) || !listedFromRegistry(member)) continue;
       merged.push(autoProfile(member, state.salt));
     }
     return merged;
@@ -430,7 +462,11 @@ export class DirectoryService {
 
   /** M314: listed by default — an active member with a name, the honorary members (M232) apart. */
   private listedByDefault(me: Me): boolean {
-    return this.canBrowse(me) && me.membership.kind !== 'honorary' && Boolean(me.name.trim());
+    if (me.membership.kind === 'honorary' && me.membership.status === 'active') return false;
+    // M314b: a registered account without a membership is listed too — when its name reads as a real one (M156) and
+    // it is not the team's working account.
+    if (me.membership.status !== 'active') return !me.isAdmin && nameRuleIssue(me.name) === null;
+    return Boolean(me.name.trim());
   }
 
   private mutate<T>(change: (state: State) => T): Promise<T> {
@@ -579,7 +615,8 @@ export class DirectoryService {
     return this.mutate((state) => {
       // M314: a member listed by default may switch before he has a record; the switch writes one.
       let profile = state.profiles.find((entry) => entry.contactId === me.id);
-      if (!profile && !this.canBrowse(me)) return false;
+      // M314b: whoever is listed by default may switch himself off, membership or not.
+      if (!profile && !this.listedByDefault(me)) return false;
       if (!profile) state.profiles.push((profile = this.fresh(state, me, now)));
       if (visible) delete profile.paused;
       else profile.paused = true;
@@ -595,8 +632,8 @@ export class DirectoryService {
   async leave(me: Me, now = Date.now()): Promise<void> {
     await this.mutate((state) => {
       let profile = state.profiles.find((entry) => entry.contactId === me.id);
-      // Without a membership he is listed nowhere, so there is nothing to keep hidden.
-      if (!profile && !this.canBrowse(me)) return;
+      // Not listed by default (an honorary member, a nameless or staff account): nothing to keep hidden.
+      if (!profile && !this.listedByDefault(me)) return;
       if (!profile) state.profiles.push((profile = this.fresh(state, me, now)));
       profile.headline = '';
       profile.interests = [];

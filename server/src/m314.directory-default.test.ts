@@ -13,7 +13,7 @@ import { MemoryKV } from './store.js';
 // his own switch (or the team) takes him out. The honorary members stay apart. Nothing of the registry is stored.
 const me = (id: number, name: string, persona: string, kind: 'annual' | 'honorary' | 'partner' = 'annual', status = 'active'): Me =>
   ({ id, name, persona, jobTitle: 'مدير', phone: `+9665500000${id}`, email: `m${id}@example.com`, cardNumber: `I${id}`, membership: { status, kind, daysLeft: kind === 'honorary' ? null : 200, endDate: null } }) as unknown as Me;
-const row = (contactId: number, name: string, persona: string, extra: Partial<RegistryMember> = {}): RegistryMember => ({ contactId, name, persona, jobTitle: 'مدير شركة', honorary: false, paid: true, since: `2026-11-${String(10 + contactId).padStart(2, '0')}T00:00:00Z`, ...extra });
+const row = (contactId: number, name: string, persona: string, extra: Partial<RegistryMember> = {}): RegistryMember => ({ contactId, name, persona, jobTitle: 'مدير شركة', honorary: false, member: true, staff: false, realName: true, paid: true, since: `2026-11-${String(10 + contactId).padStart(2, '0')}T00:00:00Z`, ...extra });
 
 function setup(rows: RegistryMember[] | null = [row(1, 'سلمان الدوسري', 'investor'), row(2, 'خالد الشمري', 'entrepreneur', { paid: false }), row(3, 'فهد المطيري', 'neutral'), row(4, 'عضو المجلس', 'investor', { honorary: true }), row(5, '', 'investor')]) {
   const kv = new MemoryKV();
@@ -69,10 +69,10 @@ test('m314: opening the directory gives the member his record under the same car
   assert.deepEqual([left.listed, left.visible, left.profile], [true, false, { headline: '', interests: [], share: { email: false } }]);
   assert.ok(!(await names(service)).includes('خالد الشمري'));
 
-  // A non-member gets no record from either act.
-  assert.equal(await service.setVisible(me(7, 'غير عضو', 'neutral', 'annual', 'expired'), false), false);
-  await service.leave(me(7, 'غير عضو', 'neutral', 'annual', 'expired'));
-  assert.equal((await service.mine(me(7, 'غير عضو', 'neutral', 'annual', 'expired'), 'ar')).listed, false);
+  // An account listed nowhere (M314b: no membership and no real name) gets no record from either act.
+  assert.equal(await service.setVisible(me(7, 'تجربة', 'neutral', 'annual', 'expired'), false), false);
+  await service.leave(me(7, 'تجربة', 'neutral', 'annual', 'expired'));
+  assert.equal((await service.mine(me(7, 'تجربة', 'neutral', 'annual', 'expired'), 'ar')).listed, false);
 });
 
 test('m314: an honorary member is listed only when he fills «بطاقتي» himself', async () => {
@@ -119,13 +119,45 @@ test('m314: the registry is fresher than a stored record; unknown registry = the
   assert.deepEqual(await names(service), ['سلمان الدوسري']);
 });
 
-test('m314: the registry reader — active members only, every page, cached, and null without a remembered admin', async () => {
-  const account = (id: number, state: string, extra: Partial<HubAccount> = {}) => ({ id, name: ` عضو ${id} `, persona: 'investor', job_title: 'مدير', state, created_at: '2026-11-01 09:30:00', honorary: 0, partner: 0, ...extra }) as unknown as HubAccount;
-  assert.deepEqual(registryMember(account(1, 'member')), { contactId: 1, name: 'عضو 1', persona: 'investor', jobTitle: 'مدير', honorary: false, paid: true, since: '2026-11-01T09:30:00.000Z' });
-  assert.equal(registryMember(account(2, 'expired')), null);
-  assert.deepEqual([registryMember(account(3, 'member', { honorary: 1 }))?.honorary, registryMember(account(3, 'member', { honorary: 1 }))?.paid, registryMember(account(4, 'member', { partner: 1 }))?.paid], [true, false, false]);
+test('m314b: every registered account is listed — without a membership too — except a fake name, the team and the board', async () => {
+  const { service } = setup([
+    row(1, 'سلمان الدوسري', 'investor'),
+    row(2, 'Fahad', 'neutral', { realName: false }),
+    row(3, 'نورة القحطاني', 'entrepreneur', { member: false, paid: false }),
+    row(4, 'تجربة تست', 'neutral', { member: false, paid: false, realName: false }),
+    row(5, 'مدير المحتوى', 'neutral', { member: false, paid: false, staff: true }),
+    row(6, 'عضو المجلس', 'investor', { honorary: true, paid: false }),
+    row(7, 'ريم الشهري', 'investor', { member: false, paid: false }),
+  ]);
+  // Paid first, newest first in each part; a member keeps the M314 rule (any name); without a membership the name
+  // must read as a real one.
+  assert.deepEqual(await names(service), ['Fahad', 'سلمان الدوسري', 'ريم الشهري', 'نورة القحطاني']);
+  assert.deepEqual(await names(service, { persona: 'investor' }), ['سلمان الدوسري', 'ريم الشهري']);
+  // An account without a membership listed by default holds his own switch; the board member has none to hold.
+  const noura = me(3, 'نورة القحطاني', 'entrepreneur', 'annual', 'unactivated');
+  assert.equal(await service.setVisible(noura, false), true);
+  assert.ok(!(await names(service)).includes('نورة القحطاني'));
+  assert.equal(await service.setVisible(noura, true), true);
+  assert.ok((await names(service)).includes('نورة القحطاني'));
+  assert.equal((await service.mine(noura, 'ar')).listed, true);
+  assert.equal(await service.setVisible(me(6, 'عضو المجلس', 'investor', 'honorary'), false), false);
+  assert.equal(await service.setVisible(me(8, 'تجربة تست', 'neutral', 'annual', 'unactivated'), false), false);
+  // Opening the directory stays the members' door (the route answers the locked page; the service says so).
+  assert.equal(service.canBrowse(noura), false);
+});
 
-  const all = Array.from({ length: 150 }, (_, index) => account(index + 1, 'member'));
+test('m314: the registry reader — registered accounts only, every page once, cached, and null without a remembered admin', async () => {
+  const account = (id: number, state: string, extra: Partial<HubAccount> = {}) => ({ id, name: ` عضو رقم${id === 1 ? '' : id} `, persona: 'investor', job_title: 'مدير', state, role: 'member', created_at: '2026-11-01 09:30:00', honorary: 0, partner: 0, ...extra }) as unknown as HubAccount;
+  assert.deepEqual(registryMember(account(1, 'member')), { contactId: 1, name: 'عضو رقم', persona: 'investor', jobTitle: 'مدير', honorary: false, member: true, staff: false, realName: true, paid: true, since: '2026-11-01T09:30:00.000Z' });
+  // M314b: an account without a membership running is registered too; a sign-up still waiting for its code and a lead are not.
+  assert.deepEqual([registryMember(account(1, 'unpaid'))?.member, registryMember(account(1, 'unpaid'))?.paid, registryMember(account(1, 'expired'))?.member], [false, false, false]);
+  assert.deepEqual([registryMember(account(2, 'pending')), registryMember(account(2, 'lead'))], [null, null]);
+  assert.deepEqual([registryMember(account(3, 'member', { honorary: 1 }))?.honorary, registryMember(account(3, 'member', { honorary: 1 }))?.paid, registryMember(account(4, 'member', { partner: 1 }))?.paid], [true, false, false]);
+  assert.deepEqual([registryMember(account(5, 'unpaid', { role: 'admin' }))?.staff, registryMember(account(5, 'member', { role: 'admin' }))?.staff, registryMember(account(6, 'unpaid', { name: 'test' }))?.realName], [true, false, false]);
+
+  const all = [...Array.from({ length: 150 }, (_, index) => account(index + 1, index % 2 ? 'member' : 'unpaid')), account(151, 'pending')];
+  // The hub pages by offset over a list ordered by activity: an account can appear on two pages.
+  all.splice(100, 0, account(1, 'unpaid'));
   const calls: HubBody[] = [];
   let failing = false;
   const hub: HubClient = {
@@ -144,7 +176,7 @@ test('m314: the registry reader — active members only, every page, cached, and
   assert.equal(await read(), null);
   await kv.set(BACKUP_ADMIN_UUID_KEY, { uuid: 'admin-uuid' });
   assert.equal((await read())?.length, 150);
-  assert.deepEqual(calls.map((body) => [body.uuid, body.state, body.page]), [['admin-uuid', 'member', 1], ['admin-uuid', 'member', 2]]);
+  assert.deepEqual(calls.map((body) => [body.uuid, body.state, body.page]), [['admin-uuid', 'all', 1], ['admin-uuid', 'all', 2]]);
   // Cached for five minutes; a hub hiccup after that keeps the last list for an hour, then nothing.
   clock += 60_000;
   await read();

@@ -101,8 +101,8 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       const input = parse(visibleSchema, request.body, reply);
       if (!input) return;
       const me = await auth.me(current.session);
-      // Showing again is the same door as joining: an active membership.
-      if (input.visible && !service.canBrowse(me)) return reply.code(403).send({ error: { code: 'membership_required', message: 'دليل الأعضاء متاح لأصحاب العضوية الفعّالة' } });
+      // M314b: every registered account is listed by default, so the switch is his whatever his membership (opening
+      // the directory and writing a line stay the members' door). An account listed nowhere has no switch: 404.
       if (!(await service.setVisible(me, input.visible))) return reply.code(404).send(UNAVAILABLE);
       await service.sync(me);
       return service.mine(me, langOf(request));
