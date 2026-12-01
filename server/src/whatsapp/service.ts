@@ -316,7 +316,9 @@ export class WhatsappService {
       // M287: the management message also shows its five typed notices.
       const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? [...Object.values(NOTICE_TEMPLATES), VERIFY_TEMPLATE] : [])].filter((name, index, all): name is string => Boolean(name) && name !== TEMPLATE_NAMES[kind] && all.indexOf(name) === index);
       const listed = [...(await this.templatesOf(kind, true))];
-      for (const name of extra) listed.push(...(await this.templatesOf(kind, true, name)));
+      // M312: each template's linked twin (the «افتح في التطبيق» button) too.
+      const twins = UNLINKED_KINDS.has(kind) ? [] : [TEMPLATE_NAMES[kind], ...extra].map((name) => name + LINKED_SUFFIX);
+      for (const name of [...extra, ...twins]) listed.push(...(await this.templatesOf(kind, true, name)));
       for (const template of listed) {
         const body = template.components.find((component) => component.type.toUpperCase() === 'BODY')?.text ?? '';
         rows.push({ name: template.name, language: template.language, status: template.status, category: template.category ?? null, body });
