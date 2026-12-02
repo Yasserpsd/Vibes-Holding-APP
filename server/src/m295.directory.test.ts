@@ -306,9 +306,14 @@ test('m295: a request tells the member in the app; the numbers pass both ways at
   const waitingB = (await requestsFor('b')).outgoing;
   assert.deepEqual([waitingB[0]?.state, waitingB[0]?.member.name, waitingB[0]?.contact, waitingB[0]?.decidedAt], ['pending', 'سلمان الدوسري', null, null]);
   const cardBefore = (await as('b', 'GET', `/api/directory/members/${await cardIdOf('a')}`)).json();
-  // M308: waiting, the card is still the name and the category, and so is the requester's line in the member's list.
+  // M308: waiting, the card the ASKER reads is still the name and the category.
   assert.deepEqual([cardBefore.relation, cardBefore.card.jobTitle, cardBefore.card.headline, cardBefore.card.interests], ['sent', '', '', []]);
-  assert.equal((waitingA[0] as unknown as { member: { jobTitle: string; personaLabel: string } }).member.jobTitle, '');
+  // M321: the member who was asked reads who is asking before he decides — the requester's job in his list and the
+  // whole card (job, line, interests) when he opens it — and still no contact before the acceptance.
+  assert.equal((waitingA[0] as unknown as { member: { jobTitle: string; personaLabel: string } }).member.jobTitle, 'مؤسس شركة تقنية');
+  const askerCard = (await as('a', 'GET', `/api/directory/members/${await cardIdOf('b')}`)).json();
+  assert.deepEqual([askerCard.relation, askerCard.card.jobTitle, askerCard.contact], ['incoming', 'مؤسس شركة تقنية', null]);
+  assert.ok(!JSON.stringify(askerCard).includes(who('b').phone.slice(1)));
   assert.equal((waitingA[0] as unknown as { member: { jobTitle: string; personaLabel: string } }).member.personaLabel, 'رائد أعمال');
   assert.equal((await as('a', 'GET', '/api/directory')).json().me.incoming, 1);
   // The requester's number is kept with the request already — and in no answer to «a» before the acceptance.
@@ -498,7 +503,7 @@ test('m295: the QR carries an opaque token; a revoked one opens nothing', async 
   // M308: while the request waits for the team the holder's view of the requester's card says nothing of it.
   assert.equal((await as('l2', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json().relation, 'none');
   await approveWaiting();
-  // The holder opens the requester's card while the request waits: he reads that it is there, and no detail of it.
+  // The holder opens the requester's card while the request waits: he reads that it is there, and no contact of it.
   const waitingCard =(await as('l2', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json();
   assert.deepEqual([waitingCard.relation, waitingCard.contact, waitingCard.viaManagement], ['incoming', null, false]);
 

@@ -538,7 +538,8 @@ export class DirectoryService {
   }
 
   /**
-   * M308: `full` only for the member he is introduced to. Everyone else reads the name and the category; the other
+   * M308: `full` only for the member he is introduced to — and, since M321, for the member he sent a request to.
+   * Everyone else reads the name and the category; the other
    * fields are sent empty (the app draws what it is given, on every build).
    */
   private card(profile: Profile, lang: AppLang, photos: Map<number, string>, full = false): PublicCard {
@@ -718,7 +719,10 @@ export class DirectoryService {
   }
 
   private view(state: State, viewer: Me, profile: Profile, lang: AppLang, photos: Map<number, string>): CardView {
-    // M308: the whole card (job, line, interests) goes only with an accepted introduction, in either direction.
+    // M308: the whole card (job, line, interests) goes with an accepted introduction, in either direction.
+    // M321 (owner, 2026-12-02: «من حقي اعرف مين هيتواصل معايا واقبل… او ارفض»): the member who RECEIVED a request the
+    // team let through reads the requester's whole card before he decides. The asker still reads the name and the
+    // category until he is accepted, and the contact (WhatsApp, e-mail) passes at the acceptance only.
     const card = this.card(profile, lang, photos);
     const whole = (): PublicCard => this.card(profile, lang, photos, true);
     const sent = state.requests.find((entry) => entry.fromId === viewer.id && entry.toId === profile.contactId);
@@ -732,7 +736,7 @@ export class DirectoryService {
     // M308: a request the team has not let through is not his to see — the card reads as if nobody asked.
     const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined' && reached(entry));
     if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact), canAsk: false };
-    if (received) return { card, relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false };
+    if (received) return { card: whole(), relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false };
     return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: askable(profile) };
   }
 
@@ -888,8 +892,8 @@ export class DirectoryService {
           id: entry.id,
           direction: 'incoming',
           state: accepted ? 'accepted' : 'pending',
-          // M308: the requester's job, like every field beyond the name and the category, is read after the acceptance.
-          member: { id: profileOf(entry.fromId)?.pid ?? null, name: entry.fromName, persona: entry.fromPersona, personaLabel: personaShort(entry.fromPersona, lang), jobTitle: accepted ? entry.fromJobTitle : '', ...face(entry.fromId) },
+          // M321: the requester's job is read by the member he asked, before the decision (the contact still waits for the acceptance).
+          member: { id: profileOf(entry.fromId)?.pid ?? null, name: entry.fromName, persona: entry.fromPersona, personaLabel: personaShort(entry.fromPersona, lang), jobTitle: entry.fromJobTitle, ...face(entry.fromId) },
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
