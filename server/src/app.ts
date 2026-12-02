@@ -140,6 +140,7 @@ import { companionRoutes } from './companion/routes.js';
 import { CompanionService } from './companion/service.js';
 import { pushRoutes } from './push/routes.js';
 import { PushService } from './push/service.js';
+import { VisitorPush } from './push/visitors.js';
 import { MemberNotices } from './requests/notices.js';
 import { requestsRoutes } from './requests/routes.js';
 import { RequestsService } from './requests/service.js';
@@ -213,7 +214,7 @@ function routedPath(url: string): string {
   }
 }
 
-export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; attention: AttentionService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> } };
+export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; attention: AttentionService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> }; /** M326: the visitors' devices and their reminders. */ visitors: VisitorPush };
 
 const MEGABYTE = 1024 * 1024;
 
@@ -920,7 +921,13 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   renewalTimer.unref();
   app.addHook('onClose', async () => clearInterval(renewalTimer));
   await app.register(renewalRoutes, { service: renewal, auth });
-  await app.register(pushRoutes, { service: push, auth });
+  // M326: the devices of visitors who never made an account — their own registry, a dashboard message, and three
+  // automatic reminders (a day, three days, seven days), by day only. AUTO_PUSH=0 stops the automatic ones.
+  const visitors = new VisitorPush({ kv, log: app.log, push, enabled: () => autoPush });
+  const visitorsTimer = setInterval(() => void visitors.run(), 10 * 60_000);
+  visitorsTimer.unref();
+  app.addHook('onClose', async () => clearInterval(visitorsTimer));
+  await app.register(pushRoutes, { service: push, auth, visitors });
   // M169: pictures leave resized and cacheable; without sharp the originals answer as before.
   const imageVariants = await ImageVariants.create(mediaStore, app.log);
   await app.register(mediaRoutes, { service: media, auth, variants: imageVariants });
@@ -1028,5 +1035,5 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     });
   });
 
-  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, attention, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist, meetup };
+  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, attention, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist, meetup, visitors };
 }

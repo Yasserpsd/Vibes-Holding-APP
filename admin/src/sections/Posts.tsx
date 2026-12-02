@@ -4,6 +4,7 @@ import { api, type Post, type PostAudience, type PostKind, type PostFollow, type
 import { formatDateTime, formatEventDate, formatNumber } from '../format';
 import { paidLabel, personaLabel, PostEditor, unverifiedConfirm } from '../PostEditor';
 import { Async, messageOf, Pill, SectionHead, sessionOver, useLoad, useShell } from '../ui';
+import { Visitors } from './Visitors';
 
 const audienceOf = (post: Post): PostAudience => post.audience ?? { type: 'all' };
 
@@ -573,6 +574,8 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
       <SectionHead title="أدوات التواصل" hint={state.data ? `الأجهزة المسجلة للإشعارات: ${formatNumber(devices)}` : undefined} onReload={state.reload} busy={state.loading}>
         <button className="primary" type="button" onClick={() => setEditing('new')}>أداة جديدة</button>
       </SectionHead>
+      {/* M326: the visitors' devices are the admins' (the registry and its sends are closed to moderators). */}
+      {isAdmin ? <Visitors /> : null}
       {state.data && devices === 0 ? <p className="muted">لم يسجّل أي جهاز للإشعارات بعد، فيذهب التذكير على واتساب فقط. يبدأ التسجيل بعد تثبيت نسخة التطبيق التي تدعم الإشعارات وتسجيل الدخول منها.</p> : null}
       <div className="posts-toolbar">
         <div className="chips" role="group" aria-label="نوع الأداة">

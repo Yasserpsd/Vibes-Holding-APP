@@ -701,6 +701,18 @@ export function newRequestId(): string {
   return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`.padEnd(12, '0');
 }
 
+/** M326: mirrors server/src/push/visitors.ts. */
+export type VisitorText = { title: string; body: string; titleEn: string; bodyEn: string };
+export type VisitorSettings = { enabled: boolean; messages: VisitorText[] };
+export type VisitorOverview = {
+  visitors: number;
+  byPlatform: { android: number; ios: number };
+  joined: number;
+  settings: VisitorSettings;
+  stats: { sent: number[]; manual: number };
+  stepHours: number[];
+};
+
 export const api = {
   // `remember` («تذكرني») rides on every step of the sign-in; the step that opens the session decides the e-mailed code's lifetime.
   login: async (login: string, password: string, remember = false): Promise<AdminLoginResult> => {
@@ -851,6 +863,10 @@ export const api = {
   formHandled: (id: string, handled: boolean) => call<{ submission: FormSubmission }>('POST', `/api/admin/forms/${id}/handled`, { handled }),
   // M322: what still waits for the team, per section (the counters beside the sections).
   attention: () => call<{ counts: Record<string, number>; total: number; at: string }>('GET', '/api/admin/attention'),
+  // M326 «زوار لم يسجّلوا»: the devices that opened the app without an account, their reminder and a message now.
+  visitors: () => call<VisitorOverview>('GET', '/api/admin/push/visitors'),
+  saveVisitors: (input: VisitorSettings) => call<VisitorOverview>('PUT', '/api/admin/push/visitors', input),
+  sendVisitors: (input: VisitorText) => call<{ ok: true; sent: number; failed: number; dropped: number; devices: number }>('POST', '/api/admin/push/visitors/send', input),
   notifySettings: () => call<{ settings: NotifySettings }>('GET', '/api/admin/notify'),
   saveNotifySettings: (recipients: string[]) => call<{ settings: NotifySettings }>('PUT', '/api/admin/notify', { recipients }),
   resetNotifySettings: () => call<{ settings: NotifySettings }>('DELETE', '/api/admin/notify'),

@@ -41,6 +41,7 @@ import { PushRegistrar } from '@/components/PushRegistrar';
 import { ScreenTracker } from '@/components/ScreenTracker';
 import { SyncPoller } from '@/components/SyncPoller';
 import { UpdateGate } from '@/components/UpdateGate';
+import { VisitorPush } from '@/components/VisitorPush';
 import { DeepLinkResume } from '@/components/DeepLinkResume';
 import { ReferralClaim } from '@/components/ReferralClaim';
 import { initI18n, t } from '@/i18n';
@@ -234,6 +235,7 @@ export default function RootLayout() {
       <AuthProvider>
         <GuestGateProvider>
           <PushRegistrar />
+          <VisitorPush />
           <AdsAttribution />
           <SyncPoller />
           <ScreenTracker />

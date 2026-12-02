@@ -9,6 +9,8 @@ export type PushRegistration = { token: string; platform: 'ios' | 'android'; dev
 
 export const pushApi = {
   register: (input: PushRegistration) => apiRequest<{ ok: true; tokens: number }>('POST', '/api/push/tokens', { body: input }),
+  /** M326: a VISITOR's device (no account) that accepted notifications — server/src/push/visitors.ts. */
+  registerVisitor: (input: PushRegistration) => apiRequest<{ ok: true }>('POST', '/api/push/visitors', { body: input }),
   /** Called before the local session is cleared, so the token still belongs to a signed-in request. */
   unregister: (token: string, sessionToken: string) => apiRequest<{ ok: true }>('DELETE', '/api/push/tokens', { body: { token }, token: sessionToken }),
 };

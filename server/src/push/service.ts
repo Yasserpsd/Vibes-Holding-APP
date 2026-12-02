@@ -85,6 +85,7 @@ export class PushService {
   private lastSentAt: string | null = null;
 
   private honoraryLookup: HonoraryLookup | null = null;
+  private readonly deadListeners: ((tokens: string[]) => Promise<void>)[] = [];
 
   /** M297: the kinds each account silenced; `deliverItems` below is the one place that obeys it. */
   readonly prefs: PushPrefs;
@@ -233,6 +234,24 @@ export class PushService {
 
   async tokensFor(contactId: number): Promise<string[]> {
     return (await this.load()).filter((entry) => entry.contactId === contactId).map((entry) => entry.token);
+  }
+
+  /** M326: whether this device token belongs to an account right now (a visitor's device never does). */
+  async hasToken(token: string): Promise<boolean> {
+    return (await this.load()).some((entry) => entry.token === token);
+  }
+
+  /** M326: told about every token Expo reported as unregistered, so a registry kept elsewhere (the visitors) drops it too. */
+  onDead(listener: (tokens: string[]) => Promise<void>): void {
+    this.deadListeners.push(listener);
+  }
+
+  /**
+   * M326: a send to devices that belong to NO account (push/visitors.ts keeps them). It goes through the same
+   * delivery as everything else — batches, the log, the dead tokens — and never touches the accounts' registry.
+   */
+  sendRaw(items: { to: string; message: PushMessage }[], context: Record<string, unknown>): Promise<PushOutcome> {
+    return this.deliverItems(items, context);
   }
 
   /** M29: devices whose account carried this persona at the last registration. */
@@ -475,6 +494,7 @@ export class PushService {
           if (index >= 0) tokens.splice(index, 1);
         }
       });
+      for (const listener of this.deadListeners) await listener(dead).catch((error: unknown) => this.deps.log.warn({ err: error }, 'dead push tokens not dropped elsewhere'));
     }
     this.sent += outcome.sent;
     this.failed += outcome.failed;

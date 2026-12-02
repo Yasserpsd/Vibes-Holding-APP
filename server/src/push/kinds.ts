@@ -53,6 +53,8 @@ const TYPE_KINDS: Record<string, PushKind> = {
   contact: 'reply',
   membership: 'account',
   test: 'system',
+  // M326: a message to a visitor's device (no account, so nobody's choice to read) — push/visitors.ts.
+  visitor: 'system',
   // Senders built beside M297 (2026-11-30), named here so they are right even before they state a kind:
   hq_waitlist: 'seat_offer',
   renewal: 'membership',
