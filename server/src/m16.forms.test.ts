@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { buildApp, type BuiltApp } from './app.js';
@@ -10,7 +13,11 @@ import { MemoryKV } from './store.js';
 
 // M16: the in-app registration forms (شركاء النجاح public, the workshop behind the account) and
 // the dashboard's notification-recipients list over the NOTIFY_EMAIL fallback.
-const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', NOTIFY_EMAIL: 'admin@vcmem.com' });
+// M324: the شركاء النجاح pitch file is required, so the form needs the account and every submission attaches a file.
+const PUBLIC_URL = 'http://localhost:3000';
+const uploadsDir = mkdtempSync(join(tmpdir(), 'm16-uploads-'));
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', NOTIFY_EMAIL: 'admin@vcmem.com', PUBLIC_URL, UPLOADS_DIR: uploadsDir });
 
 /** The mock hub makes every verified account an admin; chosen ids become plain members here. */
 class LeveledHub implements HubClient {
@@ -54,6 +61,16 @@ const PARTNER_ANSWERS = {
   nda: '1',
 };
 
+/** Uploads one pitch file with the account's session and returns the link the form takes as its answer. */
+async function deck(token: string): Promise<string> {
+  const ticket = await send('POST', '/api/forms/success-partners/upload', { filename: 'deck.pdf', contentType: 'application/pdf', size: PDF.length }, token);
+  assert.equal(ticket.statusCode, 201, ticket.body);
+  const { url, upload } = ticket.json() as { url: string; upload: { url: string; headers: Record<string, string> } };
+  const put = await app.inject({ method: 'PUT', url: upload.url.slice(PUBLIC_URL.length), headers: upload.headers, payload: PDF });
+  assert.equal(put.statusCode, 204, put.body);
+  return url;
+}
+
 async function signUp(email: string, phone: string): Promise<{ token: string; id: number }> {
   const registered = await send('POST', '/api/auth/register', { name: 'عضو النماذج', country: 'sa', phone, email, password: 'secret123', persona: 'entrepreneur', bio: 'حساب اختبار نماذج التسجيل داخل التطبيق.' });
   assert.equal(registered.statusCode, 200, registered.body);
@@ -75,13 +92,14 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  rmSync(uploadsDir, { recursive: true, force: true });
 });
 
 test('the definitions answer publicly, in both languages, and an unknown key is 404', async () => {
   const ar = await get('/api/forms/success-partners');
   assert.equal(ar.statusCode, 200);
   assert.equal(ar.json().form.title, 'التسجيل في شركاء النجاح');
-  assert.equal(ar.json().form.access, 'everyone');
+  assert.equal(ar.json().form.access, 'signedIn');
   assert.ok((ar.json().form.fields as { key: string }[]).some((field) => field.key === 'nda'));
 
   const en = await get('/api/forms/workshop?lang=en');
@@ -99,35 +117,45 @@ test('the services catalogue now points both services at the native forms', asyn
   assert.deepEqual(list.find((entry) => entry.key === 'workshop')?.action, { type: 'form', formKey: 'workshop', label: 'سجّل في الورشة' });
 });
 
-test('a guest registers in شركاء النجاح: validated, stored, mailed', async () => {
+test('an account registers in شركاء النجاح: validated, stored, mailed; a guest and a missing pitch file are refused', async () => {
   const mailCount = mailer.sent.length;
 
+  // M324: the form needs the account now, and its pitch file.
+  assert.equal((await send('POST', '/api/forms/success-partners', { answers: PARTNER_ANSWERS })).statusCode, 401);
+  const noFile = await send('POST', '/api/forms/success-partners', { answers: PARTNER_ANSWERS }, memberToken);
+  assert.equal(noFile.statusCode, 400);
+  assert.equal(noFile.json().error.code, 'invalid_field');
+  assert.match(noFile.json().error.message as string, /ارفع/);
+  assert.equal(mailer.sent.length, mailCount);
+  const deckFile = await deck(memberToken);
+
   // Required fields are refused one by one, in the server's own words.
-  const missing = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, company: ' ' } });
+  const missing = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, company: ' ' } }, memberToken);
   assert.equal(missing.statusCode, 400);
   assert.equal(missing.json().error.code, 'invalid_field');
 
-  const badChoice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, stage: 'مرحلة من عندي' } });
+  const badChoice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, stage: 'مرحلة من عندي' } }, memberToken);
   assert.equal(badChoice.statusCode, 400);
 
-  const notAgreed = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, nda: '' } });
+  const notAgreed = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, nda: '' } }, memberToken);
   assert.equal(notAgreed.statusCode, 400);
   assert.match(notAgreed.json().error.message as string, /وافق/);
 
-  const sent = await send('POST', '/api/forms/success-partners', { answers: PARTNER_ANSWERS });
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
   assert.equal(sent.json().submission.formKey, 'success-partners');
 
-  assert.equal(mailer.sent.length, mailCount + 1);
-  const mail = mailer.sent.at(-1)!;
-  assert.match(mail.subject, /تسجيل جديد/);
+  // The management's mail (the member's own receipt leaves beside it since the form needs the account).
+  const mails = mailer.sent.slice(mailCount).filter((entry) => /تسجيل جديد/.test(entry.subject));
+  assert.equal(mails.length, 1);
+  const mail = mails[0]!;
   assert.match(mail.text, /سالم العتيبي/);
   assert.match(mail.text, /شركة تجربة/);
   assert.deepEqual(mail.to, ['admin@vcmem.com']);
 });
 
 test('the English app may send the English choice of a select', async () => {
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, stage: 'Started generating revenue', company: 'شركة اللغة' } });
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), stage: 'Started generating revenue', company: 'شركة اللغة' } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
 });
 
@@ -154,8 +182,8 @@ test('the dashboard lists the submissions and the handled toggle keeps the admin
   assert.equal(listed.statusCode, 200);
   const submissions = listed.json().submissions as { id: string; formKey: string; contactId: number | null; name: string; handled: boolean }[];
   assert.ok(submissions.length >= 3);
-  const partner = submissions.find((entry) => entry.formKey === 'success-partners' && entry.contactId === null);
-  assert.ok(partner, 'the guest submission is in the list');
+  const partner = submissions.find((entry) => entry.formKey === 'success-partners' && entry.contactId === memberId);
+  assert.ok(partner, 'the Success Partners submission is in the list');
   assert.equal(partner.name, 'سالم العتيبي');
   assert.ok((listed.json().forms as { key: string }[]).some((entry) => entry.key === 'workshop'));
 
@@ -184,17 +212,18 @@ test('the notification recipients: env fallback, dashboard list, validation, res
 
   // The very next notification mail goes to the dashboard's list, not the variable's.
   const mailCount = mailer.sent.length;
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, company: 'شركة القائمة' } });
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة القائمة' } }, memberToken);
   assert.equal(sent.statusCode, 201);
-  assert.equal(mailer.sent.length, mailCount + 1);
-  assert.deepEqual(mailer.sent.at(-1)!.to, ["owner@vcmem.com", "team@vcmem.com"]);
+  const teamMail = () => mailer.sent.filter((entry) => /تسجيل جديد/.test(entry.subject)).at(-1)!;
+  assert.equal(mailer.sent.slice(mailCount).filter((entry) => /تسجيل جديد/.test(entry.subject)).length, 1);
+  assert.deepEqual(teamMail().to, ["owner@vcmem.com", "team@vcmem.com"]);
 
   const reset = await send('DELETE', '/api/admin/notify', undefined, adminToken);
   assert.equal(reset.statusCode, 200);
   assert.equal(reset.json().settings.source, 'env');
 
-  await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, company: 'شركة الرجوع' } });
-  assert.deepEqual(mailer.sent.at(-1)!.to, ['admin@vcmem.com']);
+  await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة الرجوع' } }, memberToken);
+  assert.deepEqual(teamMail().to, ['admin@vcmem.com']);
 });
 
 // M268 (owner, 2026-11-22): the two things the programme can build — optional tick boxes on the Success Partners form.
@@ -211,7 +240,7 @@ test('m268: the website and app choices are optional and recorded as the member 
     assert.ok(keys.indexOf(key) < keys.indexOf('ownership'), `${key} comes before the ownership line`);
   }
 
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, company: 'شركة الاختيارات', wantWebsite: '1' } });
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة الاختيارات', wantWebsite: '1' } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
   const listed = await get('/api/admin/forms', adminToken);
   const mine = (listed.json().submissions as { id: string; answers: { key: string; value: string }[] }[]).find((entry) => entry.id === sent.json().submission.id);

@@ -58,7 +58,8 @@ export function mySubmission(entry: FormSubmission): MySubmission {
 /** What one field accepts; selects accept the choice in either language (the app sends what it shows). */
 function fieldProblem(field: FormFieldDef, raw: string, optionsOf: (field: FormFieldDef) => Set<string>): string | null {
   const value = raw.trim();
-  if (!value) return field.required ? `اكتب «${field.label}» أولًا` : null;
+  // M324: a required attachment asks for the upload, not for typing.
+  if (!value) return field.required ? (field.type === 'file' ? `ارفع «${field.label}» أولًا من زر الإرفاق` : `اكتب «${field.label}» أولًا`) : null;
   if (field.type === 'agree') return value === AGREED ? null : `وافق على «${field.label}» أولًا`;
   if (field.type === 'select') return optionsOf(field).has(value) ? null : `اختر قيمة من قائمة «${field.label}»`;
   // M193: the file itself is checked against the store in submit(); here only its link shape.
@@ -122,6 +123,9 @@ export class FormsService {
       return new Set([...(field.options ?? []), ...(twin?.options ?? [])]);
     };
     for (const field of form.fields) {
+      // M324: a required attachment is asked for only where attachments can be stored at all (production and test
+      // both can); a server without the store keeps taking the form, as its own message below says.
+      if (field.type === 'file' && !this.files && !(raw[field.key] ?? '').trim()) continue;
       const problem = fieldProblem(field, raw[field.key] ?? '', optionsOf);
       // M253: the refusal names its field, so the app paints that field red and goes to it.
       if (problem) throw new RequestError('invalid_field', problem, 400, { field: field.key });

@@ -76,7 +76,8 @@ export const FORMS_SEED: FormsContent = {
       title: 'التسجيل في شركاء النجاح',
       intro:
         'سجّل مشروعك في برنامج شركاء النجاح بدون رسوم: تراجع لجنة متخصصة تسجيلك، ولا يُنشر المشروع في بنك المشاريع ولا يُعرض على الشركاء المحتملين إلا بعضوية سنوية مفعّلة.',
-      access: 'everyone',
+      // M324: the pitch file is required and an attachment needs an account, so the form does too (it was open to guests).
+      access: 'signedIn',
       once: false,
       open: true,
       closedText: 'التسجيل في البرنامج متوقف حاليًا. تابع إعلانات النادي أو راسل الإدارة.',
@@ -128,9 +129,10 @@ export const FORMS_SEED: FormsContent = {
         { key: 'summary', label: 'وصف موجز للشركة أو الفكرة أو الشراكة المقترحة', type: 'textarea', required: true },
         {
           key: 'deckFile',
-          label: 'ملف Pitch Deck أو ملخص الجدوى (اختياري): PDF أو PowerPoint أو Word أو صورة',
+          // M324 (owner, 2026-12-02: «خلّي رفع ملف العرض إجباري»): both registrations so far came without a file.
+          label: 'ملف Pitch Deck أو ملخص الجدوى: PDF أو PowerPoint أو Word أو صورة',
           type: 'file',
-          required: false,
+          required: true,
         },
         { key: 'website', label: 'الموقع الإلكتروني لشركتك أو مشروعك (اختياري)', type: 'text', required: false, latin: true },
         // M268 (owner, 2026-11-22): the two things the programme can build for the venture. Optional tick boxes; each
@@ -350,12 +352,23 @@ export const FORMS_SEED: FormsContent = {
   // v8 (M170, 2026-10-31): the non-member notice above the شركاء النجاح form.
   // v9 (M193, 2026-11-03): the pitch deck is an uploaded file (no link field, no yes/no question).
   // v11 (M291, 2026-11-29): «لقاء مع المؤسس» — ADDED to a stored v10 block, never written over it (see ensureFormsSeed).
-  version: 11,
-  updatedAt: '2026-11-29T00:00:00.000Z',
+  // v12 (M324, 2026-12-02): the شركاء النجاح pitch file is required — PATCHED into a stored block (see ensureFormsSeed).
+  version: 12,
+  updatedAt: '2026-12-02T00:00:00.000Z',
 };
 
 /** The seed versions whose stored block only lacks the forms added since: those are appended, the rest is kept. */
 const ADDITIVE_FROM = 10;
+
+/** M324: the stored شركاء النجاح form with its pitch file required (every other form and field is returned as it is). */
+function requireDeckFile(form: FormDef): FormDef {
+  if (form.key !== 'success-partners') return form;
+  return {
+    ...form,
+    access: form.access === 'everyone' ? 'signedIn' : form.access,
+    fields: form.fields.map((field) => (field.key === 'deckFile' && field.type === 'file' ? { ...field, required: true, label: field.label.replace(/\s*\(اختياري\)/u, '') } : field)),
+  };
+}
 
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
@@ -365,7 +378,10 @@ export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {})
   // has; only the forms it does not know yet are added.
   if (existing && (existing.version ?? 0) >= ADDITIVE_FROM) {
     const added = FORMS_SEED.forms.filter((form) => !existing.forms.some((entry) => entry.key === form.key));
-    await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...existing.forms, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
+    // M324: the one change v12 makes to a form the block already holds — the pitch file becomes required and its label
+    // loses the word «(اختياري)», whatever else the owner wrote there.
+    const kept = (existing.version ?? 0) >= 12 ? existing.forms : existing.forms.map(requireDeckFile);
+    await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...kept, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
     return true;
   }
   await kv.set(FORMS_CONTENT_KEY, FORMS_SEED);

@@ -105,7 +105,16 @@ test('a deck is uploaded, attached to the submission and reachable by the manage
   assert.equal((await app.inject({ method: 'GET', url: `/media/${url.split('/forms/files/')[1]}` })).statusCode, 404);
 });
 
-test('the form still goes through without any file', async () => {
+// M324 (owner, 2026-12-02: «خلّي رفع ملف العرض إجباري»): it went through without a file until now.
+test('the form is refused without its pitch file, and a guest is asked to sign in', async () => {
   const sent = await post('/api/forms/success-partners', { answers: ANSWERS }, token);
-  assert.equal(sent.statusCode, 201, sent.body);
+  assert.equal(sent.statusCode, 400, sent.body);
+  assert.equal(sent.json().error.code, 'invalid_field');
+  assert.match(sent.json().error.message as string, /ارفع/);
+  assert.equal((await post('/api/forms/success-partners', { answers: ANSWERS })).statusCode, 401);
+  const form = (await app.inject({ method: 'GET', url: '/api/forms/success-partners' })).json().form as { access: string; fields: { key: string; required: boolean; label: string }[] };
+  assert.equal(form.access, 'signedIn');
+  const field = form.fields.find((entry) => entry.key === 'deckFile');
+  assert.equal(field?.required, true);
+  assert.doesNotMatch(field?.label ?? '', /اختياري/);
 });
