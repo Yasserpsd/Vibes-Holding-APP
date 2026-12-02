@@ -124,6 +124,15 @@ export type RegistryMember = {
 
 type HiddenMark = { contactId: number; by: string; at: string };
 
+/**
+ * M327 (owner, 2026-12-02: «لو حد بعتلي طلب تواصل اقدر ادخل اشوف كل بياناته معادا واتس اب فقط يكون واقف علي قبول مني»):
+ * the rest of the requester's account as he wrote it — copied onto his request when he sends it, shown ONLY to the
+ * member he asked, wiped with a decline or a rejection like the contact kept beside it.
+ */
+export type RequesterAbout = { company: string; city: string; bio: string; memberType: 'individual' | 'company' | ''; website: string; social: string };
+/** M327: what the member who received a request reads about the requester, beside the card: his account's data, his country by name, his note. */
+export type CardAbout = RequesterAbout & { countryName: string; note: string; askedAt: string };
+
 export type IntroState = 'pending' | 'accepted' | 'declined';
 /** M308: the team's decision on a request, taken before it reaches the listed member. */
 export type IntroReview = 'waiting' | 'approved' | 'rejected';
@@ -143,6 +152,8 @@ type IntroRequest = {
   note: string;
   /** What passes from the requester IF accepted: his number, and his e-mail when he ticked it. Kept here, shown to the other side only once accepted. */
   fromContact: SharedContact;
+  /** M327: the requester's other account data, for the eyes of the member he asked. Absent on a request stored before M327. */
+  fromAbout?: RequesterAbout;
   /** What passes from the listed member (his number, his e-mail when ticked); written at the acceptance, never before. */
   toContact: SharedContact | null;
   state: IntroState;
@@ -189,7 +200,16 @@ export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
  * of the card holds the annual membership (or the honorary one). A build before M314c ignores it, and the server
  * refuses the request with a sentence.
  */
-export type CardView = { card: PublicCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean; canAsk: boolean };
+export type CardView = {
+  card: PublicCard;
+  relation: CardRelation;
+  requestId: string | null;
+  contact: SharedContact | null;
+  viaManagement: boolean;
+  canAsk: boolean;
+  /** M327: the requester's profile, only on the card of a member who asked THIS viewer (waiting or accepted); null on every other card. */
+  about: CardAbout | null;
+};
 
 export type RequestView = {
   id: string;
@@ -355,6 +375,63 @@ function contactOf(me: Me, share: ShareChoice): SharedContact {
   const whatsapp = passableNumber(me);
   const email = share.email ? me.contactEmail || (me.emailRelay ? '' : me.email) : '';
   return { ...(whatsapp ? { whatsapp } : {}), ...(email ? { email } : {}) };
+}
+
+const clip = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+/** M327: the account's other fields as the requester wrote them, read at the moment he asks. */
+function aboutOf(me: Me): RequesterAbout {
+  return {
+    company: clip(me.company, 120),
+    city: clip(me.city, 80),
+    bio: clip(me.bio, 600),
+    memberType: me.memberType === 'individual' || me.memberType === 'company' ? me.memberType : '',
+    website: clip(me.website, 200),
+    social: clip(me.social, 400),
+  };
+}
+
+// M327: a way to reach him written inside a free field (a number in the bio, a wa.me link as «the website») would
+// pass before the acceptance. Until then such a piece is cut out on the server: a chat link, an e-mail address, a
+// run of eight digits or more (Latin or Arabic-Indic, with single separators).
+const CHAT_LINK = /(?:https?:\/\/)?(?:wa\.me|(?:api|chat|web)\.whatsapp\.com|t\.me|telegram\.me)\/\S*|\b(?:whatsapp|tel|mailto|sms|tg):\S*/gi;
+const MAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
+const PHONE_LIKE = /[+＋]?[\d٠-٩۰-۹](?:[\s().\-]?[\d٠-٩۰-۹]){7,}/g;
+const REACH = [CHAT_LINK, MAIL_LIKE, PHONE_LIKE];
+const reaches = (text: string): boolean => REACH.some((shape) => text.search(shape) !== -1);
+const withoutReach = (text: string): string => REACH.reduce((kept, shape) => kept.replace(shape, '…'), text);
+
+/** M327: `open` = the request was accepted. Before it a line is read with its contact pieces cut, and a link that is one is not sent at all. */
+function aboutFor(about: RequesterAbout | undefined, open: boolean): RequesterAbout {
+  const source = about ?? { company: '', city: '', bio: '', memberType: '' as const, website: '', social: '' };
+  if (open) return { ...source };
+  return {
+    company: withoutReach(source.company),
+    city: withoutReach(source.city),
+    bio: withoutReach(source.bio),
+    memberType: source.memberType,
+    website: reaches(source.website) ? '' : source.website,
+    social: reaches(source.social) ? '' : source.social,
+  };
+}
+
+const regionNames = new Map<AppLang, Intl.DisplayNames | null>();
+/** M327: the country of a card by name, in the reader's language; '' when the code names none. */
+export function countryName(iso2: string | undefined, lang: AppLang): string {
+  // «ZZ» is the standard's own «unknown region»: it has a name, and it is not a country.
+  if (!iso2 || !/^[a-z]{2}$/i.test(iso2) || iso2.toLowerCase() === 'zz') return '';
+  if (!regionNames.has(lang)) {
+    try {
+      regionNames.set(lang, new Intl.DisplayNames([lang === 'en' ? 'en' : 'ar'], { type: 'region', fallback: 'none' }));
+    } catch {
+      regionNames.set(lang, null);
+    }
+  }
+  try {
+    return regionNames.get(lang)?.of(iso2.toUpperCase()) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 const sharedNames = (contact: SharedContact | null): string[] => [...(contact?.whatsapp ? ['whatsapp'] : []), ...(contact?.email ? ['email'] : [])];
@@ -725,19 +802,21 @@ export class DirectoryService {
     // category until he is accepted, and the contact (WhatsApp, e-mail) passes at the acceptance only.
     const card = this.card(profile, lang, photos);
     const whole = (): PublicCard => this.card(profile, lang, photos, true);
+    // M327: the requester's other data, for the member he asked only; the pieces that reach him stay cut until the acceptance.
+    const about = (request: IntroRequest): CardAbout => ({ ...aboutFor(request.fromAbout, request.state === 'accepted'), countryName: countryName(profile.country, lang), note: request.note, askedAt: request.createdAt });
     const sent = state.requests.find((entry) => entry.fromId === viewer.id && entry.toId === profile.contactId);
     // An introduction accepted the other way is what the card tells: a request of his own that was declined in
     // silence (it reads «بانتظار الرد» for good) must not hide the member he was introduced to since.
     const introduced = sent?.state !== 'accepted' && state.requests.some((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state === 'accepted');
     if (sent && !introduced) {
       const accepted = sent.state === 'accepted';
-      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact), canAsk: false };
+      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact), canAsk: false, about: null };
     }
     // M308: a request the team has not let through is not his to see — the card reads as if nobody asked.
     const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined' && reached(entry));
-    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact), canAsk: false };
-    if (received) return { card: whole(), relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false };
-    return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: askable(profile) };
+    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact), canAsk: false, about: about(received) };
+    if (received) return { card: whole(), relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false, about: about(received) };
+    return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: askable(profile), about: null };
   }
 
   /** One card by its public id; null when that member is not shown (left, hidden, lapsed, or never existed). */
@@ -789,6 +868,7 @@ export class DirectoryService {
         toCardNumber: '',
         note: input.note.trim().slice(0, NOTE_MAX),
         fromContact: contactOf(me, input.share),
+        fromAbout: aboutOf(me),
         toContact: null,
         state: 'pending',
         createdAt: new Date(now).toISOString(),
@@ -844,6 +924,7 @@ export class DirectoryService {
         request.state = 'declined';
         request.decidedAt = stamp;
         request.fromContact = {};
+        delete request.fromAbout;
       }
       return { changed: true as const, approved: approve, toId: request.toId, name: request.fromName };
     });
@@ -945,7 +1026,10 @@ export class DirectoryService {
       request.toCardNumber = me.cardNumber;
       // The note stays: it is the requester's own words and his list must read as it did while he waited.
       if (accept) request.toContact = contactOf(me, share);
-      else request.fromContact = {};
+      else {
+        request.fromContact = {};
+        delete request.fromAbout;
+      }
       return { request: structuredClone(request), changed: true };
     });
     if (!result) return false;

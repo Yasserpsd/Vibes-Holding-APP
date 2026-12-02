@@ -41,7 +41,24 @@ export type DirectoryList =
   | { locked: false; members: DirectoryCard[]; me: { listed: boolean; visible?: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
 
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
-export type CardView = { card: DirectoryCard; relation: CardRelation; requestId: string | null; contact: SharedContact | null; viaManagement: boolean; /** M314c: false = the request button is not offered on this card. */ canAsk?: boolean };
+/**
+ * M327 (owner, 2026-12-02: «لو حد بعتلي طلب تواصل اقدر ادخل اشوف كل بياناته معادا واتس اب فقط»): the requester's
+ * profile as the member he asked reads it — the rest of his account, his country by name, his note. The server
+ * sends it only on the card of a member who asked THIS account, and cuts every way to reach him out of it until
+ * the acceptance (the number itself is in `contact`, null before it).
+ */
+export type CardAbout = { company: string; city: string; bio: string; memberType: 'individual' | 'company' | ''; website: string; social: string; countryName: string; note: string; askedAt: string };
+export type CardView = {
+  card: DirectoryCard;
+  relation: CardRelation;
+  requestId: string | null;
+  contact: SharedContact | null;
+  viaManagement: boolean;
+  /** M314c: false = the request button is not offered on this card. */
+  canAsk?: boolean;
+  /** M327: absent on an older server; null on every card that is not a requester's. */
+  about?: CardAbout | null;
+};
 export type CardAnswer = DirectoryLock | ({ locked: false } & CardView);
 /** What a scanned QR opens; `self` = the member scanned his own code. */
 export type ScannedAnswer = DirectoryLock | { locked: false; self: true } | ({ locked: false; self: false } & CardView);

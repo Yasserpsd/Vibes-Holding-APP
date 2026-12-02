@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client';
 import type { CardAnswer, ScannedAnswer } from '@/api/directory';
 import { AppButton } from '@/components/AppButton';
 import { IntroAction, MemberCard } from '@/components/directory/DirectoryParts';
+import { RequesterProfile } from '@/components/directory/RequesterProfile';
 import { LockedNotice } from '@/components/LockedNotice';
 import { FadeInView } from '@/components/motion';
 import { Notice } from '@/components/Notice';
@@ -50,6 +51,17 @@ export function CardPage({ answer, loading, error, onRetry, scanned = false }: P
       <Screen title={t('directory.card.title')}>
         <Notice tone="info" text={t('directory.card.self')} />
         <AppButton label={t('directory.myCard')} icon="qr-code-outline" onPress={() => router.replace('/directory/me' as Href)} />
+      </Screen>
+    );
+  }
+
+  // M327: a member who asked THIS account opens as his whole profile, with the answer on the same page.
+  if (answer.about && (answer.relation === 'incoming' || answer.relation === 'accepted')) {
+    const leave = () => (router.canGoBack() ? router.back() : router.replace('/directory/requests' as Href));
+    return (
+      <Screen title={t('directory.profile.title')} photo={false}>
+        <RequesterProfile view={answer} about={answer.about} onDeclined={leave} />
+        {scanned ? toDirectory : null}
       </Screen>
     );
   }

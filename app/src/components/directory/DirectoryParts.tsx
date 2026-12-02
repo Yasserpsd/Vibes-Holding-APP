@@ -189,8 +189,12 @@ export function sharedWords(mine: MyDirectory | undefined): string {
   return words.join(t('directory.share.and'));
 }
 
-/** Accept or decline with one confirmation that says exactly what will pass. `after` runs once the server answered. */
-export function useDecide(after?: () => void) {
+/**
+ * Accept or decline with one confirmation that says exactly what will pass. `after` runs once the server answered
+ * and the lists were read again; `onDeclined` (M327) runs right after a decline, BEFORE that read — the requester's
+ * profile closes itself there, so it never redraws as a card of a stranger.
+ */
+export function useDecide(after?: () => void, onDeclined?: () => void) {
   const refresh = useDirectoryRefresh();
   const mine = useMyDirectory(true);
   const [busy, setBusy] = useState(false);
@@ -201,6 +205,7 @@ export function useDecide(after?: () => void) {
     setError(null);
     try {
       await directoryApi.decide(id, accept);
+      if (!accept) onDeclined?.();
       await refresh();
       after?.();
     } catch (failure) {

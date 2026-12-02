@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
@@ -5,7 +6,7 @@ import { Text, View } from 'react-native';
 import { useIntroRequests, type IntroRequest } from '@/api/directory';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
-import { ContactActions, useDecide } from '@/components/directory/DirectoryParts';
+import { ContactActions, MemberFace, useDecide, VipBadge } from '@/components/directory/DirectoryParts';
 import { GlassCard } from '@/components/lux';
 import { LockedNotice } from '@/components/LockedNotice';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
@@ -13,7 +14,7 @@ import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { t } from '@/i18n';
-import { textStart } from '@/i18n/direction';
+import { chevronForward, textStart } from '@/i18n/direction';
 import { formatArabicDate } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
@@ -85,7 +86,9 @@ function RequestCard({ request, onOpen, children }: { request: IntroRequest; onO
   const accepted = request.state === 'accepted';
   const head = (
     <View style={styles.head}>
+      <MemberFace card={request.member} size={52} />
       <View style={styles.headText}>
+        {request.member.vip ? <VipBadge /> : null}
         <Text style={styles.name} numberOfLines={1}>
           {request.member.name}
         </Text>
@@ -109,6 +112,14 @@ function RequestCard({ request, onOpen, children }: { request: IntroRequest; onO
       )}
       {request.note ? <Text style={styles.note}>{`«${request.note}»`}</Text> : null}
       <Text style={styles.date}>{formatArabicDate(request.createdAt.slice(0, 10))}</Text>
+      {/* M327: the way into the requester's whole profile, in plain sight on every request that reached the member. */}
+      {onOpen && request.direction === 'incoming' ? (
+        <PressScale onPress={onOpen} style={styles.profileLink} accessibilityRole="button" accessibilityLabel={`${t('directory.profile.open')}: ${request.member.name}`}>
+          <Ionicons name="person-circle-outline" size={18} color={colors.goldLightText} />
+          <Text style={styles.profileLinkText}>{t('directory.profile.open')}</Text>
+          <Ionicons name={chevronForward()} size={16} color={colors.goldLightText} />
+        </PressScale>
+      ) : null}
       {children}
     </GlassCard>
   );
@@ -130,4 +141,6 @@ const styles = themedStyles(() => ({
   date: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
   row: { flexDirection: 'row', gap: spacing.sm },
   rowButton: { flex: 1 },
+  profileLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.md, borderWidth: 1, borderColor: colors.borderGoldSoft, backgroundColor: colors.goldFaint },
+  profileLinkText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.goldLightText, textAlign: textStart },
 }));
