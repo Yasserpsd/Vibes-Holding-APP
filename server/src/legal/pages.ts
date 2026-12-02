@@ -13,7 +13,7 @@
 export type PageLang = 'ar' | 'en';
 
 const BRAND_GOLD = '#C9A227';
-const EFFECTIVE_DATE = '2026-10-16';
+const EFFECTIVE_DATE = '2026-12-02';
 const PRIVACY_EFFECTIVE_DATE = '2026-11-10';
 const CONTACT_EMAIL = 'info@vibesholding.com';
 
@@ -153,6 +153,9 @@ export function termsPage(lang?: PageLang): string {
 <h2>حدود المسؤولية</h2>
 <p>المحتوى وفرص الشراكات المعروضة في التطبيق لا تمثل نصيحة استثمارية، وأي قرار تتخذه بناءً عليها مسؤوليتك. أي تقييمات أو أرقام معروضة معلومات تعريفية وليست عرضًا تعاقديًا أو ضمانًا لعوائد.</p>
 
+<h2>الذمة المالية</h2>
+<p>تحصل Vibes Ventures على حصة ملكية لا تقل عن 10% في الشركات التي تتم الشراكة فيها عبر نادي المستثمرين®، دون تقاضي أي رسوم مالية أو غيرها. وتبقى هذه الحصة في ذمتك حتى نقل ملكيتها رسميًا إلى Vibes Ventures، ويحق لها المطالبة بها.</p>
+
 <h2>التواصل</h2>
 <p>للاستفسارات: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>. راجع أيضًا <a href="/legal/privacy${q}">سياسة الخصوصية</a>.</p>`;
   const en = (h: 'h1' | 'h2') => `
@@ -164,6 +167,8 @@ export function termsPage(lang?: PageLang): string {
 <li>Some in-app services are paid through a payment provider; the club's team contacts you to deliver them.</li>
 <li>Misuse, unauthorized access and impersonation are prohibited; violating accounts may be suspended.</li>
 </ul>
+<h3>Financial Obligation</h3>
+<p>Vibes Ventures receives an equity stake of at least 10% in companies where partnerships are formed through Investors Club®, without charging any monetary or other fees. This stake remains your obligation until ownership is formally transferred to Vibes Ventures, which retains the right to claim it.</p>
 <p>Contact: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> — see also the <a href="/legal/privacy${q}">privacy policy</a>.</p>`;
   return articlePage({ title: lang === 'en' ? 'Terms of Use — Investors Club' : 'شروط الاستخدام — نادي المستثمرين', body: compose(lang, ar, en), lang });
 }

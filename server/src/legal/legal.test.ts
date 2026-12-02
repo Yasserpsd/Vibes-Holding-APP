@@ -39,6 +39,9 @@ test('legal pages are public Arabic HTML and declare the first-party analytics',
   assert.ok(!privacy.body.includes('ولا نشاركها لأغراض إعلانية'));
   const terms = await app.inject({ method: 'GET', url: '/legal/terms' });
   assert.ok(terms.body.includes('ضمانًا لعوائد'));
+  // M320: the owner's financial obligation paragraph, in both languages of the combined page.
+  assert.ok(terms.body.includes('الذمة المالية') && terms.body.includes('وتبقى هذه الحصة في ذمتك'));
+  assert.ok(terms.body.includes('Financial Obligation') && terms.body.includes('at least 10%'));
 });
 
 test('the store settings fall back to the server-hosted legal pages', async () => {
