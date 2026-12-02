@@ -4,19 +4,18 @@ import type { ComponentProps } from 'react';
 import { Image, Text, View } from 'react-native';
 
 import { useAppImages } from '@/api/images';
-import { useAuth } from '@/auth/AuthProvider';
 import { EmblemWatermark, GlassCard, GoldGradient } from '@/components/lux';
 import { FadeInView, PressScale } from '@/components/motion';
 import { t } from '@/i18n';
-import { chevronForward, textStart } from '@/i18n/direction';
+import { chevronForward } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
-import { colors, fonts, gradients, radii, spacing, typography } from '@/theme/tokens';
+import { colors, fonts, gradients, radii, spacing } from '@/theme/tokens';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-type Door = { title: string; text: string; photo?: string; icon: IoniconName; route: Href };
+type Door = { title: string; photo?: string; icon: IoniconName; route: Href };
 
-/** The picture a tile asks for: wide enough for half a phone at 3x, and for the lone tile's side picture. */
+/** The picture a tile asks for: wide enough for half a phone at 3x. */
 const PHOTO_WIDTH = 360;
 
 /**
@@ -25,34 +24,29 @@ const PHOTO_WIDTH = 360;
  * portrait and «دليل الأعضاء» — each a picture with its button under it. They replace the two plain rows of M291
  * and M295.
  *
- * The same request: «دليل الأعضاء… خليه فقط للأعضاء المشتركين». A guest or an account without an active membership
- * gets NO door to the directory, so he sees the founder's tile alone, laid wide (the picture beside the words).
+ * The same request: «دليل الأعضاء… خليه فقط للأعضاء المشتركين» — the directory itself stays the annual members'.
+ * M329 (owner, 2026-12-03: «دليل الأعضاء يظهر لغير المشترك زي ما العضو شايفه بالظبط… بس ما يفتحلوش الأعضاء»): the
+ * HOME is now the same for everyone — a guest and an account without a membership see the two tiles too. What the
+ * directory's tile opens for them is the locked page (components/directory/LockedDirectory.tsx): the page's shape
+ * under a blur, no member in it (the server sends them none), and the way to subscribe.
  *
  * The pictures are the dashboard's photo slots `home.tile.founder` and `home.tile.directory` (server-driven, like
  * every picture since M270). While a slot is empty the tile stands on the club emblem and its own icon.
  */
 export function HomeDoorTiles() {
   const router = useRouter();
-  const { me } = useAuth();
   const images = useAppImages().data?.images;
-  const member = me?.membership.status === 'active';
 
-  const founder: Door = { title: t('founder.title'), text: t('founder.cardText'), photo: images?.['home.tile.founder'], icon: 'person', route: '/founder' as Href };
-  const directory: Door = { title: t('directory.title'), text: t('directory.homeText'), photo: images?.['home.tile.directory'], icon: 'people', route: '/directory' as Href };
+  const founder: Door = { title: t('founder.title'), photo: images?.['home.tile.founder'], icon: 'person', route: '/founder' as Href };
+  const directory: Door = { title: t('directory.title'), photo: images?.['home.tile.directory'], icon: 'people', route: '/directory' as Href };
   const open = (door: Door) => () => router.push(door.route);
 
   return (
     <FadeInView delay={160}>
-      {/* Keyed apart: a membership that starts or ends swaps the layout, and morphing one into the other in place
-          breaks Android's view mounting (the same care as the photo below). */}
-      {member ? (
-        <View key="pair" style={styles.pair}>
-          <Tile door={founder} onPress={open(founder)} />
-          <Tile door={directory} onPress={open(directory)} />
-        </View>
-      ) : (
-        <WideTile key="lone" door={founder} onPress={open(founder)} />
-      )}
+      <View style={styles.pair}>
+        <Tile door={founder} onPress={open(founder)} />
+        <Tile door={directory} onPress={open(directory)} />
+      </View>
     </FadeInView>
   );
 }
@@ -102,24 +96,6 @@ function Tile({ door, onPress }: { door: Door; onPress: () => void }) {
   );
 }
 
-function WideTile({ door, onPress }: { door: Door; onPress: () => void }) {
-  return (
-    <PressScale onPress={onPress} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={door.title} wrapStyle={styles.lone}>
-      <GlassCard golden radius={radii.xl} style={styles.wide}>
-        <View style={styles.side}>
-          <Picture door={door} iconSize={26} />
-        </View>
-        <View style={styles.words}>
-          <Text style={styles.text} numberOfLines={3}>
-            {door.text}
-          </Text>
-          <TileButton title={door.title} />
-        </View>
-      </GlassCard>
-    </PressScale>
-  );
-}
-
 const styles = themedStyles(() => ({
   pair: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
   cell: { flex: 1 },
@@ -134,9 +110,4 @@ const styles = themedStyles(() => ({
   foot: { padding: spacing.sm },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 42, paddingHorizontal: spacing.sm, borderRadius: radii.pill, overflow: 'hidden' },
   buttonText: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 14, lineHeight: 22, color: colors.goldInk, textAlign: 'center' },
-  lone: { marginTop: spacing.sm },
-  wide: { flexDirection: 'row', alignItems: 'stretch' },
-  side: { width: 118, minHeight: 138, backgroundColor: colors.surfaceElevated },
-  words: { flex: 1, justifyContent: 'center', gap: spacing.sm, padding: spacing.md },
-  text: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
 }));

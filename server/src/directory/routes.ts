@@ -58,7 +58,8 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
     guard(async (request, reply) => {
       const me = await reader(request, reply);
       if (me === false) return;
-      if (!service.canBrowse(me)) return { ...locked(me), members: [] };
+      // M329: the locked page draws blurred stand-ins — library faces, the same for everyone, never a member's.
+      if (!service.canBrowse(me)) return { ...locked(me), members: [], preview: service.lockedPreview() };
       const filters = browseSchema.safeParse(request.query);
       await service.sync(me);
       const lang = langOf(request);

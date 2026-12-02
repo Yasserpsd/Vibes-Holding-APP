@@ -229,7 +229,9 @@ test('m295: a guest and an account without a membership get a locked answer with
   for (const viewer of [null, 'n'] as const) {
     const reason = viewer ? 'membership' : 'guest';
     const list = await as(viewer, 'GET', '/api/directory?q=سلمان');
-    assert.deepEqual(list.json(), { locked: true, reason, members: [] });
+    // M329: plus the fixed library faces the locked page blurs (m329.directory-preview.test.ts reads them).
+    assert.deepEqual(list.json(), { locked: true, reason, members: [], preview: list.json().preview });
+    assert.ok(!list.body.includes('سلمان'));
     // A real card id, a real QR token and a wrong one all read the same: the lock, and nothing else.
     for (const url of [`/api/directory/members/${id}`, `/api/directory/card/${token}`, `/api/directory/card/${'0'.repeat(32)}`]) {
       const answer = await as(viewer, 'GET', url);

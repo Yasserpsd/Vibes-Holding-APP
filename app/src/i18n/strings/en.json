@@ -1119,6 +1119,7 @@
   "directory.emptySearch": "No members match your search.",
   "directory.locked.guest": "The members directory is for club members. Sign in and subscribe to meet the members and request contact.",
   "directory.locked.membership": "The members directory is for members with an annual membership. Subscribe to meet the members and request contact.",
+  "directory.locked.notice": "This service is available to club members with an annual membership only. Subscribe to meet the members and request to connect with them.",
   "directory.teaser.title": "Relationships are your real capital",
   "directory.teaser.point1": "Entrepreneurs and investors who chose to appear and connect",
   "directory.teaser.point2": "A contact request in one tap, and a QR contact card for meetups",

@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -8,10 +7,8 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { Chip } from '@/components/Chip';
 import { DirectoryNotice, MemberTile } from '@/components/directory/DirectoryParts';
+import { LockedDirectory } from '@/components/directory/LockedDirectory';
 import { FormField } from '@/components/FormField';
-import { GlassCard } from '@/components/lux';
-import { LockedNotice } from '@/components/LockedNotice';
-import { FadeInView } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
@@ -19,12 +16,10 @@ import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { useDebounced } from '@/lib/useDebounced';
 import { themedStyles } from '@/theme/styles';
-import { colors, fonts, spacing, typography } from '@/theme/tokens';
+import { colors, spacing, typography } from '@/theme/tokens';
 
 /** M315: the grid draws pictures, so it opens with this many tiles and grows by the same step on «عرض المزيد». */
 const PAGE = 40;
-
-const TEASER: StringKey[] = ['directory.teaser.point1', 'directory.teaser.point2', 'directory.teaser.point3'];
 
 /** M309: one category at a time; '' = all. The keys are the account's persona keys. */
 const FILTERS: { key: string; label: StringKey }[] = [
@@ -35,8 +30,9 @@ const FILTERS: { key: string; label: StringKey }[] = [
 ];
 
 /**
- * M295 «دليل الأعضاء»: the members who chose to appear, with a search. A guest or an account without an active
- * membership sees the teaser only — the server sends them no member at all.
+ * M295 «دليل الأعضاء»: the members who chose to appear, with a search. A guest or an account without the annual
+ * membership gets the locked page — the server sends them no member at all (M329: the page's shape under a blur,
+ * then the notice and the way to subscribe; before it, a teaser card).
  * M308: a card here is the name and the category only, so the search is by those and the interest chips are gone.
  */
 export default function DirectoryScreen() {
@@ -60,19 +56,7 @@ export default function DirectoryScreen() {
   if (data.locked) {
     return (
       <Screen title={t('directory.title')} subtitle={t('directory.subtitle')}>
-        <FadeInView offset={10}>
-          <GlassCard style={styles.teaser}>
-            <Text style={styles.teaserTitle}>{t('directory.teaser.title')}</Text>
-            {TEASER.map((key) => (
-              <View key={key} style={styles.point}>
-                <Ionicons name="checkmark-circle-outline" size={18} color={colors.goldLightText} />
-                <Text style={styles.pointText}>{t(key)}</Text>
-              </View>
-            ))}
-          </GlassCard>
-        </FadeInView>
-        <LockedNotice text={t(data.reason === 'guest' ? 'directory.locked.guest' : 'directory.locked.membership')} guest={data.reason === 'guest'} />
-        <AppButton label={t('account.benefits')} variant="outline" icon="ribbon-outline" onPress={() => router.push('/membership')} />
+        <LockedDirectory reason={data.reason} faces={data.preview?.faces ?? []} />
       </Screen>
     );
   }
@@ -143,10 +127,6 @@ export default function DirectoryScreen() {
 }
 
 const styles = themedStyles(() => ({
-  teaser: { gap: spacing.sm, padding: spacing.md },
-  teaserTitle: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 28, color: colors.goldLightText, textAlign: textStart },
-  point: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  pointText: { ...typography.body, color: colors.textPrimary, textAlign: textStart, flex: 1 },
   top: { flexDirection: 'row', gap: spacing.sm },
   topButton: { flex: 1 },
   filters: { gap: spacing.xs, paddingVertical: spacing.xs },

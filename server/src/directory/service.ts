@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 
 import { RequestError } from '../auth/guard.js';
 import { nameRuleIssue } from '../auth/name.js';
-import { countryOfPhone, flagUrl } from '../avatars/library.js';
+import { countryOfPhone, flagUrl, previewFaces } from '../avatars/library.js';
 import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
@@ -607,6 +607,14 @@ export class DirectoryService {
     // the annual membership running now opens the directory, its requests and every contact; the honorary members
     // keep the access they had. A Success Partners membership or none at all reads the lock (the membership upsell).
     return Boolean(me && me.membership.status === 'active' && (me.membership.kind === 'annual' || me.membership.kind === 'honorary'));
+  }
+
+  /**
+   * M329: what the locked page may draw — library faces only (avatars/library.ts `previewFaces`), the small copies.
+   * Nothing here is read from the directory: no member, no name, no count.
+   */
+  lockedPreview(): { faces: string[] } {
+    return { faces: previewFaces().map((id) => `${this.deps.publicUrl}/avatars/thumb/${id}.webp`) };
   }
 
   private shown(state: State, profile: Profile, now: number): boolean {

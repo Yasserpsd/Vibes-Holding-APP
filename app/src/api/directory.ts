@@ -35,9 +35,14 @@ export type SharedContact = { whatsapp?: string; email?: string };
 
 /** A guest (`guest`) or an account without an active membership (`membership`): no member is in the answer. */
 export type DirectoryLock = { locked: true; reason: 'guest' | 'membership' };
+/**
+ * M329: what the locked page draws under its blur — faces of the server's picture library, the same for everyone
+ * and never a member's. Absent on an older server (the page then draws plain silhouettes).
+ */
+export type DirectoryPreview = { faces: string[] };
 
 export type DirectoryList =
-  | (DirectoryLock & { members: [] })
+  | (DirectoryLock & { members: []; preview?: DirectoryPreview })
   | { locked: false; members: DirectoryCard[]; me: { listed: boolean; visible?: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
 
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';

@@ -33,6 +33,19 @@ export const isLibraryAvatar = (id: string): boolean => avatarLibrary().some((it
 /** Whether a face belongs to the women's sheets. */
 export const isWomanAvatar = (id: string): boolean => avatarLibrary().some((item) => item.id === id && item.woman === true);
 
+/**
+ * M329 (owner, 2026-12-03: «يشوف صفحة الدليل… بس كلها مطموسة»): the faces the LOCKED directory page draws under its
+ * blur for a visitor without the annual membership. A fixed pick of the library — the same for everyone, whoever
+ * is in the directory and however many — so it says nothing about any member (not even how many there are).
+ */
+export function previewFaces(): string[] {
+  const library = avatarLibrary();
+  const of = (woman: boolean, count: number) => library.filter((item) => item.group === 'gulf' && (item.woman === true) === woman).slice(0, count).map((item) => item.id);
+  const [men, women] = [of(false, 6), of(true, 2)];
+  // Laid so the two women's faces do not sit side by side in the two-column grid.
+  return [...men.slice(0, 2), ...women.slice(0, 1), ...men.slice(2, 5), ...women.slice(1), ...men.slice(5)];
+}
+
 /** The picture file of a library face; null for an unknown id. */
 export function readLibraryAvatar(id: string, thumb = false): Buffer | null {
   if (!isLibraryAvatar(id)) return null;

@@ -466,8 +466,9 @@ export default function HomeScreen() {
       {/* M261 (owner): the membership's benefits, out in the open — a card per group, the page one tap away. */}
       <MembershipBenefitsBlock />
 
-      {/* M291 + M295, redrawn by M308 (owner, 2026-11-30): two picture tiles side by side — «لقاء مع المؤسس» for
-          every visitor, «دليل الأعضاء» for a member with an active membership only (anyone else gets no door to it). */}
+      {/* M291 + M295, redrawn by M308 (owner, 2026-11-30): two picture tiles side by side — «لقاء مع المؤسس» and
+          «دليل الأعضاء». M329 (owner, 2026-12-03): both for every visitor; without the annual membership the
+          directory's tile opens its locked, blurred page. */}
       <HomeDoorTiles />
 
       {/* M176 (owner): the news moved a little lower and became a moving carousel with the live price strip. */}

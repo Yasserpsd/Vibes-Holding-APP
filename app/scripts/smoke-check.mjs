@@ -381,10 +381,24 @@ async function runCheck() {
     const { nodes } = await waitFor('the home', (seen) => home(seen), 120);
     // M291: the home's door to «لقاء مع المؤسس» sits under the membership cards.
     const card = await scrollTo(`the home card «${ar['founder.title']}»`, (seen) => written(seen, ar['founder.title'], pkg), 10);
-    // M308: the directory is for members with an active membership. This account has none yet, so its home shows
-    // the founder's tile alone — a member's home draws «دليل الأعضاء» beside it (step 8 looks for it there).
-    if (has(card.nodes, ar['directory.title'], pkg)) throw new StepFailed(`a non-member's home shows a door to «${ar['directory.title']}»: ${shown(card.nodes, pkg)}`);
-    return `home on screen, no gate: ${shown(nodes, pkg).slice(0, 200)} … and after scrolling the card «${ar['founder.title']}» ${size(card.found)}, with no door to «${ar['directory.title']}» for this non-member`;
+    // M329 (owner, 2026-12-03): the home is the same for everyone — this account has no membership yet and still
+    // sees «دليل الأعضاء» beside the founder's tile (M308 hid it). What the tile opens for it is the locked page.
+    if (!has(card.nodes, ar['directory.title'], pkg)) throw new StepFailed(`a non-member's home shows no «${ar['directory.title']}» tile beside «${ar['founder.title']}»: ${shown(card.nodes, pkg)}`);
+    // …and what that tile opens for it: the locked page. Its notice and its subscribe button are DRAWN; nothing of
+    // the member's page is in the tree (the search, «بطاقتي», a card) — the blurred part is hidden from it and the
+    // server sent no member; the button opens the app's own subscribe popup, and the page stays under it.
+    link('directory');
+    const lockedPage = await waitFor(`the locked «${ar['directory.title']}» page with its notice`, (seen) => written(seen, ar['directory.locked.notice'], pkg), 90);
+    for (const key of ['directory.search', 'directory.myCard', 'directory.requests.title', 'directory.filter.all']) {
+      if (has(lockedPage.nodes, ar[key], pkg)) throw new StepFailed(`the locked directory shows «${ar[key]}» to a non-member: ${shown(lockedPage.nodes, pkg)}`);
+    }
+    const subscribe = written(lockedPage.nodes, ar['gate.subscribe'], pkg);
+    if (!subscribe) throw new StepFailed(`the locked directory draws no «${ar['gate.subscribe']}» button: ${shown(lockedPage.nodes, pkg)}`);
+    tap(subscribe);
+    const popup = await waitFor(`the subscribe popup «${ar['gate.popupTitle']}»`, (seen) => written(seen, ar['gate.popupTitle'], pkg), 30);
+    const later = find(popup.nodes, ar['gate.later'], pkg);
+    if (later) tap(later);
+    return `home on screen, no gate: ${shown(nodes, pkg).slice(0, 200)} … and after scrolling the card «${ar['founder.title']}» ${size(card.found)}, with «${ar['directory.title']}» beside it for this non-member; its page is locked — the notice ${size(lockedPage.found)}, «${ar['gate.subscribe']}» ${size(subscribe)} → the subscribe popup`;
   }, ['2']);
 
   await step('4 management message from a cold start', async () => {
