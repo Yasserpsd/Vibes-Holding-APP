@@ -706,8 +706,11 @@ async function runCheck() {
       if (his.contact.email) throw new StepFailed('an e-mail passed though nobody ticked it');
 
       link(`directory/card/${helper.cardToken}`);
-      await waitFor(`his card by its QR link with «${D('card.accepted')}», his job «${helper.jobTitle}» and «${D('requests.whatsapp')}»`, (nodes) => (written(nodes, helper.name, pkg) && has(nodes, D('card.accepted'), pkg) && has(nodes, helper.jobTitle, pkg) ? written(nodes, D('requests.whatsapp'), pkg) : null), 40);
-      return `home tile «${D('title')}» ${size(tile.found)} · «بطاقتي»: line «${line}», «${D('me.numberNote')}» ${size(note)} in sight above «${D('me.save')}», saved → QR ${size(qr.found)} · list → «${helper.name}» → «${D('card.ask')}» → «${D('ask.done')}» · team gate: nothing reached the member until the dashboard approved, both ways · silent decline: still «${D('requests.pending')}» · dialog «${passes}» → «${D('requests.accepted')}» + «${D('requests.whatsapp')}» ${size(after.found)}; the helper received ${his.contact.whatsapp} and no e-mail · name and category only before the introduction, the job «${helper.jobTitle}» after it · QR link → «${D('card.accepted')}»${notes.length ? ` [${notes.join('; ')}]` : ''}`;
+      // M327: he asked this account and it accepted, so his card is now the page «ملف صاحب الطلب» — his name, his job
+      // and «تم القبول» on the hero, and lower on the page «تم قبول التواصل بينكما.» above «مراسلة على واتساب».
+      await waitFor(`his page «${D('profile.title')}» by its QR link with «${D('requests.accepted')}» and his job «${helper.jobTitle}»`, (nodes) => (has(nodes, D('profile.title'), pkg) && has(nodes, helper.name, pkg) && has(nodes, helper.jobTitle, pkg) ? written(nodes, D('requests.accepted'), pkg) : null), 40);
+      await reach(`«${D('card.accepted')}» above «${D('requests.whatsapp')}» on his page`, (nodes) => (has(nodes, D('card.accepted'), pkg) ? written(nodes, D('requests.whatsapp'), pkg) : null), 12);
+      return `home tile «${D('title')}» ${size(tile.found)} · «بطاقتي»: line «${line}», «${D('me.numberNote')}» ${size(note)} in sight above «${D('me.save')}», saved → QR ${size(qr.found)} · list → «${helper.name}» → «${D('card.ask')}» → «${D('ask.done')}» · team gate: nothing reached the member until the dashboard approved, both ways · silent decline: still «${D('requests.pending')}» · dialog «${passes}» → «${D('requests.accepted')}» + «${D('requests.whatsapp')}» ${size(after.found)}; the helper received ${his.contact.whatsapp} and no e-mail · name and category only before the introduction, the job «${helper.jobTitle}» after it · QR link → «${D('profile.title')}» with «${D('card.accepted')}» and «${D('requests.whatsapp')}»${notes.length ? ` [${notes.join('; ')}]` : ''}`;
     },
     ['2'],
   );
