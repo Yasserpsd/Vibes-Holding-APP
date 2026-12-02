@@ -956,6 +956,8 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
       }
       const created = await personaRequests.create(me, auth.session.uuid, body.persona, body.note, langOf(request));
       notices?.received(fromPersona(created), { email: me.email, contactEmail: me.contactEmail, name: me.name, lang: langOf(request) });
+      // M322: the team is mailed the request it must decide (this event had no mail).
+      notifier?.personaChangeRequested({ id: created.id, name: me.name, phone: me.phone, email: me.email, fromLabel: me.personaLabel, title: fromPersona(created).title, note: created.note });
       return reply.code(201).send({ request: toMyPersonaRequest(created) });
     }),
   );

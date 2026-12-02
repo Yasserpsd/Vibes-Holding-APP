@@ -965,6 +965,12 @@ export class DirectoryService {
     return true;
   }
 
+  /** M322: how many contact requests still wait for the team's own decision (the dashboard's counter; no registry call). */
+  async waitingReviews(): Promise<number> {
+    const state = await this.load();
+    return state.requests.filter((request) => reviewOf(request) === 'waiting' && request.state === 'pending').length;
+  }
+
   /** The dashboard: who is listed, and every request with its state. Names of ticks only — the details stay in the member's own sheet. */
   async adminList(now = Date.now()): Promise<AdminDirectory> {
     const { state, registry } = await this.read();

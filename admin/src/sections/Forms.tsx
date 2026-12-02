@@ -4,8 +4,15 @@ import { api, type FormSubmission, type NotifySettings, type RequestStatus } fro
 import { formatDateTime, formatNumber } from '../format';
 import { Async, Chips, DataTable, MemberLink, Pill, SearchBox, SectionHead, messageOf, sessionOver, useLoad, useShell } from '../ui';
 import { RequestStatusControl } from './Lists';
+import { SuccessPartnersBlock } from './SuccessPartners';
 
 type Stage = '' | 'waiting' | 'handled';
+
+/** The Success Partners form: its registrations live in a page of their own (M322). */
+const SUCCESS_FORM = 'success-partners';
+/** M193: an uploaded attachment (the pitch deck) is stored as a link under /forms/files/. */
+const FILE_LINK = /^https?:\/\/[^\s]+\/forms\/files\//;
+const fileOf = (row: FormSubmission): string | null => row.answers.find((answer) => FILE_LINK.test(answer.value))?.value ?? null;
 
 /**
  * M16 «نماذج التسجيل»: the in-app registration forms (شركاء النجاح, الورشة…) land here, and the
@@ -14,8 +21,12 @@ type Stage = '' | 'waiting' | 'handled';
  * leads it, one row per registration with the form under the name and the phone over the mail; the form is picked
  * from a menu (the row of chips ran off the page), a search finds a name or a number, and the mail settings fold
  * away under the list.
+ * M322 (owner, 2026-12-02: «مش شايف فين الملف PDF» and «شركاء النجاح عايزها تطلع برا لوحدها»): the Success Partners
+ * registrations are a page of their own (`scope="success"`), every row says in a column of its own whether a pitch
+ * file came with it and opens it with one button, and the partners and their projects sit under the list.
  */
-export function Forms() {
+export function Forms({ scope, stamp }: { scope: 'success' | 'others'; stamp: number }) {
+  const success = scope === 'success';
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.formSubmissions(), []);
   const [formKey, setFormKey] = useState('');
@@ -23,7 +34,8 @@ export function Forms() {
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const all = state.data?.submissions ?? [];
+  const all = (state.data?.submissions ?? []).filter((row) => (row.formKey === SUCCESS_FORM) === success);
+  const forms = (state.data?.forms ?? []).filter((form) => form.key !== SUCCESS_FORM);
   const waiting = all.filter((row) => !row.handled).length;
   const inForm = formKey ? all.filter((row) => row.formKey === formKey) : all;
   const words = query.trim().toLowerCase();
@@ -66,8 +78,12 @@ export function Forms() {
 
   return (
     <>
-      <SectionHead title="نماذج التسجيل" hint={state.data ? `بانتظار المعالجة: ${formatNumber(waiting)}` : undefined} onReload={state.reload} busy={state.loading} />
-      <p className="muted">كل صف تسجيل أُرسل من نموذج داخل التطبيق. ما ينتظر المعالجة يظهر أولًا، وبعد التواصل مع صاحب التسجيل غيّر حالته.</p>
+      <SectionHead title={success ? 'شركاء النجاح' : 'نماذج التسجيل'} hint={state.data ? `بانتظار المعالجة: ${formatNumber(waiting)}` : undefined} onReload={state.reload} busy={state.loading} />
+      {success ? (
+        <p className="muted">كل صف مشروع قدّمه صاحبه من نموذج «شركاء النجاح» داخل التطبيق. عمود «ملف العرض» يفتح الملف الذي رفعه، وإن لم يرفع ملفًا يظهر ذلك في العمود نفسه.</p>
+      ) : (
+        <p className="muted">كل صف تسجيل أُرسل من نموذج داخل التطبيق. ما ينتظر المعالجة يظهر أولًا، وبعد التواصل مع صاحب التسجيل غيّر حالته. تسجيلات «شركاء النجاح» في قسمها الخاص.</p>
+      )}
       <div className="filters">
         <Chips<Stage>
           label="الحالة"
@@ -80,17 +96,19 @@ export function Forms() {
           ]}
         />
         <div className="row start wrap">
+          {success ? null : (
           <label className="inline-select">
             <span>النموذج</span>
             <select value={formKey} onChange={(event) => setFormKey(event.target.value)}>
               <option value="">كل النماذج</option>
-              {(state.data?.forms ?? []).map((form) => (
+              {forms.map((form) => (
                 <option key={form.key} value={form.key}>
                   {`${form.title} (${formatNumber(countOf(form.key))})`}
                 </option>
               ))}
             </select>
           </label>
+          )}
           <SearchBox value={query} onChange={setQuery} placeholder="بحث بالاسم أو الجوال أو البريد" />
         </div>
       </div>
@@ -138,7 +156,7 @@ export function Forms() {
                           <li key={answer.key}>
                             <strong>{answer.label}:</strong>{' '}
                             {/* M193: an uploaded attachment (the pitch deck) opens from here. */}
-                            {/^https?:\/\/[^\s]+\/forms\/files\//.test(answer.value) ? (
+                            {FILE_LINK.test(answer.value) ? (
                               <a href={answer.value} target="_blank" rel="noreferrer">
                                 فتح الملف المرفق
                               </a>
@@ -150,6 +168,20 @@ export function Forms() {
                     </ul>
                   </details>
                 ),
+              },
+              {
+                key: 'file',
+                label: 'ملف العرض',
+                cell: (row) => {
+                  const link = fileOf(row);
+                  return link ? (
+                    <a className="file-open" href={link} target="_blank" rel="noreferrer">
+                      فتح ملف العرض (PDF)
+                    </a>
+                  ) : (
+                    <span className="muted">لم يُرفق ملف</span>
+                  );
+                },
               },
               { key: 'at', label: 'سجّل', cell: (row) => formatDateTime(row.createdAt) },
               {
@@ -168,7 +200,7 @@ export function Forms() {
           />
         )}
       </Async>
-      <NotifyCard />
+      {success ? <SuccessPartnersBlock stamp={stamp} /> : <NotifyCard />}
     </>
   );
 }

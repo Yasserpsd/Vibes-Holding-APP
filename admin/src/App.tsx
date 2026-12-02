@@ -37,15 +37,15 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'home', label: 'الرئيسية', icon: 'home' },
   // M232 (owner): «أدوات التواصل» — the first thing after the home.
   { key: 'posts', label: 'أدوات التواصل', icon: 'posts' },
+  // M284 (owner, 2026-11-27): the 3D globe of the accounts by country. M322 (owner, 2026-12-02: «خليها 3 حاجه في داشبورد»): third in the list.
+  { key: 'map', label: 'خريطة الأعضاء', icon: 'map' },
   // M315 (owner, 2026-12-01: «معرفتش منين اعرف طلبات التواصل… لازم نميزها جدا وتحطها في مكان لوحده» and «نماذج
   // التسجيل… صفحة مهمة جدا وطلعها فوق»): the members' contact requests in a place of their own, and the forms beside them.
   { key: 'contacts', label: 'طلبات التواصل', icon: 'people' },
+  // M322 (owner, 2026-12-02: «شركاء النجاح عايزها تطلع برا لوحدها»): the Success Partners registrations (with the pitch file) and the partners themselves, in a page of their own.
+  { key: 'success', label: 'شركاء النجاح', icon: 'partners' },
   { key: 'forms', label: 'نماذج التسجيل', icon: 'forms' },
-  // M316: the gold alert's switch and threshold (the card had no page since M222 parked the advisor's section).
-  { key: 'gold', label: 'تنبيه الذهب', icon: 'stats' },
   { key: 'stats', label: 'الإحصائيات', icon: 'stats' },
-  // M284 (owner, 2026-11-27): the 3D globe of the accounts by country.
-  { key: 'map', label: 'خريطة الأعضاء', icon: 'map' },
   { key: 'members', label: 'الأعضاء', icon: 'members' },
   { key: 'payments', label: 'المدفوعات', icon: 'payments' },
   { key: 'paylinks', label: 'روابط الدفع', icon: 'paylinks' },
@@ -75,6 +75,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'content', label: 'محتوى التطبيق', icon: 'content' },
   { key: 'news', label: 'مصادر الأخبار', icon: 'news' },
   { key: 'security', label: 'أمان الحساب', icon: 'security' },
+  // M316: the gold alert's switch and threshold. M322 (owner, 2026-12-02: «نزله تحت خالص مش مهتم بيه… خليه اوتوماتيك»): last in the list; it runs by itself.
+  { key: 'gold', label: 'تنبيه الذهب', icon: 'stats' },
 ];
 /** M140: what a moderator's dashboard holds besides the posts. */
 const MODERATOR_SECTIONS: SectionKey[] = ['posts', 'security'];
@@ -100,6 +102,8 @@ export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [more, setMore] = useState(false);
+  // M322 (owner, 2026-12-02: «يكون في زي رسالة بريد كده +1 +2… يعرفني ان هنا في شئ جديد»): what nobody of the team has touched yet, per section.
+  const [waiting, setWaiting] = useState<Record<string, number>>({});
   // Bumped whenever the address (not a chip) changes the members list's filters, so the list opens again on them.
   const [membersTurn, setMembersTurn] = useState(0);
   const [stamp, setStamp] = useState(0);
@@ -237,6 +241,26 @@ export function App() {
     [signOut, go, closeMember],
   );
 
+  // The counters: read at sign-in, at every change of section (the work just done there shows at once) and once a minute.
+  const isAdmin = me?.isAdmin === true;
+  useEffect(() => {
+    if (!isAdmin) return;
+    let alive = true;
+    const load = () => void api.attention().then((answer) => alive && setWaiting(answer.counts)).catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [isAdmin, route.section]);
+  const waitingTotal = Object.values(waiting).reduce((sum, count) => sum + count, 0);
+  // The browser tab says it too, so a parked tab still calls for a look.
+  const baseTitle = useRef(document.title);
+  useEffect(() => {
+    document.title = isAdmin && waitingTotal > 0 ? '(' + waitingTotal + ') ' + baseTitle.current : baseTitle.current;
+  }, [isAdmin, waitingTotal]);
+
   const onEditing = useCallback((value: boolean) => {
     editing.current = value;
   }, []);
@@ -253,8 +277,11 @@ export function App() {
     <button key={entry.key} type="button" className={entry.key === section ? 'nav-item on' : 'nav-item'} aria-current={entry.key === section ? 'page' : undefined} onClick={() => shell.openSection(entry.key)}>
       <Icon name={entry.icon} />
       <span>{entry.label}</span>
+      {waiting[entry.key] ? <bdi className="nav-badge num" title="بانتظار المتابعة">{'+' + waiting[entry.key]}</bdi> : null}
     </button>
   );
+  const waitingSections = sections.filter((entry) => (waiting[entry.key] ?? 0) > 0);
+  const hiddenWaiting = waitingSections.filter((entry) => !bar.includes(entry.key)).reduce((sum, entry) => sum + (waiting[entry.key] ?? 0), 0);
   const logout = () => void api.logout().catch(() => undefined).finally(signOut);
 
   return (
@@ -296,6 +323,20 @@ export function App() {
           ) : null}
           {/* A section that throws while drawing shows a card in its place: the bars around it keep working, and another address tries again. */}
           <Boundary key={section} watch={route.thread}>
+            {section === 'home' && me.isAdmin && waitingSections.length ? (
+              <section className="card" aria-label="يحتاج انتباهك">
+                <h3>يحتاج انتباهك</h3>
+                <p className="muted">هذه الأقسام فيها ما لم يتابعه أحد من الفريق بعد. اضغط القسم لفتحه.</p>
+                <div className="attention-list">
+                  {waitingSections.map((entry) => (
+                    <button key={entry.key} type="button" onClick={() => shell.openSection(entry.key)}>
+                      <span>{entry.label}</span>
+                      <bdi className="nav-badge num">{'+' + waiting[entry.key]}</bdi>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
             {section === 'home' ? <Home stamp={stamp} /> : null}
             {section === 'stats' ? <Stats /> : null}
             {section === 'map' ? <MembersMap /> : null}
@@ -319,7 +360,8 @@ export function App() {
             {section === 'people' ? <People /> : null}
             {section === 'personas' ? <PersonaRequests /> : null}
             {section === 'workshops' ? <Workshops /> : null}
-            {section === 'forms' ? <Forms /> : null}
+            {section === 'success' ? <Forms scope="success" stamp={stamp} /> : null}
+            {section === 'forms' ? <Forms scope="others" stamp={stamp} /> : null}
             {section === 'requests' ? <MemberRequests /> : null}
             {section === 'tickets' ? <Tickets /> : null}
             {section === 'leads' ? <Leads /> : null}
@@ -340,6 +382,7 @@ export function App() {
             <button type="button" className={!inBar || more ? 'nav-item on' : 'nav-item'} aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}>
               <Icon name="more" />
               <span>المزيد</span>
+              {hiddenWaiting ? <bdi className="nav-badge num">{'+' + hiddenWaiting}</bdi> : null}
             </button>
           ) : null}
         </nav>

@@ -849,6 +849,8 @@ export const api = {
   workshopRegistrations: () => call<{ registrations: WorkshopRegistration[] }>('GET', '/api/admin/workshops'),
   formSubmissions: () => call<{ submissions: FormSubmission[]; forms: FormInfo[] }>('GET', '/api/admin/forms'),
   formHandled: (id: string, handled: boolean) => call<{ submission: FormSubmission }>('POST', `/api/admin/forms/${id}/handled`, { handled }),
+  // M322: what still waits for the team, per section (the counters beside the sections).
+  attention: () => call<{ counts: Record<string, number>; total: number; at: string }>('GET', '/api/admin/attention'),
   notifySettings: () => call<{ settings: NotifySettings }>('GET', '/api/admin/notify'),
   saveNotifySettings: (recipients: string[]) => call<{ settings: NotifySettings }>('PUT', '/api/admin/notify', { recipients }),
   resetNotifySettings: () => call<{ settings: NotifySettings }>('DELETE', '/api/admin/notify'),

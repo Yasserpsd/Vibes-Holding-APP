@@ -1081,4 +1081,35 @@ export class Notifier {
       `مرجع العملية: ${activation.reference}`,
     ]);
   }
+
+  /** M322: a member asked the team to change his category (his yearly change is used up) and waits for the decision. */
+  personaChangeRequested(request: { id: string; name: string; phone: string; email: string; fromLabel: string; title: string; note: string }): void {
+    this.dispatch(`طلب تغيير الفئة بانتظار قراركم: ${request.name || '—'}`, [
+      `طلب أحد الأعضاء تغيير فئته من ${APP_NAME}، والطلب بانتظار قرار الإدارة.`,
+      '',
+      ...personLines(request),
+      `الفئة الحالية: ${request.fromLabel || '—'}`,
+      `الطلب: ${request.title}`,
+      request.note ? `ملاحظة العضو: ${request.note}` : null,
+      `رقم الطلب: ${request.id}`,
+      '',
+      'القبول أو الرفض من لوحة الإدارة: قسم «طلبات تغيير الفئة».',
+    ]);
+  }
+
+  /**
+   * M322 (owner, 2026-12-02: «دخلت لقيت في طلبات تواصل ما وصلتني علي ايميل نهائي»): the morning's safety net. One mail
+   * naming every dashboard section that still holds something waiting, with its count. The caller sends it once a
+   * day and only when something waits; it names no member.
+   */
+  attentionDigest(rows: { label: string; count: number }[], total: number): void {
+    this.dispatch(`🔔 ${total} بانتظاركم في لوحة الإدارة`, [
+      `هذا ملخص ما ينتظر قراركم أو متابعتكم في لوحة إدارة ${APP_NAME} حتى هذه اللحظة.`,
+      '',
+      ...rows.map((row) => `${row.label}: ${row.count}`),
+      '',
+      `افتحوا اللوحة: ${DASHBOARD_URL}`,
+      'يظهر العدد نفسه بجانب اسم كل قسم في القائمة الجانبية. يُرسل هذا الملخص مرة واحدة صباحًا، وفقط إذا وُجد ما ينتظر.',
+    ]);
+  }
 }

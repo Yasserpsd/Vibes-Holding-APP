@@ -4,7 +4,7 @@ import { ApiError } from './api';
 import { formatNumber } from './format';
 import type { MembersView } from './types';
 
-export type SectionKey = 'home' | 'stats' | 'map' | 'members' | 'payments' | 'paylinks' | 'discounts' | 'interests' | 'signup' | 'ratings' | 'partners' | 'cards' | 'directory' | 'contacts' | 'gold' | 'invites' | 'affiliates' | 'inbox' | 'agenda' | 'people' | 'personas' | 'hq' | 'workshops' | 'forms' | 'requests' | 'tickets' | 'leads' | 'threads' | 'mail' | 'audit' | 'posts' | 'wording' | 'content' | 'news' | 'companion' | 'security';
+export type SectionKey = 'home' | 'stats' | 'map' | 'members' | 'payments' | 'paylinks' | 'discounts' | 'interests' | 'signup' | 'ratings' | 'partners' | 'cards' | 'directory' | 'contacts' | 'success' | 'gold' | 'invites' | 'affiliates' | 'inbox' | 'agenda' | 'people' | 'personas' | 'hq' | 'workshops' | 'forms' | 'requests' | 'tickets' | 'leads' | 'threads' | 'mail' | 'audit' | 'posts' | 'wording' | 'content' | 'news' | 'companion' | 'security';
 
 /** What every section gets from the shell: leaving on a dead session, a passing notice, and moving between sections. */
 export type Shell = {

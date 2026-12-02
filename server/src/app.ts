@@ -64,6 +64,8 @@ import { directoryRoutes } from './directory/routes.js';
 import { memberRegistry } from './directory/registry.js';
 import { DirectoryService } from './directory/service.js';
 import { DiscountsService } from './discounts/service.js';
+import { attentionRoutes } from './attention/routes.js';
+import { AttentionService } from './attention/service.js';
 import { funnelRoutes } from './funnel/routes.js';
 import { countSignupSteps, FunnelService } from './funnel/service.js';
 import { GoldenOffersService } from './golden/service.js';
@@ -211,7 +213,7 @@ function routedPath(url: string): string {
   }
 }
 
-export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> } };
+export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; attention: AttentionService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> } };
 
 const MEGABYTE = 1024 * 1024;
 
@@ -974,6 +976,36 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   funnelTimer.unref();
   app.addHook('onClose', async () => clearInterval(funnelTimer));
   await app.register(funnelRoutes, { service: funnel, auth });
+  // M322: what still waits for the team, per dashboard section — the counters beside the sections and one morning mail a day.
+  const untouched = (row: { status?: string }): boolean => (row.status ?? 'pending') === 'pending';
+  const attention = new AttentionService({
+    kv,
+    log: app.log,
+    digest: (rows, total) => notifier.attentionDigest(rows, total),
+    sources: [
+      { key: 'contacts', label: 'طلبات التواصل', count: () => directory.waitingReviews() },
+      { key: 'success', label: 'شركاء النجاح', count: async () => (await forms.list()).filter((row) => row.formKey === 'success-partners' && !row.handled && untouched(row)).length },
+      { key: 'forms', label: 'نماذج التسجيل', count: async () => (await forms.list()).filter((row) => row.formKey !== 'success-partners' && !row.handled && untouched(row)).length },
+      { key: 'requests', label: 'طلبات الخدمات', count: async () => (await requests.list()).filter(untouched).length },
+      { key: 'inbox', label: 'رسائل الأعضاء', count: async () => (await contact.adminList()).filter((thread) => thread.lastFrom === 'member').length },
+      { key: 'cards', label: 'طلبات الكروت', count: async () => (await card.list()).filter(untouched).length },
+      { key: 'hq', label: 'حجوزات المقر', count: async () => (await hq.adminList('pending')).length },
+      { key: 'agenda', label: 'أجندة النادي (طلبات الضيوف)', count: async () => (await agenda.adminEvents()).reduce((sum, event) => sum + event.counts.guestRequests, 0) },
+      { key: 'people', label: 'شخصية ومسيرة', count: async () => (await profiles.listAll()).filter((profile) => profile.status === 'pending').length },
+      { key: 'personas', label: 'طلبات تغيير الفئة', count: async () => (await personaRequests.list('pending')).length },
+      { key: 'workshops', label: 'تسجيلات الورش', count: async () => (await workshops.list()).filter(untouched).length },
+      {
+        key: 'affiliates',
+        label: 'ممثلو نادي المستثمرين',
+        count: async () => (await affiliate.list()).filter((record) => record.status === 'pending').length + (await affiliate.listPayouts()).filter((payout) => payout.status === 'requested').length,
+      },
+      { key: 'invites', label: 'الدعوات (هدايا لم تُسلَّم)', count: async () => (await invites.list()).filter((invite) => invite.verifiedAt !== null && invite.gift === null).length },
+    ],
+  });
+  const attentionTimer = setInterval(() => void attention.run().catch((error: unknown) => app.log.error({ err: error }, 'attention digest failed')), 10 * 60_000);
+  attentionTimer.unref();
+  app.addHook('onClose', async () => clearInterval(attentionTimer));
+  await app.register(attentionRoutes, { service: attention, auth });
   await app.register(syncRoutes, { service: sync, feed });
   await app.register(webhookRoutes, { hubSecret: config.HUB_WEBHOOK_SECRET, pbSecret: config.PB_BRIDGE_KEY, auth, advisor, dashboard, projects, push, feed, sync, hub: hubClient, payments, whatsapp });
   await app.register(whatsappWebhookRoutes, { service: whatsapp, verifyToken: config.WHATSAPP_VERIFY_TOKEN, appSecret: config.WHATSAPP_APP_SECRET });
@@ -994,5 +1026,5 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     });
   });
 
-  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist, meetup };
+  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, attention, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist, meetup };
 }
