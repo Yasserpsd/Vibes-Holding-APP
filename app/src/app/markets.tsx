@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useMarkets, type MarketGroup, type MarketQuote } from '@/api/markets';
 import { useAdvisorScreen, useAskAdvisor } from '@/components/advisor/AskAdvisor';
-import { GoldAlertCard } from '@/components/GoldAlertCard';
 import { GlassCard } from '@/components/lux';
 import { ChangeText, isRiyalUnit, priceText, QuoteIcon } from '@/components/MarketsStrip';
 import { SarText } from '@/components/SarText';
@@ -55,8 +54,7 @@ export default function MarketsScreen() {
           <GoldSpotlight quote={gold} gram={gold.gramSar} />
         </FadeInView>
       ) : null}
-      {/* M306: the member's own gold alert sits right under the gold prices; off until he turns it on. */}
-      {gold ? <GoldAlertCard quote={gold} /> : null}
+      {/* M325: the member's own gold alert card (M306) is gone; the server sends no gold notification. */}
       {groups.map((entry, index) => (
         <FadeInView key={entry.group} delay={entranceDelay(index, 60)}>
           <Text style={styles.groupTitle}>{t(`markets.group.${entry.group}`)}</Text>
