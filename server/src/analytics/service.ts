@@ -18,7 +18,7 @@ export const EVENT_KEYS: readonly EventKey[] = ['advisorMessages', 'pbUnlocks', 
  * M285: unique people (members and guests) over rolling windows ending today, and the window before
  * each one — counted from the per-day visitor keys, so a person opening on five days counts once.
  */
-export type ActiveUsers = { today: number; week: number; prevWeek: number; month: number; prevMonth: number; period: number };
+export type ActiveUsers = { today: number; week: number; prevWeek: number; month: number; prevMonth: number; period: number; /** M323: the 30-day figure split — people signed in to an account, and devices that never signed in. */ monthAccounts: number; monthGuests: number };
 /** M285: sums over the same rolling windows (screen views, app opens). */
 export type WindowSums = { week: number; prevWeek: number; month: number; prevMonth: number };
 
@@ -55,6 +55,15 @@ export const analyticsDayKey = (day: string): string => `analytics:days:${day}`;
 /** M304: the first Riyadh day the sign-up steps were counted on; the funnel never reads a day before it. */
 export const FUNNEL_SINCE_KEY = 'analytics:funnelSince';
 
+/**
+ * M323 (owner, 2026-12-02: 1,030 active people against 908 installs): a person was counted twice — as `d:<device>`
+ * on the screens before he signs in and as `c:<contactId>` after. Every signed-in batch now teaches the server which
+ * account its device belongs to; the unique counts read a device through that link, so days already stored are
+ * corrected too as soon as the account opens the app again. The link is used for counting only.
+ */
+export const ANALYTICS_ALIASES_KEY = 'analytics:aliases';
+const MAX_ALIASES = 100_000;
+
 const FLUSH_MS = 15_000;
 const KEEP_DAYS = 400;
 const MAX_SCREENS_PER_DAY = 200;
@@ -80,6 +89,9 @@ export class AnalyticsService {
   private pending = new Map<string, Pending>();
   private timer: NodeJS.Timeout | null = null;
   private chain: Promise<unknown> = Promise.resolve();
+  /** M323: device → account links as stored (null until first read), and those learned since the last flush. */
+  private aliases: Map<string, string> | null = null;
+  private learned = new Map<string, string>();
 
   constructor(private readonly deps: Deps) {}
 
@@ -119,6 +131,35 @@ export class AnalyticsService {
     pending.visitors.add(visitor);
   }
 
+  /** M323: a signed-in batch came from this device — its guest key counts as that account from now on. */
+  link(device: string, contactId: number): void {
+    const key = 'd:' + device;
+    const account = 'c:' + contactId;
+    if (this.aliases?.get(key) === account || this.learned.get(key) === account) return;
+    this.learned.set(key, account);
+  }
+
+  private async aliasMap(): Promise<Map<string, string>> {
+    if (!this.aliases) {
+      const stored = await this.deps.kv.get<{ map?: Record<string, string> }>(ANALYTICS_ALIASES_KEY);
+      this.aliases = new Map(Object.entries(stored?.map ?? {}));
+    }
+    return this.aliases;
+  }
+
+  private async saveLinks(learned: Map<string, string>): Promise<void> {
+    const aliases = await this.aliasMap();
+    let changed = false;
+    for (const [key, account] of learned) {
+      if (aliases.get(key) === account) continue;
+      // The oldest links leave first when the map is full (a Map keeps insertion order).
+      if (!aliases.has(key) && aliases.size >= MAX_ALIASES) aliases.delete(aliases.keys().next().value as string);
+      aliases.set(key, account);
+      changed = true;
+    }
+    if (changed) await this.deps.kv.set(ANALYTICS_ALIASES_KEY, { map: Object.fromEntries(aliases) });
+  }
+
   /** One counted act (an advisor message, a Projects Bank unlock, a news item opened). */
   hit(event: EventKey, visitor: string | null = null, now = Date.now()): void {
     const pending = this.day(now);
@@ -148,10 +189,19 @@ export class AnalyticsService {
 
   /** Merges the pending counts into their day documents; serialized, and never throws (analytics must not break a request). */
   flush(): Promise<void> {
-    if (this.pending.size === 0) return Promise.resolve();
+    if (this.pending.size === 0 && this.learned.size === 0) return Promise.resolve();
     const taken = this.pending;
     this.pending = new Map();
+    const learned = this.learned;
+    this.learned = new Map();
     const run = this.chain.then(async () => {
+      if (learned.size) {
+        try {
+          await this.saveLinks(learned);
+        } catch (error) {
+          this.deps.log.warn({ reason: error instanceof Error ? error.message : 'unknown' }, 'analytics device links not saved');
+        }
+      }
       for (const [day, pending] of taken) {
         try {
           await this.merge(day, pending);
@@ -254,6 +304,7 @@ export class AnalyticsService {
     await this.flush();
     // M285: at least 60 days are read so «this month vs the month before» always has both windows.
     const span = Math.max(days, 60);
+    const aliases = await this.aliasMap();
     const out: AnalyticsDay[] = [];
     const keys: string[][] = [];
     const viewsByDay: number[] = [];
@@ -264,19 +315,22 @@ export class AnalyticsService {
       const screens = doc?.screens ?? {};
       const events = { advisorMessages: 0, pbUnlocks: 0, newsReads: 0, appOpens: 0, ...doc?.events };
       const views = Object.values(screens).reduce((sum, count) => sum + count, 0);
-      const visitors = Array.isArray(doc?.visitors) ? doc.visitors : [];
+      // M323: a device that later signed in counts as its account, on this day and in every window.
+      const visitors = [...new Set((Array.isArray(doc?.visitors) ? doc.visitors : []).map((key) => aliases.get(key) ?? key))];
       keys.push(visitors);
       viewsByDay.push(views);
       opensByDay.push(events.appOpens);
       if (back < days) out.push({ day, visitors: visitors.length, views, screens, events });
     }
     // keys[last] is today; a window of n days ending `offset` days ago.
-    const unique = (n: number, offset = 0): number => {
+    const people = (n: number, offset = 0): Set<string> => {
       const set = new Set<string>();
       const end = keys.length - offset;
       for (let index = Math.max(0, end - n); index < end; index += 1) for (const key of keys[index] ?? []) set.add(key);
-      return set.size;
+      return set;
     };
+    const unique = (n: number, offset = 0): number => people(n, offset).size;
+    const monthAccounts = [...people(30)].filter((key) => key.startsWith('c:')).length;
     const active: ActiveUsers = {
       today: unique(1),
       week: unique(7),
@@ -284,6 +338,8 @@ export class AnalyticsService {
       month: unique(30),
       prevMonth: unique(30, 30),
       period: unique(days),
+      monthAccounts,
+      monthGuests: unique(30) - monthAccounts,
     };
     const sums = (series: number[]): WindowSums => {
       const window = (n: number, offset = 0) => series.slice(Math.max(0, series.length - offset - n), series.length - offset).reduce((sum, value) => sum + value, 0);

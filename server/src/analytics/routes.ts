@@ -48,6 +48,8 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRoutesOptions> = async
       if (body.banners?.length) service.banners(body.banners);
       if (body.screens.length === 0 && !body.opens) return { ok: true };
       const visitor = who ? `c:${who.session.contactId}` : `d:${body.device}`;
+      // M323: this device belongs to this account — its earlier guest visits stop counting as a second person.
+      if (who) service.link(body.device, who.session.contactId);
       service.screens(body.screens.filter(isScreenName), visitor, Date.now(), body.opens ?? 0);
       // M304: the funnel's «opened the membership page» — a guest, or an account whose membership is not active.
       // An account the hub could not be read for is left out rather than guessed.

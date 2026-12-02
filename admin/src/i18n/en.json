@@ -2119,5 +2119,6 @@
  "كل صف تسجيل أُرسل من نموذج داخل التطبيق. ما ينتظر المعالجة يظهر أولًا، وبعد التواصل مع صاحب التسجيل غيّر حالته. تسجيلات «شركاء النجاح» في قسمها الخاص.": "Each row is a registration sent from a form in the app. What waits comes first; after contacting the registrant, change its status. Success Partners registrations are in their own section.",
  "ملف العرض": "Pitch file",
  "فتح ملف العرض (PDF)": "Open the pitch file (PDF)",
- "لم يُرفق ملف": "No file attached"
+ "لم يُرفق ملف": "No file attached",
+ "منهم {0} بحساب و{1} زائر بدون حساب": "{0} with an account, {1} guests without one"
 }

@@ -103,7 +103,8 @@ test('M285: active users count one person once over the week, and the week befor
   service.screens(['card'], 'c:1', Date.now());
   service.screens(['card'], 'c:2', Date.now() - 9 * day);
   const { active } = await service.overview(7);
-  assert.deepEqual(active, { today: 1, week: 1, prevWeek: 1, month: 2, prevMonth: 0, period: 1 });
+  // M323: the month also says how many of its people are accounts and how many are devices that never signed in.
+  assert.deepEqual(active, { today: 1, week: 1, prevWeek: 1, month: 2, prevMonth: 0, period: 1, monthAccounts: 2, monthGuests: 0 });
 });
 
 test('a rejected device id never reaches the counters', async () => {

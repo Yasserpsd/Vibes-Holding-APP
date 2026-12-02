@@ -300,7 +300,7 @@ export type ContentList = { blocks: { key: string; label: string; count: number 
 /** M33 «الإحصائيات» (mirrors server/src/analytics): one Riyadh day of usage, and the club by category. */
 export type AnalyticsEvents = { advisorMessages: number; pbUnlocks: number; newsReads: number; appOpens?: number };
 /** M285: unique people over rolling windows ending today (a person counts once in a window). */
-export type ActiveUsers = { today: number; week: number; prevWeek: number; month: number; prevMonth: number; period: number };
+export type ActiveUsers = { today: number; week: number; prevWeek: number; month: number; prevMonth: number; period: number; /** M323: the 30-day figure split (absent on an older server). */ monthAccounts?: number; monthGuests?: number };
 export type WindowSums = { week: number; prevWeek: number; month: number; prevMonth: number };
 export type AnalyticsDay = { day: string; visitors: number; views: number; screens: Record<string, number>; events: AnalyticsEvents };
 /** `partners` (M275) counts the Success Partners beside their categories; absent on an older server. */

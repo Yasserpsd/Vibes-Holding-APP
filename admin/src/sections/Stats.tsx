@@ -263,7 +263,7 @@ export function Stats() {
           const counted = (group: Personas) => group.neutral + group.entrepreneur + group.investor;
           const hero = [
             ...(accounts ? [{ key: 'accounts', label: 'الحسابات المسجّلة', value: counted(accounts), note: analytics.personas ? `منهم ${formatNumber(counted(analytics.personas))} عضو مشترك` : undefined, gold: true }] : []),
-            ...(active ? [{ key: 'month', label: 'النشطون خلال 30 يومًا', value: active.month, delta: { before: active.prevMonth, ...month }, spark: lastDays(analytics, 30, (day) => day.visitors) }] : []),
+            ...(active ? [{ key: 'month', label: 'النشطون خلال 30 يومًا', value: active.month, note: active.monthAccounts !== undefined ? `منهم ${formatNumber(active.monthAccounts)} بحساب و${formatNumber(active.monthGuests ?? 0)} زائر بدون حساب` : undefined, delta: { before: active.prevMonth, ...month }, spark: lastDays(analytics, 30, (day) => day.visitors) }] : []),
             ...(active ? [{ key: 'week', label: 'النشطون خلال 7 أيام', value: active.week, delta: { before: active.prevWeek, label: 'عن الأسبوع السابق' }, spark: lastDays(analytics, 14, (day) => day.visitors) }] : []),
             ...(views ? [{ key: 'views', label: 'المشاهدات خلال 30 يومًا', value: views.month, delta: { before: views.prevMonth, ...month }, spark: lastDays(analytics, 30, (day) => day.views) }] : []),
             ...(opens && opens.month > 0 ? [{ key: 'opens', label: 'مرات فتح التطبيق خلال 30 يومًا', value: opens.month, delta: { before: opens.prevMonth, ...month }, spark: lastDays(analytics, 30, (day) => day.events.appOpens ?? 0) }] : []),
