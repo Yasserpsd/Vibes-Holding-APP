@@ -750,6 +750,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     runtime: runtimeStatus(),
     storage: config.DATABASE_URL ? 'postgres' : 'memory',
     time: new Date().toISOString(),
+    // M325: both gold senders, as this process runs them (false = no gold push leaves this server).
+    goldPushes: { club: config.MARKET_ALERTS === '1', members: config.GOLD_ALERTS === '1' },
     projectsBank: {
       ...projects.status(),
       ...(config.APP_ENV === 'test' ? { keyFingerprint: keyFingerprint(config.PB_FEED_KEY) } : {}),

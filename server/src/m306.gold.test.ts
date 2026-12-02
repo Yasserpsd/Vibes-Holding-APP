@@ -18,7 +18,7 @@ import { MemoryKV } from './store.js';
 // markets cache never reads backwards. A rule is saved through the route in the contract tests and through the
 // service (with the test's own clock) where the price of that moment matters. While no rule is on the tick reads
 // nothing at all, so the first reading after a test's rules are saved is a first reading: it only records.
-const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0' });
+const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0', GOLD_ALERTS: '1', MARKET_ALERTS: '1' });
 
 /** What the feed says right now. */
 const gold = { price: 4000, prev: 4000, at: Date.now(), down: true };

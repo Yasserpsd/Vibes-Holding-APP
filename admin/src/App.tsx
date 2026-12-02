@@ -21,7 +21,6 @@ import { Payments } from './sections/Payments';
 import { Posts } from './sections/Posts';
 import { Ratings } from './sections/Ratings';
 import { Directory } from './sections/Directory';
-import { MarketAlerts } from './sections/MarketAlerts';
 import { Security } from './sections/Security';
 import { SignupIssues } from './sections/SignupIssues';
 import { Threads } from './sections/Threads';
@@ -75,8 +74,7 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'content', label: 'محتوى التطبيق', icon: 'content' },
   { key: 'news', label: 'مصادر الأخبار', icon: 'news' },
   { key: 'security', label: 'أمان الحساب', icon: 'security' },
-  // M316: the gold alert's switch and threshold. M322 (owner, 2026-12-02: «نزله تحت خالص مش مهتم بيه… خليه اوتوماتيك»): last in the list; it runs by itself.
-  { key: 'gold', label: 'تنبيه الذهب', icon: 'stats' },
+  // M325 (owner, 2026-12-02: «عايز ألغي الذهب خالص»): the «تنبيه الذهب» section left the list — the server sends no gold push any more.
 ];
 /** M140: what a moderator's dashboard holds besides the posts. */
 const MODERATOR_SECTIONS: SectionKey[] = ['posts', 'security'];
@@ -350,7 +348,6 @@ export function App() {
             {section === 'partners' ? <Partners /> : null}
             {section === 'cards' ? <CardRequests /> : null}
             {section === 'contacts' ? <Directory only="requests" /> : null}
-            {section === 'gold' ? <MarketAlerts /> : null}
             {section === 'directory' ? <Directory only="members" /> : null}
             {section === 'invites' ? <Invites /> : null}
             {section === 'affiliates' ? <Affiliates /> : null}

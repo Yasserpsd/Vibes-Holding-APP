@@ -36,11 +36,14 @@ const envSchema = z.object({
   // M239: hours a new version must have been live in a store before it becomes that platform's floor (review, staged rollout and store caches settle first).
   APP_FLOOR_GRACE_HOURS: z.coerce.number().min(12).max(24 * 30).catch(24),
   // M179: the advisor's market-move alerts (push when a quote moves sharply); '0' kills it cold. Thresholds live in the dashboard.
-  MARKET_ALERTS: z.enum(['0', '1']).default('1'),
+  // M325 (owner, 2026-12-02: «عايز ألغي الذهب خالص… اقفلها تماما من سيرفر»): OFF unless a server sets '1'. The only quote that
+  // alerted was gold (M316), so this is the club-wide gold alert and its calm daily line.
+  MARKET_ALERTS: z.enum(['0', '1']).default('0'),
   // M317: '0' stops the advisor's help in the search (the ranked search and the spelling repair stay).
   SEARCH_ASSIST: z.enum(['0', '1']).default('1'),
   // M306: '0' stops the members' own gold alerts cold (their saved rules stay).
-  GOLD_ALERTS: z.enum(['0', '1']).default('1'),
+  // M325: OFF by default with the club's own gold alert — no gold push of any kind leaves the server.
+  GOLD_ALERTS: z.enum(['0', '1']).default('0'),
   /** M182b: the breaking-news push (money story with a hard-hitting headline); '0' kills it. */
   // Signs the hub's webhook to /api/webhooks/hub (hub settings «app_webhook_secret», shown once). Unset = the webhook answers 503.
   HUB_WEBHOOK_SECRET: z.string().min(20).optional(),
