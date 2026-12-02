@@ -1,4 +1,7 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
+
+/** React Native 0.87 (Strict TypeScript API) no longer exports StyleSheet.NamedStyles: the same shape, spelled out. */
+type NamedStyles = { readonly [name: string]: ViewStyle | TextStyle | ImageStyle };
 
 /**
  * M196: an object built on first use instead of at module load. Module scope runs while the bundle
@@ -22,6 +25,6 @@ export function lazyTokens<T extends object>(build: () => T): T {
 }
 
 /** A StyleSheet whose colours come from the active palette: `StyleSheet.create`, deferred to the first render. */
-export function themedStyles<T extends StyleSheet.NamedStyles<T> | StyleSheet.NamedStyles<any>>(build: () => T): T {
-  return lazyTokens(() => StyleSheet.create(build()));
+export function themedStyles<T extends NamedStyles>(build: () => T): T {
+  return lazyTokens(() => StyleSheet.create(build()) as T);
 }

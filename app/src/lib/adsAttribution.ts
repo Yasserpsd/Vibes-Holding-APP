@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
-import { Alert, AppState, InteractionManager, NativeModules, Platform, TurboModuleRegistry } from 'react-native';
+import { Alert, AppState, NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 
 import { env } from '@/config/env';
 import { createCustomerIdGate } from '@/lib/adsCustomerIdGate';
@@ -220,7 +220,12 @@ export function startAdsAttribution(): Promise<void> {
   if (!current) return Promise.resolve();
   starting = (async () => {
     if ((await readGuard()) === guardValue('off')) return;
-    await new Promise<void>((resolve) => InteractionManager.runAfterInteractions(() => setTimeout(resolve, 1500)));
+    // React Native 0.87 removed InteractionManager: wait for an idle moment (or 2 s at most), then the same 1.5 s.
+    await new Promise<void>((resolve) => {
+      const settle = () => setTimeout(resolve, 1500);
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(settle, { timeout: 2000 });
+      else settle();
+    });
     const begin = async () => {
       if (started) return;
       started = true;

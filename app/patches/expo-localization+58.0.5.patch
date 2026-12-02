@@ -1,0 +1,17 @@
+diff --git a/node_modules/expo-localization/ios/LocalizationModule.swift b/node_modules/expo-localization/ios/LocalizationModule.swift
+index 3962c06..bc4c12d 100644
+--- a/node_modules/expo-localization/ios/LocalizationModule.swift
++++ b/node_modules/expo-localization/ios/LocalizationModule.swift
+@@ -59,7 +59,11 @@ public class LocalizationModule: Module {
+       if let allowRTL = resolveRTL("ExpoLocalization_supportsRTLSetByConfig", supportsRTL, true) {
+         i18nUtil.allowRTL(allowRTL)
+       }
+-      if let forceRTL = resolveRTL("ExpoLocalization_forcesRTLSetByConfig", forcesRTL, false) {
++      // PATCH (Investors Club): force the direction only when the config sets forcesRTL. With supportsRTL alone,
++      // keep the persisted forceRTL — exactly what the Android module does. The app drives the direction from its
++      // own language (src/i18n/direction.ts); the upstream "apply the default once" reset it to LTR on the first
++      // cold start after an update for the Arabic app.
++      if let forceRTL = forcesRTL {
+         i18nUtil.forceRTL(forceRTL)
+       }
+     }

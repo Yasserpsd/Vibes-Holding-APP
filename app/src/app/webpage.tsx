@@ -24,7 +24,7 @@ export default function WebPageScreen() {
   // A failed load (no network, a server error) offers «إعادة المحاولة» by remounting the page.
   const [attempt, setAttempt] = useState(0);
   // Android hardware back: one step back inside the page while it has history, then the screen closes as usual.
-  const page = useRef<WebViewRef>(null);
+  const page = useRef<WebViewRef<object>>(null);
   const pageCanGoBack = useRef(false);
   useFocusEffect(
     useCallback(() => {

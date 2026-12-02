@@ -1,8 +1,8 @@
 diff --git a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
-index adca4e3..f581cf4 100644
+index abcc3d8..26a259e 100644
 --- a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
 +++ b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
-@@ -904,6 +904,8 @@ const TextInput: component(
+@@ -910,6 +910,8 @@ const TextInput: component(
  ) = function TextInput({
    ref: forwardedRef,
    allowFontScaling = true,
@@ -11,7 +11,7 @@ index adca4e3..f581cf4 100644
    rejectResponderTermination = true,
    underlineColorAndroid = 'transparent',
    autoComplete,
-@@ -923,6 +925,7 @@ const TextInput: component(
+@@ -929,6 +931,7 @@ const TextInput: component(
    return (
      <InternalTextInput
        allowFontScaling={allowFontScaling}
@@ -20,10 +20,10 @@ index adca4e3..f581cf4 100644
        underlineColorAndroid={underlineColorAndroid}
        editable={readOnly !== undefined ? !readOnly : editable}
 diff --git a/node_modules/react-native/Libraries/Text/Text.js b/node_modules/react-native/Libraries/Text/Text.js
-index 8e7b29c..a99f8ad 100644
+index 4044f0f..fd6eeeb 100644
 --- a/node_modules/react-native/Libraries/Text/Text.js
 +++ b/node_modules/react-native/Libraries/Text/Text.js
-@@ -248,6 +248,11 @@ const TextImpl: component(
+@@ -246,6 +246,11 @@ const TextImpl: component(
    if (_role !== undefined) {
      processedProps.role = _role;
    }
