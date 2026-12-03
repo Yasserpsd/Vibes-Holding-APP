@@ -313,7 +313,7 @@ export const SERVICES_SEED: ServicesContent = {
         { key: 'time', label: 'الوقت المفضل', placeholder: 'مثال: الثلاثاء 4 عصرًا' },
       ]),
       infoUrl: 'https://almoltaqapodcast.com/studio/',
-      videoUrl: '',
+      videoUrl: 'https://www.youtube.com/watch?v=wUxl4cUCH6g',
       order: 7,
       cta: 'احجز الاستديو',
     },
