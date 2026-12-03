@@ -37,11 +37,11 @@ test('the code travels in the body and the copy button, and is kept nowhere', as
   assert.equal(logs.join().includes(CODE), false);
 });
 
-test('a number gets three codes an hour', async () => {
+test('a number gets ten codes an hour', async () => {
   const { service, sent } = build();
-  for (let i = 0; i < 3; i += 1) assert.equal((await service.sendCode({ phone: '0551234567', code: CODE })).channel, 'whatsapp');
-  const fourth = await service.sendCode({ phone: '0551234567', code: CODE });
-  assert.deepEqual([fourth.channel, fourth.error, sent.length], ['none', 'rate_limited', 3]);
+  for (let i = 0; i < 10; i += 1) assert.equal((await service.sendCode({ phone: '0551234567', code: CODE })).channel, 'whatsapp');
+  const next = await service.sendCode({ phone: '0551234567', code: CODE });
+  assert.deepEqual([next.channel, next.error, sent.length], ['none', 'rate_limited', 10]);
   assert.equal((await service.sendCode({ phone: '0557654321', code: CODE })).channel, 'whatsapp');
 });
 

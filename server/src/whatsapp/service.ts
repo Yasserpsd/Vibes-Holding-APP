@@ -86,8 +86,8 @@ export type RequestUpdateInput = Omit<SendInput, 'email'> & { service: string; s
 export type InvoiceInput = Omit<SendInput, 'email'> & { invoiceNo: number | string; amount: number; currency?: string | null; service: string; link: string };
 export type CodeInput = { phone: string | null | undefined; lang?: string | null; code: string };
 
-/** A number gets at most this many codes an hour on WhatsApp; the e-mail copy always goes out. */
-const CODE_LIMIT_PER_HOUR = 3;
+/** A number gets at most this many codes an hour on WhatsApp (owner, 2026-12-03: ten — three refused sends locked a new customer out for an hour). */
+const CODE_LIMIT_PER_HOUR = 10;
 
 type Deps = {
   kv: KV;
