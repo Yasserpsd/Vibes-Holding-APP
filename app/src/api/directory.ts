@@ -41,9 +41,15 @@ export type DirectoryLock = { locked: true; reason: 'guest' | 'membership' };
  */
 export type DirectoryPreview = { faces: string[] };
 
+/**
+ * M330: how many members each filter tile opens — counted by the server before any search, the reader himself left
+ * out. Absent on an older server (the tiles then show their names alone).
+ */
+export type DirectoryCounts = { all: number; investor: number; entrepreneur: number; neutral: number };
+
 export type DirectoryList =
   | (DirectoryLock & { members: []; preview?: DirectoryPreview })
-  | { locked: false; members: DirectoryCard[]; me: { listed: boolean; visible?: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
+  | { locked: false; members: DirectoryCard[]; counts?: DirectoryCounts; me: { listed: boolean; visible?: boolean; hidden: boolean; incoming: number; daily: { limit: number; left: number } } };
 
 export type CardRelation = 'none' | 'sent' | 'incoming' | 'accepted';
 /**

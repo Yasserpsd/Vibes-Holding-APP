@@ -4,7 +4,8 @@ import { t } from '@/i18n';
 
 /** Hands a request over to WhatsApp: the wa.me link opens the app when installed, the web client otherwise. */
 export async function openWhatsApp(phone: string, text: string): Promise<boolean> {
-  const digits = phone.replace(/\D+/g, '');
+  // M331: a Saudi number written the local way (05XXXXXXXX) is another country's digits to wa.me — give it its 966.
+  const digits = phone.replace(/\D+/g, '').replace(/^05(\d{8})$/, '9665$1');
   const url = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
   try {
     await Linking.openURL(url);

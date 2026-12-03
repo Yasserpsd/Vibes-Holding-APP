@@ -591,13 +591,13 @@ test('m295: an introduction accepted the other way is what the card tells, besid
   assert.equal((await as('b', 'POST', `/api/directory/requests/${id}/accept`)).statusCode, 200);
   await settle();
   const page = (await as('b', 'GET', `/api/directory/members/${await cardIdOf('c')}`)).json();
-  assert.deepEqual([page.relation, page.requestId, page.contact?.whatsapp], ['accepted', id, who('c').phone]);
+  assert.deepEqual([page.relation, page.requestId, page.contact?.whatsapp], ['accepted', id, `966${who('c').phone.slice(1)}`]);
   // His own declined request still reads as waiting in his list: the decline stays silent.
   const mine = (await requestsFor('b')).outgoing.find((entry) => entry.member.name === 'فهد المطيري');
   assert.deepEqual([mine?.state, mine?.contact], ['pending', null]);
   // The other side reads the same introduction on the card of «b».
   const theirs = (await as('c', 'GET', `/api/directory/members/${await cardIdOf('b')}`)).json();
-  assert.deepEqual([theirs.relation, theirs.contact?.whatsapp], ['accepted', who('b').phone]);
+  assert.deepEqual([theirs.relation, theirs.contact?.whatsapp], ['accepted', `966${who('b').phone.slice(1)}`]);
   sealed(FOURTH);
 });
 

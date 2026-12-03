@@ -64,7 +64,8 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       await service.sync(me);
       const lang = langOf(request);
       const mine = await service.mine(me, lang, Date.now(), false);
-      return { locked: false, members: await service.browse(me, filters.success ? filters.data : {}, lang), me: { listed: mine.listed, visible: mine.visible, hidden: mine.hidden, incoming: mine.incoming, daily: mine.daily } };
+      // M330: the counts are for the member who reads the list only — the locked answer above carries none (M314c).
+      return { locked: false, members: await service.browse(me, filters.success ? filters.data : {}, lang), counts: await service.counts(me), me: { listed: mine.listed, visible: mine.visible, hidden: mine.hidden, incoming: mine.incoming, daily: mine.daily } };
     }),
   );
 

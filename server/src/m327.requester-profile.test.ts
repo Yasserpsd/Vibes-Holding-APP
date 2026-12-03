@@ -98,12 +98,12 @@ test('m327: the acceptance opens the number and the profile as he wrote it', asy
   assert.equal(await service.decide(asked, id, true), true);
 
   const view = (await service.cardById(asked, await pid(asked, 'خالد الشمري'), 'ar'))!;
-  assert.deepEqual([view.relation, view.contact], ['accepted', { whatsapp: PHONE, email: asker.email }]);
+  assert.deepEqual([view.relation, view.contact], ['accepted', { whatsapp: PHONE.slice(1), email: asker.email }]);
   assert.equal(view.about?.social, 'https://wa.me/966551234567');
   assert.ok(view.about?.bio.includes(PHONE));
   // The requester reads the other member's card and contact, never a profile copied from himself.
   const back = (await service.cardById(asker, await pid(asker, 'سلمان الدوسري'), 'ar'))!;
-  assert.deepEqual([back.relation, back.about, back.contact?.whatsapp], ['accepted', null, asked.phone]);
+  assert.deepEqual([back.relation, back.about, back.contact?.whatsapp], ['accepted', null, asked.phone.slice(1)]);
 });
 
 test('m327: a decline and a rejection wipe what was kept of the requester; an older request opens with what it has', async () => {

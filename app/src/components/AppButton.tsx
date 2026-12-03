@@ -13,7 +13,11 @@ type Props = {
   label: string;
   onPress: () => void;
   /** `primary` glows like the logo's metal; `outline` is a lit hairline; `ghost` is text-quiet. */
-  variant?: 'primary' | 'outline' | 'ghost';
+  /**
+   * M331 (owner, 2026-12-03: «بعلامة واتس اب نفسه الأخضر الصريح… ولوجو واتس اب»): `whatsapp` is WhatsApp's own
+   * solid green with its white logo and white words — for the button that opens a member's chat, in either tone.
+   */
+  variant?: 'primary' | 'outline' | 'ghost' | 'whatsapp';
   icon?: IoniconName;
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
@@ -27,7 +31,8 @@ export function AppButton({ label, onPress, variant = 'primary', icon, style, di
   const primary = variant === 'primary';
   // M195: inside a FormCard the button wears the club identity — flat gold with navy text (no neon).
   const palette = useFormPalette();
-  const color = palette ? (primary ? palette.buttonText : palette.accent) : primary ? colors.goldInk : colors.goldText;
+  const whatsapp = variant === 'whatsapp';
+  const color = whatsapp ? '#FFFFFF' : palette ? (primary ? palette.buttonText : palette.accent) : primary ? colors.goldInk : colors.goldText;
   const formStyle = palette
     ? primary
       ? { backgroundColor: palette.buttonBg, borderColor: palette.buttonBorder, experimental_backgroundImage: undefined, boxShadow: undefined }
@@ -52,7 +57,7 @@ export function AppButton({ label, onPress, variant = 'primary', icon, style, di
       {loading ? (
         <ActivityIndicator size="small" color={color} />
       ) : icon ? (
-        <Ionicons name={icon} size={18} color={color} />
+        <Ionicons name={icon} size={whatsapp ? 22 : 18} color={color} />
       ) : null}
       {/* A definite width (flex) keeps Android from dropping the last Arabic word of the label. */}
       <SarText style={[styles.label, icon || loading ? styles.labelBeside : null, { color }]} numberOfLines={2}>
@@ -88,6 +93,10 @@ const styles = themedStyles(() => ({
   ghost: {
     backgroundColor: 'transparent',
     borderColor: 'transparent',
+  },
+  whatsapp: {
+    backgroundColor: colors.whatsapp,
+    borderColor: colors.whatsapp,
   },
   muted: {
     opacity: 0.55,

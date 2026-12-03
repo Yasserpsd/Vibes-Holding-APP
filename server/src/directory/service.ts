@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { RequestError } from '../auth/guard.js';
 import { nameRuleIssue } from '../auth/name.js';
 import { countryOfPhone, flagUrl, previewFaces } from '../avatars/library.js';
+import { normalizePhone } from '../whatsapp/phone.js';
 import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
@@ -65,6 +66,9 @@ const MAX_REQUESTS = 5000;
  * app draws the list without virtualization, so a list far above this wants paging in a store build first.
  */
 const LIST_MAX = 1000;
+
+/** M330: the number on each filter tile of the directory. */
+export type DirectoryCounts = { all: number; investor: number; entrepreneur: number; neutral: number };
 
 /** M295b: the one detail a member still chooses — his e-mail, off unless he ticked it. The WhatsApp number passes at an acceptance without a tick. */
 export type ShareChoice = { email: boolean };
@@ -367,8 +371,17 @@ function memberUntilOf(me: Me, now: number): number | null {
  */
 export function passableNumber(me: Me): string {
   const number = me.phone.replace(/[^\d+]/g, '');
-  return me.phoneVerified !== false && number.replace(/\D/g, '').length >= 8 ? number : '';
+  return me.phoneVerified !== false && number.replace(/\D/g, '').length >= 8 ? (normalizePhone(number) ?? number) : '';
 }
+
+/**
+ * M331 (owner, 2026-12-03: the accepted request's WhatsApp button opened «+53 7 827771 isn't on WhatsApp»): the hub
+ * keeps a Saudi number as 05XXXXXXXX, and a wa.me link reads those digits as another country's. What reaches the app
+ * is the international number (9665…), also for an acceptance stored before this — so every installed build opens
+ * the right chat. A number the rule cannot read passes as it was stored.
+ */
+export const dialable = <T extends SharedContact | null>(contact: T): T =>
+  contact?.whatsapp ? { ...contact, whatsapp: normalizePhone(contact.whatsapp) ?? contact.whatsapp } : contact;
 
 /** What passes from this account at an acceptance, read from it at that moment. An Apple relay address is never passed. */
 function contactOf(me: Me, share: ShareChoice): SharedContact {
@@ -701,6 +714,22 @@ export class DirectoryService {
     return listed.map((profile) => this.card(profile, lang, photos));
   }
 
+  /**
+   * M330 (owner, 2026-12-03: «يبان العدد الفعلي اللي في ابليكشن بحيث يزود المصداقية»): how many members each
+   * filter opens — the same rule as `browse` (shown, and never the viewer himself), counted before any search, so a
+   * number is what the member finds behind its tile. `all` also holds a member whose category is none of the three.
+   */
+  async counts(viewer: Me, now = Date.now()): Promise<DirectoryCounts> {
+    const { state, registry } = await this.read();
+    const counts: DirectoryCounts = { all: 0, investor: 0, entrepreneur: 0, neutral: 0 };
+    for (const profile of this.everyone(state, registry)) {
+      if (profile.contactId === viewer.id || !this.shown(state, profile, now)) continue;
+      counts.all += 1;
+      if (profile.persona === 'investor' || profile.persona === 'entrepreneur' || profile.persona === 'neutral') counts[profile.persona] += 1;
+    }
+    return counts;
+  }
+
   private sentToday(state: State, contactId: number, now: number): number {
     const today = riyadhDay(now);
     return state.requests.filter((entry) => entry.fromId === contactId && riyadhDay(Date.parse(entry.createdAt)) === today).length;
@@ -818,11 +847,11 @@ export class DirectoryService {
     const introduced = sent?.state !== 'accepted' && state.requests.some((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state === 'accepted');
     if (sent && !introduced) {
       const accepted = sent.state === 'accepted';
-      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? (sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact), canAsk: false, about: null };
+      return { card: accepted ? whole() : card, relation: accepted ? 'accepted' : 'sent', requestId: accepted ? sent.id : null, contact: accepted ? dialable(sent.toContact ?? {}) : null, viaManagement: accepted && !hasContact(sent.toContact), canAsk: false, about: null };
     }
     // M308: a request the team has not let through is not his to see — the card reads as if nobody asked.
     const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined' && reached(entry));
-    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: received.fromContact, viaManagement: !hasContact(received.fromContact), canAsk: false, about: about(received) };
+    if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: dialable(received.fromContact), viaManagement: !hasContact(received.fromContact), canAsk: false, about: about(received) };
     if (received) return { card: whole(), relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false, about: about(received) };
     return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: askable(profile), about: null };
   }
@@ -986,7 +1015,7 @@ export class DirectoryService {
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
-          contact: accepted ? entry.fromContact : null,
+          contact: accepted ? dialable(entry.fromContact) : null,
           viaManagement: accepted && !hasContact(entry.fromContact),
         };
       });
@@ -1005,7 +1034,7 @@ export class DirectoryService {
           note: entry.note,
           createdAt: entry.createdAt,
           decidedAt: accepted ? entry.decidedAt : null,
-          contact: accepted ? (entry.toContact ?? {}) : null,
+          contact: accepted ? dialable(entry.toContact ?? {}) : null,
           viaManagement: accepted && !hasContact(entry.toContact),
         };
       });

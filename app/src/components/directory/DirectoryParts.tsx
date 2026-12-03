@@ -176,7 +176,7 @@ export function ContactActions({ contact, viaManagement, name }: { contact: Shar
   return (
     <View style={styles.actions}>
       {contact.whatsapp ? (
-        <AppButton label={t('directory.requests.whatsapp')} icon="logo-whatsapp" onPress={() => void openWhatsApp(contact.whatsapp ?? '', t('directory.requests.waText', { name: me?.name ?? '', other: name }))} />
+        <AppButton label={t('directory.requests.whatsapp')} variant="whatsapp" icon="logo-whatsapp" onPress={() => void openWhatsApp(contact.whatsapp ?? '', t('directory.requests.waText', { name: me?.name ?? '', other: name }))} />
       ) : null}
       {contact.email ? <AppButton label={t('directory.requests.email')} variant="outline" icon="mail-outline" onPress={() => void Linking.openURL(`mailto:${contact.email}`).catch(() => undefined)} /> : null}
     </View>
