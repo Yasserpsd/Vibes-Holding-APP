@@ -99,3 +99,19 @@ test('M312: AASA, assetlinks and /go answer; /go sends a phone to its store', as
     await app.close();
   }
 });
+
+// 2026-12-03: club_welcome_go has a body without variables; the sender then left the button's value out and Meta
+// refused every welcome with #131008 «Button at index 0 of type Url requires a parameter».
+test('a linked template whose body has no variables still sends its button value', async () => {
+  const bodies: { template: { components?: { type: string; sub_type?: string; index?: string; parameters?: { text: string }[] }[] } }[] = [];
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body ?? '{}')));
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.welcome' }] }), { status: 200 });
+  }) as typeof fetch;
+  const client = new WhatsappClient({ token: 'EAAB-test-token-not-real-0312', phoneId: '111', wabaId: '222', fetchImpl });
+  await client.sendTemplate({ to: '966551234567', template: 'club_welcome_go', language: 'en', bodyParams: [], codeButton: 'inbox' });
+  assert.deepEqual(bodies[0]?.template.components, [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'inbox' }] }]);
+  // A plain template without variables still sends no components at all.
+  await client.sendTemplate({ to: '966551234567', template: 'club_welcome', language: 'en', bodyParams: [] });
+  assert.equal(bodies[1]?.template.components, undefined);
+});

@@ -77,10 +77,12 @@ export class WhatsappClient {
       template: {
         name: input.template,
         language: { code: input.language },
-        ...(input.bodyParams.length
+        // A body without variables takes no body component, but its URL button still needs its value: club_welcome_go
+        // has such a body, and Meta refused every welcome with #131008 until the button went out on its own (2026-12-03).
+        ...(input.bodyParams.length || input.codeButton
           ? {
               components: [
-                { type: 'body', parameters: input.bodyParams.map((text) => ({ type: 'text', text })) },
+                ...(input.bodyParams.length ? [{ type: 'body', parameters: input.bodyParams.map((text) => ({ type: 'text', text })) }] : []),
                 // An Authentication template's copy-code button takes the code as well.
                 ...(input.codeButton ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: input.codeButton }] }] : []),
               ],
