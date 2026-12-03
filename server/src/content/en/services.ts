@@ -131,7 +131,7 @@ export const SERVICES_EN: Translation<ServicesContent> = {
       key: 'studio',
       cta: 'Book the studio',
       title: 'Al-Moltaqa podcast: studio booking',
-      summary: "The studio packages (basic, advanced, full, theatre, outdoor filming) at a 50% discount for members; booking through the studio's WhatsApp.",
+      summary: "The studio packages (basic, advanced, full, theatre, outdoor filming). Open to everyone — club members get a 50% discount; booking through the studio's WhatsApp.",
       detail: 'Choose the package and your preferred time, and the studio team will contact you on WhatsApp to confirm the booking and the details.',
       memberLabel: '50% discount for members with no usage limit',
       action: {
@@ -206,16 +206,13 @@ export const SERVICES_EN: Translation<ServicesContent> = {
     },
     {
       key: 'momentum',
-      cta: 'Request the service',
+      cta: 'Visit the website',
       title: 'Momentum: websites, apps and marketing',
       summary: 'Website and app design, marketing packages built on request, and influencer advertising. Open to everyone — club members get 50% off every Momentum service.',
-      detail: 'The Momentum team listens to your needs and builds the right package — a website, an app or a full marketing campaign. Request the service and the team reaches you directly on WhatsApp.',
+      detail: 'Momentum is the company that designed and built the Investors Club app: everything you see in this app — design, build and programming — is the work of Momentum. The Momentum team listens to your needs and builds the right package — a website, an app or a full marketing campaign. Visit the Momentum website to see its work and request your service.',
       priceLabel: 'Packages on request',
       memberLabel: '50% off every service for members',
-      action: {
-        message: 'I would like to request a Momentum service through the Investors Club.',
-        fields: [{ key: 'service', label: 'Service', options: ['Website', 'App', 'Marketing package on request', 'Influencer advertising'] }],
-      },
+      action: { label: 'Visit the Momentum website' },
     },
     // M107: «franchise» and «manfaz» removed with their Arabic entries.
   ],

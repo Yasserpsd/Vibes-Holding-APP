@@ -105,7 +105,7 @@ test('service requests e-mail the management before the WhatsApp handover', asyn
   assert.ok(mail.subject.startsWith('[Vibes Ventures] [تجريبي] طلب خدمة من التطبيق:'), mail.subject);
   assert.ok(mail.text.includes('الباقة: الكاملة') && mail.text.includes('الاسم: عضو التجارب'), mail.text);
 
-  const locked = await post('/api/services/studio/request', { answers: {} });
+  const locked = await post('/api/services/theater/request', { answers: {} });
   assert.equal(locked.statusCode, 403);
   const paid = await post('/api/services/pitch-deck/request', { answers: {} }, memberToken);
   assert.equal(paid.statusCode, 403);

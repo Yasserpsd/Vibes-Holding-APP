@@ -187,7 +187,7 @@ test('m302: a guest, a non-member and a member each read only their own messages
   for (const hidden of [ids.draft, ids.scheduled, ids.popup, ids.investors, ids.entrepreneurs, ids.personal]) assert.equal(adminSees.has(hidden), false);
 
   // The same service, locked for whoever has no active membership — as the services screen shows it.
-  const lockOf = async (token?: string) => hitsOf(await search('الاستديو', token), 'services').find((hit) => hit.id === 'studio')?.locked;
+  const lockOf = async (token?: string) => hitsOf(await search('مسرح النادي', token), 'services').find((hit) => hit.id === 'theater')?.locked;
   assert.deepEqual([await lockOf(), await lockOf(outsider.token), await lockOf(member.token)], [true, true, false]);
 });
 

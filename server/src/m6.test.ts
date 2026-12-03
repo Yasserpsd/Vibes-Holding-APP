@@ -111,23 +111,29 @@ test('services are listed for everyone but member-only ones are locked without a
   assert.equal(list.services.length, 15);
   assert.equal(list.groups.length, 3);
   assert.equal(list.isMember, false);
-  const studio = list.services.find((service: { key: string }) => service.key === 'studio');
+  const studio = list.services.find((service: { key: string }) => service.key === 'theater');
   assert.equal(studio.locked, true);
   assert.equal(studio.action, null);
   const pitch = list.services.find((service: { key: string }) => service.key === 'pitch-deck');
   assert.equal(pitch.locked, false);
   assert.equal(pitch.action.type, 'paymob');
   assert.equal(pitch.action.fields.length, 2);
+  // Owner (2026-12-03): the podcast studio is open to everyone and opens on its film; Momentum's button opens its site.
+  const podcast = list.services.find((service: { key: string }) => service.key === 'studio');
+  assert.deepEqual([podcast.locked, podcast.action.type, podcast.action.phone, podcast.videoUrl], [false, 'whatsapp', STUDIO_WHATSAPP, 'https://www.youtube.com/watch?v=wUxl4cUCH6g']);
+  const momentum = list.services.find((service: { key: string }) => service.key === 'momentum');
+  assert.deepEqual([momentum.locked, momentum.action.type, momentum.action.url], [false, 'link', 'https://momentummix.com/']);
+  assert.match(momentum.detail, /المصمِّمة والمنفِّذة لتطبيق نادي المستثمرين/);
 
-  const guestStudio = await get('/api/services/studio');
+  const guestStudio = await get('/api/services/theater');
   assert.equal(guestStudio.json().service.locked, true);
   assert.match(guestStudio.json().lockedText, /حصرية لأعضاء/); // M109f: the owner's upsell sentence
 
-  const unactivated = await get('/api/services/studio', unactivatedToken);
+  const unactivated = await get('/api/services/theater', unactivatedToken);
   assert.equal(unactivated.json().service.locked, true);
   assert.match(unactivated.json().lockedText, /حصرية لأعضاء/);
 
-  const member = await get('/api/services/studio', memberToken);
+  const member = await get('/api/services/theater', memberToken);
   assert.equal(member.json().service.locked, false);
   assert.equal(member.json().service.action.phone, STUDIO_WHATSAPP);
   assert.equal(member.json().isMember, true);

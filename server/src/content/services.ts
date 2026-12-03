@@ -301,13 +301,15 @@ export const SERVICES_SEED: ServicesContent = {
     {
       key: 'studio',
       title: 'بودكاست الملتقى: حجز الاستديو',
-      summary: 'باقات الاستديو (الأساسية، المتقدمة، الكاملة، المسرح، التصوير الخارجي) بخصم 50% للأعضاء، والحجز عبر واتساب الاستديو.',
+      // Owner (2026-12-03: «بودكاست الملتقى متاح لكل الناس… لما يتواصل ومعاه عضوية بياخد خصم»): open to everyone like
+      // Momentum, so it sits with the group's discounts; the member keeps his 50%.
+      summary: 'باقات الاستديو (الأساسية، المتقدمة، الكاملة، المسرح، التصوير الخارجي). متاحة للجميع، وأعضاء النادي يحصلون على خصم 50%، والحجز عبر واتساب الاستديو.',
       detail: 'اختر الباقة والوقت المفضل، وسيتواصل معك فريق الاستديو على واتساب لتأكيد الحجز والتفاصيل.',
       icon: 'mic',
-      group: 'member',
+      group: 'discount',
       priceLabel: null,
       memberLabel: 'خصم 50% للأعضاء بلا حد للاستخدام',
-      access: 'member',
+      access: 'everyone',
       action: studio('أرغب في حجز استديو بودكاست الملتقى.', [
         { key: 'package', label: 'الباقة', options: ['الأساسية', 'المتقدمة', 'الكاملة', 'المسرح', 'التصوير الخارجي', 'إضافات'] },
         { key: 'time', label: 'الوقت المفضل', placeholder: 'مثال: الثلاثاء 4 عصرًا' },
@@ -439,20 +441,20 @@ export const SERVICES_SEED: ServicesContent = {
       // Owner (2026-11-02): open to everyone (not members-only), marketing packages built on request,
       // and the 50% member discount covers every Momentum service.
       summary: 'تصميم المواقع والتطبيقات، وباقات تسويق تُصمَّم حسب طلبك، وإعلانات المؤثرين. متاحة للجميع، وأعضاء النادي يحصلون على خصم 50% على جميع خدمات مومنتوم.',
-      detail: 'فريق مومنتوم يستمع لاحتياجك ويبني لك الباقة المناسبة — موقعًا أو تطبيقًا أو حملة تسويقية متكاملة. اطلب الخدمة وسيتواصل معك الفريق مباشرة على الواتساب.',
+      // Owner (2026-12-03): the page says in words that Momentum designed and built this app.
+      detail: 'مومنتوم هي الشركة المصمِّمة والمنفِّذة لتطبيق نادي المستثمرين: كل ما تراه في هذا التطبيق من تصميم وتنفيذ وبرمجة هو من عمل شركة مومنتوم. فريق مومنتوم يستمع لاحتياجك ويبني لك الباقة المناسبة — موقعًا أو تطبيقًا أو حملة تسويقية متكاملة. زُر موقع مومنتوم للاطلاع على أعمالها وطلب خدمتك.',
       icon: 'globe',
       group: 'discount',
       priceLabel: 'باقات حسب الطلب',
       memberLabel: 'خصم 50% للأعضاء على جميع الخدمات',
       access: 'everyone',
-      // Owner (2026-11-02): momentum requests go to Momentum's own number.
-      action: { type: 'whatsapp', phone: MOMENTUM_WHATSAPP, message: 'أرغب في طلب خدمة من مومنتوم عبر نادي المستثمرين.', fields: [
-        { key: 'service', label: 'الخدمة', options: ['موقع إلكتروني', 'تطبيق', 'باقة تسويق حسب الطلب', 'إعلانات مؤثرين'] },
-      ] },
-      infoUrl: 'https://momentummix.com/',
+      // Owner (2026-12-03: «اللي يدوس علي CTA يزور السايت»): the button opens Momentum's own website; before it the
+      // request went to Momentum's WhatsApp (MOMENTUM_WHATSAPP, kept above for a way back).
+      action: { type: 'link', url: 'https://momentummix.com/', label: 'زيارة موقع مومنتوم' },
+      infoUrl: null,
       videoUrl: '',
       order: 15,
-      cta: 'اطلب الخدمة',
+      cta: 'زيارة الموقع',
     },
     // M107 (owner, 2026-10-20): «حقيبة الامتياز» and «كود خصم منتجات منفذ» removed for good.
   ],
@@ -461,8 +463,10 @@ export const SERVICES_SEED: ServicesContent = {
   // v17 (owner, 2026-11-02): Momentum opens to everyone with on-request marketing packages, 50% off
   // every Momentum service for members, and requests go to Momentum's own WhatsApp.
   // v18 (owner, 2026-11-02): workshop price = plainly 290, list 990 struck with «دعم من النادي».
-  version: 20,
-  updatedAt: '2026-11-22T12:00:00.000Z',
+  // v21 (owner, 2026-12-03): the podcast studio opens to everyone (members keep the 50%) and opens on the podcast's
+  // film; Momentum's page says it designed and built this app, and its button opens momentummix.com.
+  version: 21,
+  updatedAt: '2026-12-03T12:00:00.000Z',
 };
 
 /** Writes the seed when no services content exists yet, or when the stored seed is older than this one. */
