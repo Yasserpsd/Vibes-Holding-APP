@@ -188,7 +188,7 @@ test('m314: the registry reader — registered accounts only, every page once, c
   assert.equal(await read(), null);
 });
 
-test('m314c: only the annual (or honorary) membership opens the directory, asks, is asked and accepts', async () => {
+test('m314c + m332: only the annual (or honorary) membership opens the directory and asks; whoever is shown is asked and answers', async () => {
   const { service, state } = setup([
     row(1, 'سلمان الدوسري', 'investor'),
     row(2, 'نورة القحطاني', 'entrepreneur', { member: false, paid: false }),
@@ -200,30 +200,49 @@ test('m314c: only the annual (or honorary) membership opens the directory, asks,
   // The door: annual and honorary in; Success Partners, an ended membership and none at all read the lock.
   assert.deepEqual([salman, me(5, 'عضو المجلس', 'investor', 'honorary'), partner, me(6, 'عضو سابق', 'neutral', 'annual', 'expired'), me(2, 'نورة القحطاني', 'entrepreneur', 'annual', 'unactivated')].map((who) => service.canBrowse(who)), [true, true, false, false, false]);
 
-  // A card says whether «طلب تواصل» may be offered: only toward a paid (or honorary) member.
+  // M332: «طلب تواصل» is offered toward every card that is shown — a paid member, an account without a membership, a partner.
   const cards = await service.browse(salman, {}, 'ar');
   const idOf = (name: string) => cards.find((card) => card.name === name)!.id;
-  assert.deepEqual([(await service.cardById(salman, idOf('فهد المطيري'), 'ar'))?.canAsk, (await service.cardById(salman, idOf('نورة القحطاني'), 'ar'))?.canAsk, (await service.cardById(salman, idOf('شريك النجاح'), 'ar'))?.canAsk], [true, false, false]);
-  // The server refuses whatever the build shows: a request toward an account without the annual membership…
-  await assert.rejects(service.ask(salman, { to: idOf('نورة القحطاني'), note: '', share: { email: false } }), (error: { code?: string; statusCode?: number }) => error.code === 'target_not_member');
-  // …and a request from one.
+  assert.deepEqual([(await service.cardById(salman, idOf('فهد المطيري'), 'ar'))?.canAsk, (await service.cardById(salman, idOf('نورة القحطاني'), 'ar'))?.canAsk, (await service.cardById(salman, idOf('شريك النجاح'), 'ar'))?.canAsk], [true, true, true]);
+  // Sending stays the annual member's right: a request FROM an account without the annual membership is refused.
   await assert.rejects(service.ask(partner, { to: idOf('فهد المطيري'), note: '', share: { email: false } }), (error: { code?: string }) => error.code === 'membership_required');
-  // An honorary member who filled his card is asked like a paid one.
+  // An honorary member who filled his card is asked like anyone.
   await service.join(me(5, 'عضو المجلس', 'investor', 'honorary'), { headline: 'عضو مجلس الإدارة', interests: [], share: { email: false } });
   const board = (await service.browse(salman, {}, 'ar')).find((card) => card.name === 'عضو المجلس')!;
   assert.equal((await service.cardById(salman, board.id, 'ar'))?.canAsk, true);
 
-  // The team cannot pass a request to a member whose annual membership ended while it waited.
-  await service.ask(salman, { to: idOf('فهد المطيري'), note: '', share: { email: false } });
+  // The annual member asks an account WITHOUT a membership. The team's gate is where it was: nothing reaches her before it.
+  const noura = me(2, 'نورة القحطاني', 'entrepreneur', 'annual', 'unactivated');
+  await service.ask(salman, { to: idOf('نورة القحطاني'), note: 'أود التعارف', share: { email: false } });
   const waiting = (await service.adminList()).requests[0]!;
-  state.rows = state.rows!.map((entry) => (entry.contactId === 3 ? { ...entry, member: false, paid: false } : entry));
-  await assert.rejects(service.review(waiting.id, true, 'الإدارة'), (error: { code?: string }) => error.code === 'target_not_member');
-  state.rows = state.rows!.map((entry) => (entry.contactId === 3 ? { ...entry, member: true, paid: true } : entry));
+  assert.equal((await service.mine(noura, 'ar')).incoming, 0);
+  assert.deepEqual((await service.requestsOf(noura, 'ar')).incoming, []);
   assert.equal(await service.review(waiting.id, true, 'الإدارة'), true);
-  // He can no longer accept once his membership ended (the acceptance would hand him the number), nor count it.
+  // Approved: she counts it and reads it, and the card of whoever asked her — no other card, and the directory stays locked.
+  assert.equal(service.canBrowse(noura), false);
+  assert.equal((await service.mine(noura, 'ar')).incoming, 1);
+  const hers = await service.requestsOf(noura, 'ar');
+  assert.deepEqual([hers.incoming.length, hers.incoming[0]?.state, hers.incoming[0]?.member.name, hers.incoming[0]?.contact, hers.outgoing.length], [1, 'pending', 'سلمان الدوسري', null, 0]);
+  const salmanCard = (await service.browse(me(3, 'فهد المطيري', 'neutral'), {}, 'ar')).find((card) => card.name === 'سلمان الدوسري')!.id;
+  assert.equal((await service.cardOfRequester(noura, salmanCard, 'ar'))?.relation, 'incoming');
+  assert.equal(await service.cardOfRequester(noura, idOf('فهد المطيري'), 'ar'), null);
+  // She still cannot send, and she accepts without a membership: both sides read the introduction.
+  await assert.rejects(service.ask(noura, { to: idOf('فهد المطيري'), note: '', share: { email: false } }), (error: { code?: string }) => error.code === 'membership_required');
+  assert.equal(await service.decide(noura, waiting.id, true), true);
+  assert.equal((await service.requestsOf(noura, 'ar')).incoming[0]?.state, 'accepted');
+  assert.equal((await service.requestsOf(salman, 'ar')).outgoing[0]?.state, 'accepted');
+  assert.equal((await service.cardById(salman, idOf('نورة القحطاني'), 'ar'))?.relation, 'accepted');
+
+  // A member whose membership ended while a request waited is still reached, and he answers; what he SENT while he had it stays locked.
+  const fahd = me(3, 'فهد المطيري', 'neutral');
+  await service.ask(fahd, { to: salmanCard, note: '', share: { email: false } });
+  await service.ask(salman, { to: board.id, note: '', share: { email: false } });
+  await service.ask(me(5, 'عضو المجلس', 'investor', 'honorary'), { to: idOf('فهد المطيري'), note: '', share: { email: false } });
+  const toFahd = (await service.adminList()).requests.find((entry) => entry.toName === 'فهد المطيري')!;
+  state.rows = state.rows!.map((entry) => (entry.contactId === 3 ? { ...entry, member: false, paid: false } : entry));
+  assert.equal(await service.review(toFahd.id, true, 'الإدارة'), true);
   const lapsed = me(3, 'فهد المطيري', 'neutral', 'annual', 'expired');
-  assert.equal((await service.mine(lapsed, 'ar')).incoming, 0);
-  await assert.rejects(service.decide(lapsed, waiting.id, true), (error: { code?: string }) => error.code === 'membership_required');
-  assert.equal((await service.mine(me(3, 'فهد المطيري', 'neutral'), 'ar')).incoming, 1);
-  assert.equal(await service.decide(me(3, 'فهد المطيري', 'neutral'), waiting.id, true), true);
+  const his = await service.requestsOf(lapsed, 'ar');
+  assert.deepEqual([(await service.mine(lapsed, 'ar')).incoming, his.incoming.length, his.outgoing.length], [1, 1, 0]);
+  assert.equal(await service.decide(lapsed, toFahd.id, true), true);
 });

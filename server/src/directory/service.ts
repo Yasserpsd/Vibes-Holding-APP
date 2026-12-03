@@ -452,12 +452,13 @@ const sharedNames = (contact: SharedContact | null): string[] => [...(contact?.w
 const paidOf = (me: Me): boolean => me.membership.kind === 'annual';
 /** M314c: the honorary membership running now. */
 const honoraryOf = (me: Me): boolean => me.membership.status === 'active' && me.membership.kind === 'honorary';
-/**
- * M314c: may this card's member be asked? Only a paid (annual) or honorary member: an acceptance hands him the
- * requester's number, and contacts pass only between those. A record stored before M314c without the marks reads
- * as not askable until its member opens the directory (the registry, when it answers, marks it at once).
+/*
+ * M332 (owner, 2026-12-03: «حتي لو مش معاه عضوية يكون ليا الحق كصاحب عضوية اتواصل معاه… كل شئ زي ما هو موافقة
+ * الإدارة والشكل»): every card that is shown may be asked — M314c's «only a paid or honorary member is asked» is
+ * gone. SENDING stays the annual (or honorary) member's right, the team's gate and the member's own acceptance stay
+ * as they were. The account that was asked answers without a membership: it reads the requests it RECEIVED (never
+ * the directory, never what it sent while it had one) and the card of whoever asked it.
  */
-const askable = (profile: Profile): boolean => profile.paid === true || profile.honorary === true;
 
 /**
  * M314: the card id of a member: a UUID drawn from his contact id and the directory's salt. Stable (the same card
@@ -756,8 +757,8 @@ export class DirectoryService {
       numberPasses: Boolean(passableNumber(me)),
       profile: profile ? { headline: profile.headline, interests: profile.interests, share: { email: profile.share.email === true } } : null,
       card: profile ? { id: profile.pid, url, qr: withQr ? await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 480 }) : '' } : null,
-      // M314c: no count of any kind for an account the directory is locked for.
-      incoming: this.canBrowse(me) ? state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending' && reached(entry)).length : 0,
+      // M332: the requests that wait for HIS answer are counted with or without a membership.
+      incoming: state.requests.filter((entry) => entry.toId === me.id && entry.state === 'pending' && reached(entry)).length,
       daily: { limit: this.dailyLimit, left: Math.max(0, this.dailyLimit - this.sentToday(state, me.id, now)) },
     };
   }
@@ -853,7 +854,18 @@ export class DirectoryService {
     const received = state.requests.find((entry) => entry.fromId === profile.contactId && entry.toId === viewer.id && entry.state !== 'declined' && reached(entry));
     if (received?.state === 'accepted') return { card: whole(), relation: 'accepted', requestId: received.id, contact: dialable(received.fromContact), viaManagement: !hasContact(received.fromContact), canAsk: false, about: about(received) };
     if (received) return { card: whole(), relation: 'incoming', requestId: received.id, contact: null, viaManagement: false, canAsk: false, about: about(received) };
-    return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: askable(profile), about: null };
+    // M332: whoever is shown may be asked, with or without a membership.
+    return { card, relation: 'none', requestId: null, contact: null, viaManagement: false, canAsk: true, about: null };
+  }
+
+  /**
+   * M332: the card of a member who ASKED this account, for an account the directory is locked for — so that it reads
+   * who wants to reach it before it answers (M321). Any other card stays behind the lock: null.
+   */
+  async cardOfRequester(viewer: Me, pid: string, lang: AppLang, now = Date.now()): Promise<CardView | null> {
+    const view = await this.cardById(viewer, pid, lang, now);
+    // `about` is filled only for a request he received that the team let through.
+    return view?.about ? view : null;
   }
 
   /** One card by its public id; null when that member is not shown (left, hidden, lapsed, or never existed). */
@@ -882,8 +894,6 @@ export class DirectoryService {
       // M314: a member listed by default has no record; the request carries his contact id like any other.
       const target = this.everyone(state, registry).find((entry) => entry.pid === input.to);
       if (!target || target.contactId === me.id || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذه البطاقة غير متاحة في دليل الأعضاء', 404);
-      // M314c: an acceptance would hand his number to the other side, so only a paid (or honorary) member is asked.
-      if (!askable(target)) throw new RequestError('target_not_member', 'طلب التواصل متاح مع أصحاب العضوية السنوية فقط', 409);
       // One sentence for a waiting request, a declined one and an accepted one: a decline stays silent.
       if (state.requests.some((entry) => entry.fromId === me.id && entry.toId === target.contactId)) throw new RequestError('already_requested', 'سبق أن أرسلت طلب تواصل إلى هذا العضو', 409);
       // M308: a request of the other member that still waits for the team is unknown to this one, so it must not
@@ -950,8 +960,6 @@ export class DirectoryService {
       if (approve) {
         const target = this.everyone(state, registry).find((entry) => entry.contactId === request.toId);
         if (!target || !this.shown(state, target, now)) throw new RequestError('card_unavailable', 'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب', 409);
-        // M314c: his annual membership ended while the request waited.
-        if (!askable(target)) throw new RequestError('target_not_member', 'انتهت العضوية السنوية لهذا العضو، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب', 409);
       }
       const stamp = new Date(now).toISOString();
       request.review = approve ? 'approved' : 'rejected';
@@ -1019,9 +1027,12 @@ export class DirectoryService {
           viaManagement: accepted && !hasContact(entry.fromContact),
         };
       });
+    // M332: an account without the annual (or honorary) membership reads what it RECEIVED only — what it sent while
+    // it had one stays behind the lock (M314c).
+    const sender = this.canBrowse(me);
     const outgoing = state.requests
       // A request that was not accepted is listed only while its member is still shown: one who left is in no answer.
-      .filter((entry) => entry.fromId === me.id && (entry.state === 'accepted' || profileOf(entry.toId)))
+      .filter((entry) => sender && entry.fromId === me.id && (entry.state === 'accepted' || profileOf(entry.toId)))
       .sort(newest)
       .map((entry): RequestView => {
         const accepted = entry.state === 'accepted';
@@ -1050,8 +1061,7 @@ export class DirectoryService {
     const result = await this.mutate((state) => {
       // M308: a request still with the team (or rejected by it) does not exist for him.
       const request = state.requests.find((entry) => entry.id === id && entry.toId === me.id && reached(entry));
-      // M314c: an acceptance hands him the requester's number — only with the annual (or honorary) membership running.
-      if (request && accept && request.state === 'pending' && !this.canBrowse(me)) throw new RequestError('membership_required', 'قبول طلب التواصل متاح لأصحاب العضوية السنوية', 403);
+      // M332: he answers with or without a membership — an annual member chose to ask him.
       if (!request) return null;
       if (request.state !== 'pending') return { request, changed: false };
       const share = state.profiles.find((entry) => entry.contactId === me.id)?.share ?? { email: false };

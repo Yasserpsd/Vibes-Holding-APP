@@ -139,7 +139,12 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
     guard(async (request, reply) => {
       const me = await reader(request, reply);
       if (me === false) return;
-      if (!service.canBrowse(me)) return locked(me);
+      if (!service.canBrowse(me)) {
+        // M332: an account that was asked reads the card of whoever asked it; every other card stays locked.
+        const asked = me ? idSchema.safeParse(request.params) : null;
+        const card = me && asked?.success ? await service.cardOfRequester(me, asked.data.id, langOf(request)) : null;
+        return card ? { locked: false, ...card } : locked(me);
+      }
       const params = parse(idSchema, request.params, reply);
       if (!params) return;
       const view = await service.cardById(me, params.id, langOf(request));
@@ -170,9 +175,9 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
       const current = await requireSession(request, reply);
       if (!current) return;
       const me = await auth.me(current.session);
-      // M314c («ولا يشوف ولا اي شئ»): without the annual (or honorary) membership, no name, no contact, no count —
-      // not even of introductions made while he had it.
-      if (!service.canBrowse(me)) return { ...locked(me), incoming: [], outgoing: [] };
+      // M314c («ولا يشوف ولا اي شئ»): without the annual (or honorary) membership, nothing of the directory and
+      // nothing he sent while he had one. M332: what an annual member sent HIM is his to read and answer.
+      if (!service.canBrowse(me)) return { ...locked(me), ...(await service.requestsOf(me, langOf(request))) };
       return service.requestsOf(me, langOf(request));
     }),
   );
