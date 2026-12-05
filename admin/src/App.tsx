@@ -36,7 +36,9 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'home', label: 'الرئيسية', icon: 'home' },
   // M232 (owner): «أدوات التواصل» — the first thing after the home.
   { key: 'posts', label: 'أدوات التواصل', icon: 'posts' },
-  // M284 (owner, 2026-11-27): the 3D globe of the accounts by country. M322 (owner, 2026-12-02: «خليها 3 حاجه في داشبورد»): third in the list.
+  // Owner, 2026-12-05 («طلع الأعضاء… تحت ادوات التواصل يعني تبقي 3 اختيار بالظبط»): the members list is the third choice.
+  { key: 'members', label: 'الأعضاء', icon: 'members' },
+  // M284 (owner, 2026-11-27): the 3D globe of the accounts by country, right after the members list.
   { key: 'map', label: 'خريطة الأعضاء', icon: 'map' },
   // M315 (owner, 2026-12-01: «معرفتش منين اعرف طلبات التواصل… لازم نميزها جدا وتحطها في مكان لوحده» and «نماذج
   // التسجيل… صفحة مهمة جدا وطلعها فوق»): the members' contact requests in a place of their own, and the forms beside them.
@@ -45,7 +47,6 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'success', label: 'شركاء النجاح', icon: 'partners' },
   { key: 'forms', label: 'نماذج التسجيل', icon: 'forms' },
   { key: 'stats', label: 'الإحصائيات', icon: 'stats' },
-  { key: 'members', label: 'الأعضاء', icon: 'members' },
   { key: 'payments', label: 'المدفوعات', icon: 'payments' },
   { key: 'paylinks', label: 'روابط الدفع', icon: 'paylinks' },
   { key: 'discounts', label: 'أكواد الخصم', icon: 'discounts' },

@@ -9,8 +9,8 @@ type Props = { post: Post | null; isAdmin: boolean; onClose: (saved: Post | null
 /** The club's three categories, in the owner's order and wording. */
 export const PERSONA_LABELS: { key: PostPersona; label: string }[] = [
   { key: 'neutral', label: 'محايد' },
-  { key: 'entrepreneur', label: 'رائد الأعمال' },
-  { key: 'investor', label: 'المستثمر' },
+  { key: 'entrepreneur', label: 'رائد أعمال' },
+  { key: 'investor', label: 'مستثمر' },
 ];
 
 /** M310: «العضوية الشرفية» — chosen like a category; its members hear nothing that does not name it (M232). */

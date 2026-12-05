@@ -10,7 +10,7 @@ import { Async, Pill, SectionHead, messageOf, sessionOver, useLoad, useShell } f
  * one whose data is missing that day is skipped for the next in the pool. Members who muted the
  * message are counted here and skipped by the wave.
  */
-const PERSONA_LABEL: Record<CompanionPersona, string> = { neutral: 'المحايد', entrepreneur: 'رائد الأعمال', investor: 'المستثمر' };
+const PERSONA_LABEL: Record<CompanionPersona, string> = { neutral: 'محايد', entrepreneur: 'رائد أعمال', investor: 'مستثمر' };
 const PERSONAS: CompanionPersona[] = ['neutral', 'entrepreneur', 'investor'];
 const MAX_POOL = 6;
 
