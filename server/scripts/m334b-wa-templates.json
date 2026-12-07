@@ -1,0 +1,4 @@
+[
+ { "name": "club_inbox_alert", "language": "ar", "category": "UTILITY", "body": "تنبيه حساب: {{1}}، أُضيفت رسالة جديدة إلى صندوق الوارد في حسابك على تطبيق Investors Club. سجّل الدخول للاطلاع عليها.", "bodyExamples": ["أحمد"] },
+ { "name": "club_inbox_alert_go", "language": "ar", "category": "UTILITY", "body": "تنبيه حساب: {{1}}، أُضيفت رسالة جديدة إلى صندوق الوارد في حسابك على تطبيق Investors Club. سجّل الدخول للاطلاع عليها.", "bodyExamples": ["أحمد"], "urlButton": { "text": "افتح في التطبيق", "url": "https://api.vibesholdingsa.com/go/{{1}}", "example": "https://api.vibesholdingsa.com/go/inbox" } }
+]

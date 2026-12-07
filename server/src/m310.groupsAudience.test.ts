@@ -23,7 +23,7 @@ const fetchStub: typeof fetch = async (input, init) => {
   if (!url.startsWith('https://graph.facebook.com/')) return json({});
   if (url.includes('/message_templates')) {
     const name = new URL(url).searchParams.get('name') ?? '';
-    if (name.startsWith('club_account_inbox')) return json({ data: [] }); // M334: not filed with Meta in this test
+    if (/^club_(account_inbox|inbox_alert)/.test(name)) return json({ data: [] }); // M334: not filed with Meta in this test
     return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: name === 'club_membership_active' ? '{{1}} {{2}}' : '{{1}}' }] })) });
   }
   const message = JSON.parse(String(init?.body ?? '{}')) as { to: string; template: { name: string } };

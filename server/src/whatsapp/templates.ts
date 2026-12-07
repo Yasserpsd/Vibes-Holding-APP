@@ -133,7 +133,13 @@ export function amountText(amount: number, currency: string | null | undefined, 
  * UTILITY_ONLY: if Meta re-classes it as Marketing it is passed over and club_inbox_notice goes out as before.
  */
 export const ACCOUNT_INBOX_TEMPLATE = 'club_account_inbox';
-export const PREFERRED_TEMPLATES: Partial<Record<WaKind, string>> = { admin_message: ACCOUNT_INBOX_TEMPLATE };
+/**
+ * M334b (owner, 2026-12-07: «جرّب»): Meta kept club_account_inbox as Utility in English but re-classed the Arabic as
+ * Marketing, so a second, plainer account alert is filed in Arabic only (scripts/m334b-wa-templates.json). The names are
+ * tried in order; a Marketing one is passed over (UTILITY_ONLY), so each language takes the first Utility it has.
+ */
+export const INBOX_ALERT_TEMPLATE = 'club_inbox_alert';
+export const PREFERRED_TEMPLATES: Partial<Record<WaKind, readonly string[]>> = { admin_message: [ACCOUNT_INBOX_TEMPLATE, INBOX_ALERT_TEMPLATE] };
 
 /**
  * M287 (owner, 2026-11-29): the dashboard picks what the WhatsApp notice of a management message says — a message,
@@ -156,7 +162,7 @@ export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
  * M287: templates used only while Meta files them as UTILITY. Since M307 the plain management message is Marketing by
  * the owner's choice, so only the verify reminder is left here.
  */
-export const UTILITY_ONLY: ReadonlySet<string> = new Set(['club_verify_number', 'club_account_inbox']);
+export const UTILITY_ONLY: ReadonlySet<string> = new Set(['club_verify_number', 'club_account_inbox', 'club_inbox_alert']);
 
 /**
  * M296b (owner, 2026-11-30: «نفذ»): the reminder to unverified accounts says what it wants — «يحتاج حسابك إلى توثيق رقم

@@ -244,7 +244,8 @@ export class WhatsappService {
     // M312: each one's linked twin (with the «افتح في التطبيق» button) before it, when the message has a screen.
     const own = TEMPLATE_NAMES[kind];
     // M334: when the caller chose the kind's own plain template, the newer (Utility) one is tried before it.
-    const order = chosen === own ? [PREFERRED_TEMPLATES[kind], chosen] : [chosen, PREFERRED_TEMPLATES[kind]];
+    const preferred = PREFERRED_TEMPLATES[kind] ?? [];
+    const order = chosen === own ? [...preferred, chosen] : [chosen, ...preferred];
     const names = [...order, linked ? own : null].flatMap((name) => (name ? (linked ? [name + LINKED_SUFFIX, name] : [name]) : []));
     for (const name of names) {
       if (!name) continue;
@@ -316,7 +317,7 @@ export class WhatsappService {
     const rows: { name: string; language: string; status: string; category: string | null; body: string }[] = [];
     for (const kind of WA_KINDS) {
       // M287: the management message also shows its five typed notices.
-      const extra = [PREFERRED_TEMPLATES[kind], ...(kind === 'admin_message' ? [...Object.values(NOTICE_TEMPLATES), VERIFY_TEMPLATE] : [])].filter((name, index, all): name is string => Boolean(name) && name !== TEMPLATE_NAMES[kind] && all.indexOf(name) === index);
+      const extra = [...(PREFERRED_TEMPLATES[kind] ?? []), ...(kind === 'admin_message' ? [...Object.values(NOTICE_TEMPLATES), VERIFY_TEMPLATE] : [])].filter((name, index, all): name is string => Boolean(name) && name !== TEMPLATE_NAMES[kind] && all.indexOf(name) === index);
       const listed = [...(await this.templatesOf(kind, true))];
       // M312: each template's linked twin (the «افتح في التطبيق» button) too.
       const twins = UNLINKED_KINDS.has(kind) ? [] : [TEMPLATE_NAMES[kind], ...extra].map((name) => name + LINKED_SUFFIX);

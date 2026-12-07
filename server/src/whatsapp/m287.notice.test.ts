@@ -52,7 +52,7 @@ test('M307: the plain management message has ONE notice in both languages, Marke
   await service.sendNotice('admin_message', { phone: '0558328704', lang: 'ar', name: 'سلطان العتيبي', ref: 'm287:msg-ar', template: noticeTemplate({}) });
   await service.sendNotice('admin_message', { phone: '0558328705', lang: 'en', name: 'Lana Carter', ref: 'm287:msg-en' });
   assert.deepEqual(sent, ['club_inbox_notice', 'club_inbox_notice']);
-  assert.equal(PREFERRED_TEMPLATES.admin_message, 'club_account_inbox', 'M334: tried first, absent here');
+  assert.deepEqual(PREFERRED_TEMPLATES.admin_message, ['club_account_inbox', 'club_inbox_alert'], 'M334: tried first, absent here');
   assert.equal(TEMPLATE_NAMES.admin_message, 'club_inbox_notice');
 });
 
@@ -67,4 +67,15 @@ test('M334: the plain notice goes out as the Utility account update where Meta a
   const reclassed = build({ club_account_inbox: { ar: 'APPROVED:MARKETING', en: 'APPROVED:MARKETING' } });
   await reclassed.service.sendNotice('admin_message', { phone: '0558328715', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334:re', template: noticeTemplate({}) });
   assert.deepEqual(reclassed.sent, ['club_inbox_notice']);
+});
+
+test('M334b: Arabic takes the second account alert when Meta re-classed the first as Marketing; English keeps the first', async () => {
+  const mixed = build({ club_account_inbox: { ar: 'APPROVED:MARKETING', en: 'APPROVED:UTILITY' }, club_inbox_alert: { ar: 'APPROVED:UTILITY' } });
+  await mixed.service.sendNotice('admin_message', { phone: '0558328721', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334b:ar', template: noticeTemplate({}) });
+  await mixed.service.sendNotice('admin_message', { phone: '0558328722', lang: 'en', name: 'Lana Carter', ref: 'm334b:en', template: noticeTemplate({}) });
+  assert.deepEqual(mixed.sent, ['club_inbox_alert', 'club_account_inbox']);
+
+  const both = build({ club_account_inbox: { ar: 'APPROVED:MARKETING' }, club_inbox_alert: { ar: 'APPROVED:MARKETING' } });
+  await both.service.sendNotice('admin_message', { phone: '0558328723', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334b:both', template: noticeTemplate({}) });
+  assert.deepEqual(both.sent, ['club_inbox_notice'], 'both Marketing: the plain notice as before');
 });
