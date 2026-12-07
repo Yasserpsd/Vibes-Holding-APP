@@ -30,7 +30,7 @@ export type PushKind = SwitchableKind | FixedKind;
  *  - management: a management message (posts, polls, their reminders)
  *  - events: «نبّه الأعضاء» for an agenda event or a meetup
  *  - workshops: the daily nudge for the coming workshops; new recordings
- *  - projects: the Projects Bank picks of 12:00 and 20:00; alerts for a followed project (M298)
+ *  - projects: the Projects Bank pick of 12:00, every 3 days (M333); alerts for a followed project (M298)
  *  - membership: reminders about his membership — renewal, unused hours (M299)
  *  - introductions: another member asked to be introduced to him (M295)
  *  - advisor: the advisor's daily message, the market alerts and the marketer's daily reminder. This is the

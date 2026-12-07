@@ -9,7 +9,6 @@ import { riyadhDayStart, riyadhDay } from './riyadh.js';
 import { MemoryKV } from './store.js';
 
 const NOON = DAILY_PROJECT_HOURS[0];
-const EVENING = DAILY_PROJECT_HOURS[1];
 
 // M170 «مشروع اليوم»: one project of the Projects Bank a day, chosen by the model (or the rules), pushed to every
 // device at/after 12:00 Riyadh with the public fields only — never twice, never a founder's contact.
@@ -138,22 +137,22 @@ test('the founder\'s contact data never leaves in the push body (rule 4)', () =>
   }
 });
 
-test('the next day picks a project not shown lately; a forced send goes out again today with a fresh pick', async () => {
+test('the next push picks a project not shown lately; a forced send goes out again that day with a fresh pick', async () => {
   const { service, sent } = rig();
   const first = await service.run(at(NOON));
-  const second = await service.run(at(NOON, 1));
+  const second = await service.run(at(NOON, 3));
   assert.ok(first && second);
   assert.notEqual(second.projectId, first.projectId);
   assert.equal(sent.length, 6);
 
-  const forced = await service.sendNow(at(NOON + 1, 1));
+  const forced = await service.sendNow(at(NOON + 1, 3));
   assert.ok(forced);
   assert.notEqual(forced.projectId, second.projectId);
   assert.notEqual(forced.projectId, first.projectId);
   assert.equal(sent.length, 9);
 
   // Every project shown once: the rotation starts over instead of falling silent.
-  const again = await service.run(at(NOON, 2));
+  const again = await service.run(at(NOON, 6));
   assert.ok(again);
 });
 
@@ -189,27 +188,33 @@ test('the switch off keeps the day silent; a pick that reached nobody is retried
   assert.equal(retry?.projectId, first?.projectId);
 });
 
-// M222: two projects a day — a golden one at noon, one of the rest of the bank in the evening, never a third.
+// M222 golden pick; M333: ONE push every 3 days at noon, golden first, no evening push.
 const goldenA = project({ id: 7, title: 'مشروع ذهبي أول', isGolden: true, image: 'https://img/7.jpg', excerpt: 'مشروع ذهبي.' });
 const goldenB = project({ id: 8, title: 'مشروع ذهبي ثان', isGolden: true, excerpt: 'مشروع ذهبي آخر.' });
 
-test('M222: noon carries a golden project, the evening one of the rest, and the day stops at two', async () => {
+test('M333: one golden project at noon, then silence for 3 days', async () => {
   const { service, sent } = rig({ projects: [...all, goldenA, goldenB], devices: [devices[0]!] });
   const noon = await service.run(at(NOON));
   assert.equal(noon?.projectId, 7);
   assert.equal(sent[0]?.message.title, 'مشروع ذهبي من بنك المشاريع');
-  assert.equal(await service.run(at(NOON + 3)), null);
+  assert.equal(await service.run(at(20)), null, 'no evening push any more');
+  assert.equal(await service.run(at(NOON, 1)), null);
+  assert.equal(await service.run(at(23, 2)), null);
+  assert.equal(sent.length, 1);
 
-  const evening = await service.run(at(EVENING));
-  assert.ok(evening);
-  assert.ok(![7, 8].includes(evening.projectId), 'the evening project comes from the rest of the bank');
-  assert.equal(sent[1]?.message.title, 'مشروع اليوم من بنك المشاريع');
-  assert.equal(await service.run(at(23)), null);
-  assert.equal(sent.length, 2);
+  // Three days later the other golden project; three more and the one shown longest ago returns.
+  assert.equal((await service.run(at(NOON, 3)))?.projectId, 8);
+  assert.equal((await service.run(at(NOON, 6)))?.projectId, 7, 'all golden shown: the one shown longest ago returns');
+  assert.equal(sent.length, 3);
+});
 
-  // The next noon moves to the other golden project; the rest of the golden list keeps its place in the rotation.
-  assert.equal((await service.run(at(NOON, 1)))?.projectId, 8);
-  assert.equal((await service.run(at(NOON, 2)))?.projectId, 7, 'all golden shown: the one shown longest ago returns');
+test('M333: a forced send does not move the rhythm', async () => {
+  const { service, sent } = rig({ devices: [devices[0]!] });
+  assert.ok(await service.run(at(NOON)));
+  assert.ok(await service.sendNow(at(NOON, 1)));
+  assert.equal(await service.run(at(NOON, 2)), null);
+  assert.ok(await service.run(at(NOON, 3)));
+  assert.equal(sent.length, 3);
 });
 
 test('M222: with no golden project the noon slot still sends one of the bank', async () => {
@@ -217,11 +222,21 @@ test('M222: with no golden project the noon slot still sends one of the bank', a
   assert.equal((await service.run(at(NOON)))?.projectId, 1);
 });
 
-test('M222: a day whose noon push ran before the deploy sends only the evening one', async () => {
+test('M333: a state from the old schedule waits 3 days from its last push', async () => {
+  const { service, sent, kv } = rig({ devices: [devices[0]!] });
+  const yesterday = riyadhDay(at(NOON, -1));
+  await kv.set(DAILY_PROJECT_KEY, { day: yesterday, slot: `${yesterday}#20`, projectId: 1, pushedAt: new Date().toISOString(), reason: null, recentIds: [1], enabled: true });
+  assert.equal(await service.run(at(NOON)), null);
+  assert.equal(await service.run(at(NOON, 1)), null);
+  assert.ok(await service.run(at(NOON, 2)));
+  assert.equal(sent.length, 1);
+});
+
+test('M222: a state saved before M222 (no slot) counts its day as the last push', async () => {
   const { service, sent, kv } = rig({ devices: [devices[0]!] });
   await kv.set(DAILY_PROJECT_KEY, { day: today, projectId: 1, pushedAt: new Date().toISOString(), reason: null, recentIds: [1], enabled: true });
   assert.equal(await service.run(at(NOON + 2)), null);
-  assert.equal(sent.length, 0);
-  assert.ok(await service.run(at(EVENING)));
+  assert.equal(await service.run(at(NOON, 2)), null);
+  assert.ok(await service.run(at(NOON, 3)));
   assert.equal(sent.length, 1);
 });

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppLang } from '../lang.js';
 import type { FetchImpl } from '../news/rss.js';
 import type { PushMessage, PushOutcome } from '../push/service.js';
-import { riyadhDay, riyadhHour } from '../riyadh.js';
+import { DAY_MS, riyadhDay, riyadhDayStart, riyadhHour } from '../riyadh.js';
 import type { KV } from '../store.js';
 import { localizeProject } from './lang.js';
 import { hasContact, stripContacts, stripFunding } from './redact.js';
@@ -20,11 +20,15 @@ import type { PublicProject } from './types.js';
  * reads. Without a key, or when the call fails, the rules choose: the most viewed project not shown lately.
  * M222 (owner, 2026-11-09: «كل يوم مشروعين … وحاول ديما تختار مشروع من المشاريع الذهبية وسطهم»): two pushes a day,
  * a golden project at noon and one of the rest of the bank in the evening.
+ * M333 (owner, 2026-12-07: «خليها مشروع واحد فقط كل 3 ايام مش كل يوم»): ONE push every PROJECT_PUSH_EVERY_DAYS days,
+ * at noon, golden first; the evening push is gone. The owner's «ابعت مشروع دلوقتي» does not move the rhythm.
  * State lives in kv: the current pick, when it went out, the ids shown recently (never twice in ~60 days).
  */
 export const DAILY_PROJECT_KEY = 'projectsBank:daily';
-/** Riyadh hours of the day's two pushes; the first one carries a golden project. */
-export const DAILY_PROJECT_HOURS = [12, 20] as const;
+/** Riyadh hour of the scheduled push; it carries a golden project when the bank has one. */
+export const DAILY_PROJECT_HOURS = [12] as const;
+/** M333: days between two scheduled pushes (counted from the day of the last scheduled one). */
+export const PROJECT_PUSH_EVERY_DAYS = 3;
 const GOLDEN_HOUR = DAILY_PROJECT_HOURS[0];
 const RECENT_MAX = 120;
 const SHORTLIST = 20;
@@ -77,6 +81,14 @@ export function projectSlotOf(now: number): ProjectSlot | null {
   return due === undefined ? null : { key: `${riyadhDay(now)}#${due}`, golden: due === GOLDEN_HOUR };
 }
 
+/** M333: whether PROJECT_PUSH_EVERY_DAYS Riyadh days have passed since the day of the last scheduled push. */
+export function projectRestOver(lastSlot: string | null, now: number): boolean {
+  const lastDay = lastSlot?.split('#')[0];
+  if (!lastDay || !/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return true;
+  const days = Math.round((riyadhDayStart(riyadhDay(now)) - riyadhDayStart(lastDay)) / DAY_MS);
+  return days >= PROJECT_PUSH_EVERY_DAYS;
+}
+
 /** The founder's text as it may leave: no contact data, no funding ask, one short excerpt. */
 function publicExcerpt(project: PublicProject, max = BODY_EXCERPT): string {
   const source = project.excerpt ?? (project.details ? makeExcerpt(project.details, 300) : '');
@@ -117,13 +129,15 @@ export class DailyProjectService {
     return state;
   }
 
-  /** The scheduled tick (every few minutes): one send per slot of DAILY_PROJECT_HOURS, when the switch is on. */
+  /** The scheduled tick (every few minutes): one send per due slot (every PROJECT_PUSH_EVERY_DAYS days), when the switch is on. */
   async run(now = Date.now()): Promise<DailyProjectResult | null> {
     try {
       const state = await this.load();
       const slot = projectSlotOf(now);
       if (!state.enabled || !slot) return null;
       if (state.slot === slot.key && state.pushedAt) return null;
+      // M333: a new slot opens only every PROJECT_PUSH_EVERY_DAYS days; the slot that reached nobody is still retried.
+      if (state.slot !== slot.key && !projectRestOver(state.slot, now)) return null;
       return await this.send(now, slot);
     } catch (error) {
       this.deps.log.error({ err: error }, 'daily project push failed');
@@ -131,7 +145,7 @@ export class DailyProjectService {
     }
   }
 
-  /** The owner's «ابعت مشروع دلوقتي»: a fresh pick goes out now, on top of the day's two; the schedule stays untouched. */
+  /** The owner's «ابعت مشروع دلوقتي»: a fresh pick goes out now, on top of the schedule; the schedule stays untouched. */
   sendNow(now = Date.now()): Promise<DailyProjectResult | null> {
     return this.send(now, null);
   }

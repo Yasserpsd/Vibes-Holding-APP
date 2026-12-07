@@ -696,7 +696,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   dailyProjectTimer.unref();
   app.addHook('onClose', async () => clearInterval(dailyProjectTimer));
   // M298 «متابعة مشروع»: the feed is read against its last reading every few minutes; followers hear a real change once
-  // (one alert per project per member per day, none at night), and the 12:00 / 20:00 push gives a member the new project of his interests.
+  // (one alert per project per member per day, none at night), and the 12:00 push (every 3 days, M333) gives a member the new project of his interests.
   const projectFollow = new ProjectFollowService({ kv, log: app.log, projects, push });
   dailyProject.setPersonal(projectFollow);
   const projectFollowTimer = setInterval(() => void projectFollow.run(), 5 * 60_000);

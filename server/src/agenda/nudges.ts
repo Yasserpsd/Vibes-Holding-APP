@@ -16,7 +16,7 @@ import { eventDays, type AgendaEvent, type AgendaRegistration } from './service.
  * State lives in kv: the last slot served, how many nudges each event got (= which wording comes next).
  */
 export const NUDGES_KEY = 'agenda:nudges';
-/** M222 (owner, 2026-11-09): one reminder a day, in the morning; the daily projects go out at 12:00 and 20:00. */
+/** M222 (owner, 2026-11-09): one reminder a day, in the morning; the projects push goes out at 12:00, once every 3 days (M333). */
 export const NUDGE_HOURS = [9] as const;
 
 export type NudgesState = {

@@ -13,7 +13,7 @@ import { DAY_MS, riyadhDay } from './riyadh.js';
 import { MemoryKV } from './store.js';
 
 // M298 «متابعة مشروع + تنبيه حسب الاهتمامات»: an account follows a project of the Projects Bank and hears ONE app
-// notification when the feed really shows a change; a new project of his interests rides the scheduled 12:00 / 20:00
+// notification when the feed really shows a change; a new project of his interests rides the scheduled 12:00 (every 3 days since M333)
 // push. Following unlocks nothing (CLAUDE.md rule 4). The feed is a fixture served to the server's own fetch; Expo is a
 // stub; time is the `now` handed to the two ticks (`projectFollow.run`, `dailyProject.run`) — nothing here sleeps.
 const FEED_URL = 'https://feed.m298.test/pb/v1/projects';
@@ -286,8 +286,9 @@ test('m298: a new project of a member’s interests rides the scheduled push —
   }
   assert.equal(await built.dailyProject.run(at(11, '12:15')), null, 'the slot is not sent twice');
 
-  // The evening slot: the new projects were given once; everyone is back on the day's pick.
-  const evening = await built.dailyProject.run(at(11, '20:05'));
+  // M333: no evening slot; the next push is 3 days later — the new projects were given once, everyone is back on the pick.
+  assert.equal(await built.dailyProject.run(at(11, '20:05')), null, 'no evening push');
+  const evening = await built.dailyProject.run(at(14, '12:05'));
   assert.ok(evening);
   const second = pushed.slice(start + 5);
   assert.equal(second.length, 5);

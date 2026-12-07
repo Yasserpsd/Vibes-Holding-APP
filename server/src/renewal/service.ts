@@ -52,7 +52,7 @@ import {
  *  (e) «عامك مع النادي» — the member's year, the recap's own numbers, with a text he can share.
  */
 export const RENEWAL_KEY = 'renewal:state';
-/** The daily sweep's hour in Riyadh — clear of the workshop reminder (09:00) and the daily projects (12:00, 20:00). */
+/** The daily sweep's hour in Riyadh — clear of the workshop reminder (09:00) and the projects push (12:00). */
 export const SEND_HOUR = 10;
 /** (c): the hours notice becomes due this many days before the end. */
 export const HOURS_DAYS = 30;

@@ -24,7 +24,7 @@ import type { PublicProject } from './types.js';
  *    alert per project per member per Riyadh day (a later change waits for the next day); nothing between 22:00
  *    and 08:00 Riyadh (held, sent after 08:00); a change older than two days is dropped, never sent late.
  * 3. A project that ENTERED the feed after the first run is «new» for a week. `beginSlot()` lets the scheduled
- *    12:00 / 20:00 project push (`daily.ts`) give a member whose saved interests match such a project THAT
+ *    12:00 project push (every 3 days since M333) (`daily.ts`) give a member whose saved interests match such a project THAT
  *    project instead of the day's pick — the same single push, no extra send; each new project once per member.
  */
 export const FOLLOWS_KEY = 'projectsBank:follows';
