@@ -10,10 +10,10 @@ import { noticeTemplate, PREFERRED_TEMPLATES, TEMPLATE_NAMES } from './templates
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
 /** Meta as the sender sees it: the plain notice (M307) approved in ar + en, the meetup notice in Arabic only; the old account notice is still listed. */
-function build(): { service: WhatsappService; sent: string[] } {
+function build(extra: Record<string, Record<string, string>> = {}): { service: WhatsappService; sent: string[] } {
   const sent: string[] = [];
   // «STATUS:CATEGORY»; the plain notice is Marketing by the owner's choice (M307).
-  const approved: Record<string, Record<string, string>> = { club_account_notice: { ar: 'APPROVED:UTILITY', en: 'APPROVED:UTILITY' }, club_notice_meetup: { ar: 'APPROVED:MARKETING', en: 'PENDING:MARKETING' }, club_inbox_notice: { ar: 'APPROVED:MARKETING', en: 'APPROVED:MARKETING' } };
+  const approved: Record<string, Record<string, string>> = { club_account_notice: { ar: 'APPROVED:UTILITY', en: 'APPROVED:UTILITY' }, club_notice_meetup: { ar: 'APPROVED:MARKETING', en: 'PENDING:MARKETING' }, club_inbox_notice: { ar: 'APPROVED:MARKETING', en: 'APPROVED:MARKETING' }, ...extra };
   const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
     const text = String(url);
     if (text.includes('/message_templates')) {
@@ -52,6 +52,19 @@ test('M307: the plain management message has ONE notice in both languages, Marke
   await service.sendNotice('admin_message', { phone: '0558328704', lang: 'ar', name: 'سلطان العتيبي', ref: 'm287:msg-ar', template: noticeTemplate({}) });
   await service.sendNotice('admin_message', { phone: '0558328705', lang: 'en', name: 'Lana Carter', ref: 'm287:msg-en' });
   assert.deepEqual(sent, ['club_inbox_notice', 'club_inbox_notice']);
-  assert.equal(PREFERRED_TEMPLATES.admin_message, undefined);
+  assert.equal(PREFERRED_TEMPLATES.admin_message, 'club_account_inbox', 'M334: tried first, absent here');
   assert.equal(TEMPLATE_NAMES.admin_message, 'club_inbox_notice');
+});
+
+test('M334: the plain notice goes out as the Utility account update where Meta approved it as Utility; a typed notice keeps its own; re-classed as Marketing it is passed over', async () => {
+  const utility = build({ club_account_inbox: { ar: 'APPROVED:UTILITY', en: 'PENDING:UTILITY' } });
+  await utility.service.sendNotice('admin_message', { phone: '0558328711', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334:ar', template: noticeTemplate({}) });
+  await utility.service.sendNotice('admin_message', { phone: '0558328712', lang: 'en', name: 'Lana Carter', ref: 'm334:en', template: noticeTemplate({}) });
+  await utility.service.sendNotice('admin_message', { phone: '0558328713', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334:meetup', template: 'club_notice_meetup' });
+  await utility.service.sendNotice('admin_message', { phone: '0558328714', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334:none' });
+  assert.deepEqual(utility.sent, ['club_account_inbox', 'club_inbox_notice', 'club_notice_meetup', 'club_account_inbox']);
+
+  const reclassed = build({ club_account_inbox: { ar: 'APPROVED:MARKETING', en: 'APPROVED:MARKETING' } });
+  await reclassed.service.sendNotice('admin_message', { phone: '0558328715', lang: 'ar', name: 'سلطان العتيبي', ref: 'm334:re', template: noticeTemplate({}) });
+  assert.deepEqual(reclassed.sent, ['club_inbox_notice']);
 });

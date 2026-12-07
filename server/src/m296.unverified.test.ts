@@ -33,6 +33,7 @@ const fetchStub: typeof fetch = async (input, init) => {
   if (!url.startsWith('https://graph.facebook.com/')) return json({});
   if (url.includes('/message_templates')) {
     const name = new URL(url).searchParams.get('name') ?? '';
+    if (name.startsWith('club_account_inbox')) return json({ data: [] }); // M334: not filed with Meta in this test
     if (name === 'club_verify_number' && verifyTemplate === 'absent') return json({ data: [] });
     return json({ data: ['ar', 'en'].map((language) => ({ name, language, status: 'APPROVED', category: name === 'club_verify_number' ? verifyTemplate : name === 'club_login_code' ? 'AUTHENTICATION' : name === 'club_inbox_notice' ? 'MARKETING' : 'UTILITY', components: [{ type: 'BODY', text: '{{1}}' }] })) });
   }

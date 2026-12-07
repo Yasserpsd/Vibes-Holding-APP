@@ -243,7 +243,9 @@ export class WhatsappService {
     // M287: the caller's own choice first, then the kind's newer template, then the kind's own.
     // M312: each one's linked twin (with the «افتح في التطبيق» button) before it, when the message has a screen.
     const own = TEMPLATE_NAMES[kind];
-    const names = [chosen, PREFERRED_TEMPLATES[kind], linked ? own : null].flatMap((name) => (name ? (linked ? [name + LINKED_SUFFIX, name] : [name]) : []));
+    // M334: when the caller chose the kind's own plain template, the newer (Utility) one is tried before it.
+    const order = chosen === own ? [PREFERRED_TEMPLATES[kind], chosen] : [chosen, PREFERRED_TEMPLATES[kind]];
+    const names = [...order, linked ? own : null].flatMap((name) => (name ? (linked ? [name + LINKED_SUFFIX, name] : [name]) : []));
     for (const name of names) {
       if (!name) continue;
       const first = pickTemplate(await this.templatesOf(kind, false, name).catch(() => []), lang);

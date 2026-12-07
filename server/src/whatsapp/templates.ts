@@ -127,8 +127,13 @@ export function amountText(amount: number, currency: string | null | undefined, 
 /**
  * M251: a kind's newer template, used wherever Meta approved it in the member's language while the kind's own carries
  * the rest. Empty since M307: the old account notice (club_account_notice) is gone and no kind has a second template.
+ * M334 (owner, 2026-12-07: «سجّله»): the plain management notice tries club_account_inbox first — the same news worded
+ * as an account update and filed as UTILITY (scripts/m334-wa-templates.json), because Meta holds back Marketing
+ * templates per member (131049, 130472, 131050: 121 of the 129 failures of the 2026-12-04 broadcast). It is
+ * UTILITY_ONLY: if Meta re-classes it as Marketing it is passed over and club_inbox_notice goes out as before.
  */
-export const PREFERRED_TEMPLATES: Partial<Record<WaKind, string>> = {};
+export const ACCOUNT_INBOX_TEMPLATE = 'club_account_inbox';
+export const PREFERRED_TEMPLATES: Partial<Record<WaKind, string>> = { admin_message: ACCOUNT_INBOX_TEMPLATE };
 
 /**
  * M287 (owner, 2026-11-29): the dashboard picks what the WhatsApp notice of a management message says — a message,
@@ -151,7 +156,7 @@ export const NOTICE_TEMPLATES: Record<NoticeType, string> = {
  * M287: templates used only while Meta files them as UTILITY. Since M307 the plain management message is Marketing by
  * the owner's choice, so only the verify reminder is left here.
  */
-export const UTILITY_ONLY: ReadonlySet<string> = new Set(['club_verify_number']);
+export const UTILITY_ONLY: ReadonlySet<string> = new Set(['club_verify_number', 'club_account_inbox']);
 
 /**
  * M296b (owner, 2026-11-30: «نفذ»): the reminder to unverified accounts says what it wants — «يحتاج حسابك إلى توثيق رقم
