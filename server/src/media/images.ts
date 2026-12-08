@@ -19,6 +19,24 @@ const MEMORY_BYTES = 96 * 1024 * 1024;
 /** The start-up warm-up fills at most this share of the memory, and reads this many stored variants at a time. */
 const WARM_SHARE = 0.8;
 const WARM_PARALLEL = 6;
+/**
+ * 2026-12-09, seen on production: one picture at one width never answered again (other widths of the same
+ * picture did) — a bucket request that stalls never settles, and `pending` then hands the same dead promise to
+ * every later request until the next restart. A picture job now gives up after this long: the request falls
+ * back to the original and the next request starts afresh.
+ */
+const JOB_TIMEOUT_MS = 20_000;
+
+function within<T>(job: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} did not answer within ${ms} ms`)), ms);
+    timer.unref();
+    job.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); },
+    );
+  });
+}
 const RESIZABLE = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
 export type Variant = { body: Buffer; contentType: 'image/webp'; etag: string };
@@ -49,13 +67,14 @@ export class ImageVariants {
     private readonly store: MediaStore,
     private readonly sharp: SharpModule,
     private readonly log: FastifyBaseLogger,
+    private readonly jobTimeoutMs: number,
   ) {}
 
   /** Null (variants off, the old redirect answers) when sharp's native part cannot load on this machine. */
-  static async create(store: MediaStore, log: FastifyBaseLogger): Promise<ImageVariants | null> {
+  static async create(store: MediaStore, log: FastifyBaseLogger, options: { jobTimeoutMs?: number } = {}): Promise<ImageVariants | null> {
     try {
       const mod = await import('sharp');
-      return new ImageVariants(store, mod.default, log);
+      return new ImageVariants(store, mod.default, log, options.jobTimeoutMs ?? JOB_TIMEOUT_MS);
     } catch (error) {
       log.warn({ err: error }, 'image variants off: sharp could not load');
       return null;
@@ -82,7 +101,12 @@ export class ImageVariants {
     }
     let job = this.pending.get(id);
     if (!job) {
-      job = this.produce(key, width, id, etag).finally(() => this.pending.delete(id));
+      job = within(this.produce(key, width, id, etag), this.jobTimeoutMs, 'image variant')
+        .catch((error: unknown) => {
+          this.log.warn({ err: error, key, width }, 'image variant: gave up, the original is served');
+          return null;
+        })
+        .finally(() => this.pending.delete(id));
       this.pending.set(id, job);
     }
     return job;
@@ -150,7 +174,7 @@ export class ImageVariants {
         const id = queue[next];
         next += 1;
         if (!id || this.memory.has(id) || this.pending.has(id)) continue;
-        const stored = await this.store.read(id).catch(() => null);
+        const stored = await within(this.store.read(id), this.jobTimeoutMs, 'stored variant').catch(() => null);
         if (!stored || this.memory.has(id)) continue;
         this.remember(id, stored.body);
         loaded += 1;

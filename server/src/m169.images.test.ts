@@ -144,3 +144,34 @@ test('a store that cannot list leaves the server as before: nothing warmed, pict
   assert.deepEqual(await variants.warm(), { listed: 0, loaded: 0, bytes: 0 });
   assert.ok(await variants.get(KEY, 480));
 });
+
+test('a bucket read that never answers does not block the picture for good', async () => {
+  let stalled = true;
+  const stalling = new Proxy(store, {
+    get(target, property, receiver) {
+      if (property === 'read') return (key: string) => (stalled && key.startsWith('variants/v1/') ? new Promise(() => {}) : target.read(key));
+      const value = Reflect.get(target, property, receiver) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  const variants = await ImageVariants.create(stalling, silentLog, { jobTimeoutMs: 80 });
+  assert.ok(variants);
+  const started = Date.now();
+  // Two requests share the stalled job: both get «no variant» (the route then serves the original), neither hangs.
+  const [first, second] = await Promise.all([variants.get(KEY, 640), variants.get(KEY, 640)]);
+  assert.equal(first, null);
+  assert.equal(second, null);
+  assert.ok(Date.now() - started < 2000, 'gave up at the time limit');
+  // The warm-up skips what does not answer instead of waiting on it.
+  const warmed = await variants.warm();
+  assert.equal(warmed.loaded, 0);
+  // Once the bucket answers again the same picture is served: the dead job was not kept.
+  stalled = false;
+  // (The short test limit also applies to the real encode on a busy machine: a late job still lands in memory.)
+  let again = await variants.get(KEY, 640);
+  for (let tries = 0; tries < 100 && !again; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    again = await variants.get(KEY, 640);
+  }
+  assert.ok(again && again.body.length > 0);
+});
