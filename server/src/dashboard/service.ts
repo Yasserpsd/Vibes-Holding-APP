@@ -135,6 +135,11 @@ function withoutPending(counts: Record<string, number> | undefined): Record<stri
   return rest;
 }
 
+/** M337: a running membership the member paid for — not an honorary one, not a Success Partners one. */
+export function isPaidMember(account: { state?: unknown; honorary?: unknown; partner?: 0 | 1 | null }): boolean {
+  return account.state === 'member' && account.honorary !== 1 && !isPartner(account);
+}
+
 export function accountMatches(account: HubAccount, persona = 'all', ends = 'all'): boolean {
   if (persona === 'partners') {
     if (!isPartner(account)) return false;
@@ -298,6 +303,25 @@ export class DashboardService {
     return { hub, app: { payments, store, push: { devices: push.total } }, pb: { unlocksToday }, bridge, errors };
   }
 
+  /** M337: «أعضاء مدفوعون» and «العضوية الشرفية» counted over the hub's running memberships (one short-cached sweep). Empty when the hub cannot answer. */
+  private async memberCounts(admin: AdminActor, hubCounts: Record<string, number> | undefined): Promise<{ member?: number; honorary?: number }> {
+    try {
+      // Keyed by this server's writes and the hub's own counts: a membership granted or ended shows at once, not after the cache.
+      return await this.cache.get(`accounts:member-counts:${this.writes}:${hubCounts?.member ?? ''}:${hubCounts?.all ?? ''}`, async () => {
+        const rows: HubAccount[] = [];
+        for (let page = 1; page <= 50; page += 1) {
+          const slice = await this.hub(admin, 'admin_accounts', { q: '', state: 'member', page, per_page: 100 });
+          rows.push(...slice.items);
+          if (!slice.items.length || page * 100 >= slice.total) break;
+        }
+        const unique = [...new Map(rows.map((account) => [account.id, account])).values()];
+        return { member: unique.filter(isPaidMember).length, honorary: unique.filter((account) => account.state === 'member' && account.honorary === 1).length };
+      });
+    } catch {
+      return {};
+    }
+  }
+
   /** The hub's list with the Projects Bank «رصيد» beside every active member, through one `balances` call. */
   async accounts(
     admin: AdminActor,
@@ -308,10 +332,15 @@ export class DashboardService {
     const registered = query.state === 'registered';
     // M275: every partner is a member to the hub, so the search for them never walks the whole registry.
     const wholeList = registered || query.state === 'all';
-    const hubState = wholeList ? (query.persona === 'partners' ? 'member' : 'all') : query.state;
+    // M337 (owner, 2026-12-08: «لما اختار مدفوعون يظهرلي فعلا اللي دفعوا»): the hub's `member` holds the honorary and
+    // Success Partners memberships too, so «أعضاء مدفوعون» and «العضوية الشرفية» are both cut from it here.
+    const paidOnly = query.state === 'member';
+    const honoraryOnly = query.state === 'honorary';
+    const hubState = wholeList ? (query.persona === 'partners' ? 'member' : 'all') : honoraryOnly ? 'member' : query.state;
     // M281 (owner, 2026-11-26: «ألغي كمان بإنتظار تأكيد البريد»): a sign-up still typing its code is no account in any view.
-    const kept = (account: HubAccount) => account.state !== 'pending' && accountMatches(account, query.persona, query.ends);
-    const narrowed = registered || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all');
+    const kept = (account: HubAccount) =>
+      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (!honoraryOnly || account.honorary === 1);
+    const narrowed = registered || paidOnly || honoraryOnly || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all');
     // M210 (hub 2.28.4): the WhatsApp filter is the hub's own; an older hub ignores the key and sends no wa counts.
     const wa = query.wa && query.wa !== 'all' ? { wa: query.wa } : {};
     if (query.sort === 'newest') {
@@ -350,7 +379,7 @@ export class DashboardService {
       const dropped = page.items.length - items.length;
       result = { ...page, items, total: Math.max(0, page.total - (query.state === 'all' && !wa.wa ? (page.counts?.pending ?? 0) : dropped)) };
     }
-    result = { ...result, counts: withoutPending(result.counts) };
+    result = { ...result, counts: { ...withoutPending(result.counts), ...(await this.memberCounts(admin, result.counts)) } };
     const members = result.items.filter((account) => account.state === 'member');
     let balances: Record<string, PbBalanceLite> = {};
     let pbError: SectionError | null = null;
@@ -550,7 +579,11 @@ export class DashboardService {
    * included. A repeated `requestId` (a double tap, a retry after a lost answer) replays the first answer and changes
    * nothing: a twin that arrives while the first is still running waits for it instead of writing beside it.
    */
+  /** M337: every dashboard write bumps this, so the «أعضاء مدفوعون» count is read again after a grant. */
+  private writes = 0;
+
   private write<T extends Record<string, unknown>>(admin: AdminActor, action: AuditEntry['action'], contactId: number, input: { params: Record<string, unknown>; note: string; requestId: string | null }, run: () => Promise<T>): Promise<T & { already: boolean }> {
+    this.writes += 1;
     const key = input.requestId ? `${action}:${contactId}:${input.requestId}` : null;
     if (!key) return this.perform(admin, action, contactId, input, null, run);
     const running = this.running.get(key);

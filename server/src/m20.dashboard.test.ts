@@ -166,7 +166,7 @@ test('accounts: states, search, counts, and the Projects Bank balance beside eve
   const body = all.json();
   // M281: the total leaves out the sign-ups still typing their code, like the rows.
   assert.ok(body.total >= 30 && body.total === body.items.length && body.items.every((item: { state: string }) => item.state !== 'lead'), JSON.stringify({ total: body.total, rows: body.items.length }));
-  assert.deepEqual(Object.keys(body.counts).sort(), ['admin', 'all', 'expired', 'lead', 'member', 'publisher', 'unpaid', 'wa_no', 'wa_yes']);
+  assert.deepEqual(Object.keys(body.counts).sort(), ['admin', 'all', 'expired', 'honorary', 'lead', 'member', 'publisher', 'unpaid', 'wa_no', 'wa_yes']);
   assert.ok(body.items.every((item: { state: string; persona: string }) => item.state !== 'pending' && ['neutral', 'entrepreneur', 'investor'].includes(item.persona)), 'M281: no pending row, no account without a category');
   assert.equal(body.pbError, null);
   for (const item of body.items as { state: string; pb: { left: number; used: number; granted: number } | null }[]) {
@@ -417,4 +417,15 @@ test('M336: the member sheet carries the latest activity of the live sessions, n
   assert.ok(Date.now() - Date.parse(detail.lastActiveAt) < 60 * 60_000 + (Date.now() - before));
   const member = await someMember();
   assert.equal((await get(`/api/admin/accounts/${member.id}`, adminToken)).json().lastActiveAt, null);
+});
+
+test('M337: «أعضاء مدفوعون» lists the annual payers only, «العضوية الشرفية» has its own view, both counted', async () => {
+  const paid = (await get('/api/admin/accounts?state=member&per_page=100', adminToken)).json();
+  assert.ok(paid.items.length > 0);
+  assert.ok(paid.items.every((item: { state: string; honorary?: number; partner?: number }) => item.state === 'member' && item.honorary !== 1 && item.partner !== 1));
+  assert.equal(paid.counts.member, paid.total);
+  const honorary = await get('/api/admin/accounts?state=honorary&per_page=100', adminToken);
+  assert.equal(honorary.statusCode, 200, honorary.body);
+  assert.ok(honorary.json().items.every((item: { honorary?: number }) => item.honorary === 1));
+  assert.equal(honorary.json().counts.honorary, honorary.json().total);
 });

@@ -26,7 +26,8 @@ class OverlappingHub implements HubClient {
   size = 0;
 
   async call(op: HubOp, body: HubBody): Promise<HubResponse> {
-    if (op !== 'admin_accounts') return this.inner.call(op, body);
+    // M337: the «أعضاء مدفوعون» count reads the members on its own; this hub plays the whole-list sweep only.
+    if (op !== 'admin_accounts' || body.state === 'member') return this.inner.call(op, body);
     const page = Number(body.page ?? 1);
     this.pages.push(page);
     const whole = (await this.inner.call(op, { ...body, page: 1, per_page: 100 })) as unknown as HubResults['admin_accounts'];

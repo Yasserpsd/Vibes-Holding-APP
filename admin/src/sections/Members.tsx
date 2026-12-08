@@ -34,7 +34,9 @@ const PER_PAGE = 25;
 const FILTERS: { value: AccountFilter; label: string }[] = [
   { value: 'all', label: 'الكل' },
   { value: 'registered', label: 'الحسابات المسجّلة' },
-  { value: 'member', label: 'أعضاء مشتركون' },
+  // M337 (owner, 2026-12-08): the annual payers only; the honorary members have their own chip, the Success Partners their category.
+  { value: 'member', label: 'أعضاء مدفوعون' },
+  { value: 'honorary', label: 'العضوية الشرفية' },
   { value: 'unpaid', label: 'لم يدفع' },
   { value: 'expired', label: 'انتهت عضويتهم' },
   { value: 'publisher', label: 'موديريتور' },
@@ -43,7 +45,7 @@ const FILTERS: { value: AccountFilter; label: string }[] = [
 ];
 
 const STATES: Record<Account['state'], { label: string; tone: Tone }> = {
-  member: { label: 'عضو مشترك', tone: 'gold' },
+  member: { label: 'مدفوع ✓', tone: 'gold' },
   unpaid: { label: 'لم يدفع', tone: 'muted' },
   expired: { label: 'انتهت العضوية', tone: 'danger' },
   lead: { label: 'عميل محتمل', tone: 'muted' },

@@ -51,6 +51,8 @@ export function accountInAudience(account: { state?: unknown; honorary?: unknown
   // M275: «شركاء النجاح» — only an account whose Success Partners membership is running.
   if (partners && (honorary || account.partner !== 1)) return false;
   if (!fitsGroups(persona, { persona: account.persona, honorary })) return false;
+  // M337: «مدفوع» = paid the annual membership; a running Success Partners membership is neither paid nor unpaid.
+  if (paid && !honorary && account.partner === 1 && !partners) return false;
   return honorary || !paid || (account.state === 'member') === (paid === 'paid');
 }
 

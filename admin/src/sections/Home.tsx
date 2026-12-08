@@ -223,7 +223,7 @@ function LatestMembers({ token }: { token: string }) {
                 <strong>{item.name || item.email || `حساب رقم ${item.id}`}</strong>
                 <span className="muted">{[personaLabel(item.persona), item.city, formatRelative(item.created_at)].filter(Boolean).join(' · ')}</span>
               </span>
-              {item.is_member ? <Pill tone="gold">عضو مشترك</Pill> : <Pill tone="muted">لم يشترك بعد</Pill>}
+              {item.is_member ? <Pill tone="gold">{item.honorary ? 'عضوية شرفية' : item.partner ? 'شركاء النجاح' : 'مدفوع ✓'}</Pill> : <Pill tone="muted">لم يشترك بعد</Pill>}
             </button>
           </li>
         ))}

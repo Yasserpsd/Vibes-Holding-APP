@@ -16,7 +16,8 @@ const homeSchema = z.object({ days: z.coerce.number().int().min(7).max(180).defa
 const accountsSchema = z.object({
   q,
   // `registered` = the home's «الحسابات المسجّلة»: every confirmed account. M281: no «بانتظار تأكيد البريد» view any more.
-  state: z.enum(['all', 'registered', 'unpaid', 'member', 'expired', 'admin', 'publisher', 'lead']).default('all'),
+  // M337: `member` = «أعضاء مدفوعون» (paid the annual membership: no honorary, no Success Partners); `honorary` = «العضوية الشرفية».
+  state: z.enum(['all', 'registered', 'unpaid', 'member', 'honorary', 'expired', 'admin', 'publisher', 'lead']).default('all'),
   // M86 (owner): one tap filters the members by their category.
   // M281 (owner, 2026-11-26): no «بدون فئة» — an account without one is «محايد».
   // M275: `partners` = whoever holds the Success Partners membership.

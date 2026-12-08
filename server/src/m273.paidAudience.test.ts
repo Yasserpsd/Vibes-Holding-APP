@@ -191,3 +191,14 @@ test('a member who paid after his device last registered is judged by the hub, n
   const paidId = await publish('للمدفوع الآن', PAID);
   assert.equal((await feedIds(users.unpaidNeutral.token)).includes(paidId), true);
 });
+
+test('M337: «مدفوع» is the annual payers only — a Success Partner is in neither payment audience', async () => {
+  const { fitsFilter } = await import('./posts/service.js');
+  const partner = { state: 'member', honorary: 0, partner: 1, persona: 'entrepreneur' };
+  assert.equal(accountInAudience(partner, null, 'paid'), false);
+  assert.equal(accountInAudience(partner, null, 'unpaid'), false);
+  assert.equal(accountInAudience(partner, null, null, true), true);
+  assert.equal(accountInAudience({ ...partner, partner: 0 }, null, 'paid'), true);
+  assert.equal(fitsFilter({ persona: null, paid: 'paid', partners: false }, { persona: 'entrepreneur', paid: true, partner: true }), false);
+  assert.equal(fitsFilter({ persona: null, paid: 'paid', partners: false }, { persona: 'entrepreneur', paid: true, partner: false }), true);
+});

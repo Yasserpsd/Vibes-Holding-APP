@@ -220,6 +220,8 @@ export function fitsFilter(filter: AudienceFilter, who: { persona: string | null
   if (!fitsGroups(filter.persona, { persona: who.persona, honorary })) return false;
   // M310: an honorary member is given his membership — the payment filter is for the categories.
   if (!honorary && filter.paid && who.paid !== (filter.paid === 'paid')) return false;
+  // M337: a Success Partner is in neither payment audience (the annual payers only are «مدفوع»).
+  if (!honorary && filter.paid && !filter.partners && who.partner === true) return false;
   return true;
 }
 
