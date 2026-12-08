@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api, newRequestId } from '../api';
-import { formatCents, formatDateTime, formatDay, formatDays, formatLooseDate, formatNumber, formatProjects } from '../format';
+import { formatCents, formatDateTime, formatDay, formatDays, formatLooseDate, formatNumber, formatProjects, formatRelative, parseTime } from '../format';
 import type { Account, GrantAction, MemberDetail, MemberEvent, ProjectRef } from '../types';
 import { Async, Chips, ErrorCard, Field, Intent, messageOf, Pill, sessionOver, Sheet, useLoad, useShell } from '../ui';
 import { dailyLeft, memberLeft, PERSONA_ICON, personaLabel, StatePill, WaPill } from './Members';
@@ -503,6 +503,15 @@ const SENSITIVE: ActionKind[] = ['publisher', 'unpublisher', 'delete'];
 /** Whole days since a moment, never below zero. */
 const daysSince = (iso: string | null | undefined): number | null => (iso ? Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)) : null);
 const agoText = (days: number | null): string => (days === null ? '—' : days === 0 ? 'اليوم' : days === 1 ? 'أمس' : `منذ ${formatDays(days, 'يومين')}`);
+/** M336: the latest of the app activity and the last sign-in. Sessions note a request at most hourly, so the last hour reads «الآن». */
+function activeText(activeAt: string | null | undefined, loginAt: string | null | undefined): string {
+  const then = Math.max(...[parseTime(activeAt), parseTime(loginAt)].filter((value) => !Number.isNaN(value)));
+  if (!Number.isFinite(then)) return '—';
+  const minutes = (Date.now() - then) / 60_000;
+  if (minutes < 60) return 'الآن';
+  if (minutes < 24 * 60) return formatRelative(new Date(then).toISOString());
+  return agoText(Math.floor(minutes / 1440));
+}
 
 /** Digits for wa.me: «05…» (Saudi) gains 966, «00…» loses its zeros; anything else is taken as international already. */
 function waDigits(phone: string): string {
@@ -524,7 +533,6 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
   // A reload can change what the account allows: a panel left open for an action that no longer applies closes.
   const open = action !== null && allowed.includes(action) ? action : null;
   const inbox = account.state === 'member' || account.state === 'unpaid' || account.state === 'expired';
-  const lastSeen = daysSince(account.last_login_at);
   const since = daysSince(account.created_at);
   const persona = personaLabel(account.persona);
 
@@ -610,7 +618,7 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
       </section>
 
       <div className="member-tiles">
-        <div className="member-tile"><span className="muted">آخر دخول</span><b>{agoText(lastSeen)}</b></div>
+        <div className="member-tile"><span className="muted">آخر نشاط</span><b>{activeText(detail.lastActiveAt, account.last_login_at)}</b></div>
         <div className="member-tile"><span className="muted">رصيد بنك المشاريع</span><b>{pb ? formatNumber(pb.left) : '—'}</b></div>
         <div className="member-tile"><span className="muted">رسائل المستشار</span><b>{formatNumber(account.msg_count)}</b></div>
         <div className="member-tile"><span className="muted">مشاريع فتحها</span><b>{pb ? formatNumber(pb.unlocked.length) : '—'}</b></div>

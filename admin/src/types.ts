@@ -239,6 +239,8 @@ export type MemberDetail = {
   interests?: string[];
   /** M204: an admin vouched for this account's number (it signs in without the WhatsApp code). Absent on an older server. */
   phoneWaiver?: { by: string; at: string } | null;
+  /** M336: the latest request of the member's live sessions (noted at most hourly). Absent on an older server. */
+  lastActiveAt?: string | null;
   /** M275: the Projects Bank project a running Success Partner is tied to; null while he has none. */
   partnerProject?: ProjectRef | null;
 };

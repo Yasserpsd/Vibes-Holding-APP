@@ -134,7 +134,7 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
       if (!admin) return;
       const params = parse(idSchema, request.params, reply);
       if (!params) return;
-      const detail = { ...(await service.account(admin, params.id)), phoneWaiver: await auth.phoneWaiverOf(params.id) };
+      const detail = { ...(await service.account(admin, params.id)), phoneWaiver: await auth.phoneWaiverOf(params.id), lastActiveAt: await auth.lastActiveOf(params.id) };
       // M116: the member sheet names the member's interests too.
       if (!interests) return detail;
       const labels = await interests.labelsFor([params.id]);

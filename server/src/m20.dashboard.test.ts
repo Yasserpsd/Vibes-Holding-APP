@@ -408,3 +408,13 @@ test('a hub older than 2.7.0 degrades per section instead of failing the dashboa
   assert.equal((await built.app.inject({ method: 'GET', url: '/api/admin/posts', headers })).statusCode, 200);
   await built.app.close();
 });
+
+test('M336: the member sheet carries the latest activity of the live sessions, not the last sign-in', async () => {
+  const signed = await signUp('m336.active@gmail.com', '0558318736');
+  const before = Date.now();
+  const detail = (await get(`/api/admin/accounts/${signed.id}`, adminToken)).json();
+  assert.equal(typeof detail.lastActiveAt, 'string');
+  assert.ok(Date.now() - Date.parse(detail.lastActiveAt) < 60 * 60_000 + (Date.now() - before));
+  const member = await someMember();
+  assert.equal((await get(`/api/admin/accounts/${member.id}`, adminToken)).json().lastActiveAt, null);
+});

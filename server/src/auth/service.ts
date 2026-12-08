@@ -1454,6 +1454,12 @@ export class AuthService {
     return waiver;
   }
 
+  /** M336: the latest request of any live session (touched hourly) — when the member last used the app, not the last sign-in. */
+  async lastActiveOf(contactId: number): Promise<string | null> {
+    const [latest] = await this.deps.sessions.listSessions(contactId);
+    return latest?.record.lastSeenAt ?? null;
+  }
+
   async phoneWaiverOf(contactId: number): Promise<PhoneCodeWaiver | null> {
     return (await this.deps.phoneCodes?.waiver(contactId)) ?? null;
   }
