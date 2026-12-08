@@ -88,6 +88,17 @@ Default name «المستشار». Ask-about-this: a small «اسأل المست
 | `unlocks` | `page, per_page, contact_id?` | `ok, total, items[{contact_id, pid, title, name, unlocked_at}]` |
 `pdp_gate_do_unlock()` is shared by AJAX and the bridge and holds `GET_LOCK('pdp_unlock_<contact>')` around count-and-insert. Golden projects cost nothing. Project save / publish / trash → non-blocking webhook (setting `pdp_bridge_webhook`, same signature scheme as 1.5 with the bridge key as secret): `project.changed {pid}`.
 
+### 2a. Projects Bank plugin 39.10 — project control ops (M340, `inc/project-admin.php`)
+Same route and key as above. Every write stamps `_pdp_app_edit` (actor + time), lifts the founder welcome-mail hooks for the request, clears the feed transients and queues the `project.changed {pid}` webhook. A plugin before 39.10 answers `unknown_op` (the server turns it into `pb_not_supported` 501 with an Arabic «ارفع 39.10» message). Diff: `docs/hub-plugin/projects-directory-pro-39.10.diff`.
+| Op | Body | Answer |
+|---|---|---|
+| `projects` | `status: all|publish|hidden|trash` | `ok, items[row], counts{publish, hidden, trash}, sectors[{slug, name, count}], stages[…]` — `row` = `id, status, number, title, title_en, company_name, sectors[{slug,name}], stages, golden, featured_order, has_pitch, views, image, url, created, modified` (no contact data) |
+| `project_get` | `pid` | `ok, project` = row + `excerpt, excerpt_en, details, details_en, company_name_en, founder_name(_en), golden_partner_url, whatsapp, email, website, pitch{id,url,name}|null, thumbnail{id,url}|null, gallery[{id,url}]` |
+| `project_update` | `pid, actor, fields{title, excerpt, status: publish|draft, title_en, company_name(_en), founder_name(_en), whatsapp, email, website, details(_en), excerpt_en, golden_partner_url, number, golden, featured_order, sectors[slug], stages[slug], gallery[ids kept], pitch_remove, thumbnail_remove, image{name, data base64 ≤4 MB JPEG/PNG/WebP}}` — only the keys sent change; everything is validated before the first write | `ok, project, gate?` (`gate` = the founder-membership reason when the site kept the project unpublished); errors `bad_title, bad_status, bad_email, bad_url, bad_number, bad_sector, bad_stage, bad_gallery, bad_image 400`, `number_taken 409`, `in_trash 409`, `image_too_big 413`, `not_found 404` |
+| `project_trash` | `pid, actor` | `ok, status: trash, already` — gone from the site and the feed at once, kept in WordPress's trash (30 days by default) |
+| `project_restore` | `pid, actor` | `ok, status, already, gate?` — back to the status it had before the trash |
+| `project_delete` | `pid, actor` | `ok, deleted, files` — only from the trash (`not_in_trash 409`); deletes the pitch file and the pictures uploaded to that project unless another post uses them; unlock rows are kept |
+
 ## 3. n8n «Vibes Web Agent v4.0»
 Generated from the owner's v3.2 export by `docs/hub-plugin/n8n/build-v4.mjs`; the `Config` node (keys) is copied untouched and never printed; the output file is written next to the original on the owner's drive, never into git.
 Changes: `Simple Memory` disconnected (the hub's `turns` are the only history); membership state lives in the context block only, the pitch at most once per session and never on the app site; content-level anti-repetition rule (never restate what the last three assistant turns already said; answer the new part only); up to 3 tool calls, `maxIterations` 6, medium effort for analysis; prompt cut to identity + rules + protocol, static prices and sample replies removed (facts come from hub knowledge and the services catalog); `focus` (what the visitor points at) and `page.live_text` (≤6000, line breaks kept) injected first; admins exempt from gates; key `vai-<contact or uuid>` never `vai-0`; persona: an adviser with his own reasoning, comparisons, tables and an explicit opinion, inside the ecosystem; app site (`site.host` of the app): no web prices, no payment links, member-first tone. No promised returns; valuations carry the brief's disclaimer.
@@ -125,6 +136,17 @@ Errors shared by the hub-backed routes: 501 `hub_not_supported` («حدّث إض
 | `GET /api/admin/audit?limit=` (1–500, default 100) | – | `{ entries[{ id, at, actor{id, name, email}, action (grant, role, pb_grant, reply), contactId, params, note, result (ok, error), error, requestId }] }` newest first (kv `admin:audit`, last 1000; failed writes are recorded too) |
 
 Writes without `confirm: true` answer 400 `invalid` and reach nothing. `requestId` (`[A-Za-z0-9_-]{8,64}`, made by the dashboard per tap) makes a write idempotent: the same id for the same action and account replays the first answer with `already: true` and calls neither the hub nor PB again — also when the twin arrives while the first is still running (it waits for it; if the first fails, both get its error). A write the hub / PB applied answers 200 even when its audit entry cannot be saved (retried once, then logged); the answer is also kept in memory so a retry replays it while kv is down.
+
+#### 5.1a «بنك المشاريع» (M340, admin level only — a moderator gets 403)
+| Route | In | Out |
+|---|---|---|
+| `GET /api/admin/projects` | `q, sector, stage, state=publish|hidden|trash|all (default publish), golden=1|0, sort=recent|number|views, page, limit≤100` | `items[row], total, page, limit, hasMore, counts, sectors, stages` — read live from the bridge (15 s cache); `row` adds `inApp` and `briefEdited`; never contact data |
+| `GET /api/admin/projects/:id` | – | `project` (with founder contact, pitch, thumbnail, gallery), `sectors, stages` |
+| `PUT /api/admin/projects/:id` | any subset of `title, titleEn, excerpt, excerptEn, details, detailsEn, company, companyEn, founderName, founderNameEn, number, sectors[], stages[], golden, featuredOrder, goldenPartnerUrl, whatsapp, email, website, published, gallery[ids kept], removePitch, removeThumbnail, image (data URL)` (strict; body ≤ ~5.9 MB) | `project, notice` — then the app's snapshot is refreshed at once |
+| `POST /api/admin/projects/:id/trash` · `…/restore` | – | `ok, state` (+ `notice` on restore) |
+| `DELETE /api/admin/projects/:id` | – | `ok, deleted` — only for a project already in the trash; also forgets its brief edit |
+| `GET /api/admin/projects/:id/brief` | – | `available:false` (not in the app) or `available, ar{auto, edit, shown, source}, en{…}` |
+| `PUT /api/admin/projects/:id/brief` | `lang: ar|en`, any of `summary (10–600)`, `strengths[1–8 lines]`, `risks[1–8 lines]`; `null` = back to automatic | the brief as above. Edits live in kv `projects:brief-edit:<id>[:en]` (index `projects:brief-edits`) and are laid over the generated brief on every read, so a regeneration, a version bump or a feed sync never loses them; contact data and promised returns are refused (`bad_brief` 400) |
 
 ### 5.2 App
 | Route | Auth | Answer |

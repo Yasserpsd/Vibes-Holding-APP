@@ -680,6 +680,32 @@ button.funnel-step:hover { border-color: rgba(231, 173, 63, 0.7); background: rg
 .timeline::before { content: ''; position: absolute; inset-block: 14px; inset-inline-start: 4px; inline-size: 2px; background: var(--line); }
 .timeline > .entry { position: relative; }
 .timeline > .entry::before { content: ''; position: absolute; inset-block-start: 16px; inset-inline-start: -18px; inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 3px #161616; }
+/* M340 «بنك المشاريع»: the list rows, the pickers, and the edit sheet. */
+.pb-select { flex: 0 1 190px; min-inline-size: 150px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--black); color: var(--text); font: inherit; }
+.pb-select:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.pb-row { display: flex; gap: 10px; align-items: center; min-inline-size: 170px; }
+.pb-row-main { display: grid; gap: 1px; min-width: 0; }
+.pb-row-main .muted { margin: 0; font-size: 0.8rem; }
+.pb-words { min-inline-size: 110px; overflow-wrap: normal; word-break: normal; }
+.pb-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
+.pb-cover { flex: none; border-radius: 10px; border: 1px solid var(--line); background: var(--black); object-fit: cover; }
+.pb-cover.empty { background: repeating-linear-gradient(135deg, var(--panel), var(--panel) 6px, var(--raised) 6px, var(--raised) 12px); }
+.pb-cover-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.pb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.pb-field { display: grid; gap: 6px; }
+.pb-label { font-weight: 500; }
+.pb-terms { display: flex; flex-wrap: wrap; gap: 6px; }
+.pb-dropped img { opacity: 0.25; }
+.pb-lines { display: grid; gap: 8px; }
+.pb-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.pb-line .order { min-width: 24px; margin-block-start: 9px; border-radius: 999px; background: var(--gold-wash); border: 1px solid var(--gold-line); color: var(--gold-bright); font-size: 0.75rem; line-height: 22px; text-align: center; }
+.pb-add { justify-self: start; border-style: dashed; color: var(--gold-bright); }
+.pb-save { position: sticky; bottom: -16px; z-index: 2; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 0; background: linear-gradient(180deg, transparent, #131313 30%); }
+.pb-actions button { white-space: nowrap; padding-inline: 10px; }
+@media (max-width: 640px) {
+  .pb-two { grid-template-columns: minmax(0, 1fr); }
+}
+
 .danger-zone { border: 1px solid rgba(229, 72, 77, 0.3); border-radius: var(--radius); background: rgba(229, 72, 77, 0.04); }
 .danger-zone > summary { list-style: none; cursor: pointer; padding: 12px 14px; color: var(--muted); font-size: 0.9rem; user-select: none; }
 .danger-zone > summary::-webkit-details-marker { display: none; }

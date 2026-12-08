@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
 
+import { RequestError } from '../auth/guard.js';
 import { RateLimiter } from '../auth/rateLimit.js';
 import type { AppLang } from '../lang.js';
 import type { FetchImpl } from '../news/rss.js';
@@ -43,6 +44,24 @@ export const BRIEF_DISCLAIMER = 'ملخص آلي من بيانات المشرو�
 export const BRIEF_DISCLAIMER_EN = "An automatic summary from the project's published data in the Projects Bank. This information is descriptive and is neither a contractual offer nor a guarantee of returns.";
 /** The Arabic brief keeps its key of M13; the English one sits beside it. */
 export const briefKey = (id: number, lang: AppLang = 'ar'): string => (lang === 'en' ? `projects:brief:${id}:en` : `projects:brief:${id}`);
+
+/**
+ * M340 (owner, 2026-12-08: «اقدر اعدل منها نقاط القوة و نقاط الضعف»): what the management typed over the adviser's brief
+ * from the dashboard. It is kept APART from the generated brief and laid over it on every read, so a regeneration (new
+ * project text, a new VERSION, a retry) and the next feed sync never undo it. Each part stands alone: a part that is
+ * absent stays automatic. Per language, like the brief itself.
+ */
+export type BriefEdit = { summary?: string; strengths?: string[]; risks?: string[]; by: string; at: string };
+export type BriefEditInput = { summary?: string | null; strengths?: string[] | null; risks?: string[] | null };
+export const briefEditKey = (id: number, lang: AppLang = 'ar'): string => (lang === 'en' ? `projects:brief-edit:${id}:en` : `projects:brief-edit:${id}`);
+/** Project ids that hold an edit in either language (the dashboard list's «معدّل يدويًا» mark). */
+export const BRIEF_EDITS_INDEX = 'projects:brief-edits';
+const EDIT_MAX_LINES = 8;
+
+export function applyBriefEdit(brief: ProjectBrief, edit: BriefEdit | null): ProjectBrief {
+  if (!edit) return brief;
+  return { ...brief, ...(edit.summary ? { summary: edit.summary } : {}), ...(edit.strengths?.length ? { strengths: edit.strengths } : {}), ...(edit.risks?.length ? { risks: edit.risks } : {}) };
+}
 
 // 7: M116b (owner) — shorter summary, table rows inferred instead of «unknown», unknown-ish values dropped.
 // 8: the unknown filter matches by prefix («غير مذكور صراحة» fell through the exact match).
@@ -336,7 +355,8 @@ type Deps = { kv: KV; log: FastifyBaseLogger; apiKey?: string; model: string; fe
 
 /** M201: the brief as the app last showed it — read as stored, no build and no model call (the advisor's context). */
 export async function storedBrief(kv: KV, id: number, lang: AppLang = 'ar'): Promise<ProjectBrief | null> {
-  return (await kv.get<Stored>(briefKey(id, lang)))?.brief ?? null;
+  const brief = (await kv.get<Stored>(briefKey(id, lang)))?.brief ?? null;
+  return brief ? applyBriefEdit(brief, await kv.get<BriefEdit>(briefEditKey(id, lang))) : null;
 }
 
 export class BriefService {
@@ -349,14 +369,83 @@ export class BriefService {
     return this.deps.apiKey ? 'openai' : 'rules';
   }
 
-  /** `project` and `all` are the Arabic data of the feed; `lang` is the language the brief is written in. */
-  brief(project: PublicProject, all: PublicProject[], now = Date.now(), lang: AppLang = 'ar'): Promise<ProjectBrief> {
+  /** `project` and `all` are the Arabic data of the feed; `lang` is the language the brief is written in. The management's edit (M340) lies over it. */
+  async brief(project: PublicProject, all: PublicProject[], now = Date.now(), lang: AppLang = 'ar'): Promise<ProjectBrief> {
+    return applyBriefEdit(await this.auto(project, all, now, lang), await this.edit(project.id, lang));
+  }
+
+  /** The brief as the adviser writes it, without the management's edit (the dashboard shows both). */
+  auto(project: PublicProject, all: PublicProject[], now = Date.now(), lang: AppLang = 'ar'): Promise<ProjectBrief> {
     const key = `${project.id}:${lang}`;
     const running = this.inflight.get(key);
     if (running) return running;
     const run = this.build(project, all, now, lang).finally(() => this.inflight.delete(key));
     this.inflight.set(key, run);
     return run;
+  }
+
+  edit(id: number, lang: AppLang = 'ar'): Promise<BriefEdit | null> {
+    return this.deps.kv.get<BriefEdit>(briefEditKey(id, lang));
+  }
+
+  /** Project ids whose brief the management edited, in either language. */
+  async editedIds(): Promise<number[]> {
+    return (await this.deps.kv.get<{ ids: number[] }>(BRIEF_EDITS_INDEX))?.ids ?? [];
+  }
+
+  /**
+   * Saves the management's wording of one language. A part sent as `null` goes back to automatic, a part left out keeps
+   * what it had. The app's rules hold for typed text too: no contact data (rule 4) and no promised returns; «بدون رسوم»
+   * and the en dash are applied.
+   */
+  async saveEdit(id: number, lang: AppLang, input: BriefEditInput, by: string, now = Date.now()): Promise<BriefEdit | null> {
+    const refuse = (message: string): never => {
+      throw new RequestError('bad_brief', message, 400);
+    };
+    const clean = (value: string): string => {
+      const text = fixWording(value, lang);
+      if (hasContact(text)) refuse('لا تُكتب بيانات تواصل (هاتف، بريد، رابط) في ملخص المستشار — تظهر للعضو بعد فتح المشروع فقط');
+      if (PROMISE.test(text)) refuse('لا يُكتب وعد بعوائد أو ضمان في ملخص المستشار');
+      return text;
+    };
+    const lines = (items: string[]): string[] => items.map(clean).filter(Boolean).slice(0, EDIT_MAX_LINES);
+    const current = (await this.edit(id, lang)) ?? { by, at: '' };
+    const next: BriefEdit = { ...current, by, at: new Date(now).toISOString() };
+    if (input.summary !== undefined) {
+      const summary = input.summary === null ? '' : clean(input.summary);
+      if (summary) next.summary = summary;
+      else delete next.summary;
+    }
+    for (const part of ['strengths', 'risks'] as const) {
+      const sent = input[part];
+      if (sent === undefined) continue;
+      const kept = sent === null ? [] : lines(sent);
+      if (kept.length) next[part] = kept;
+      else delete next[part];
+    }
+    const empty = !next.summary && !next.strengths && !next.risks;
+    if (empty) await this.deps.kv.delete(briefEditKey(id, lang));
+    else await this.deps.kv.set(briefEditKey(id, lang), next);
+    await this.reindex(id);
+    return empty ? null : next;
+  }
+
+  /** A project deleted for good: its briefs and edits go with it. */
+  async forget(id: number): Promise<void> {
+    for (const lang of ['ar', 'en'] as const) {
+      await this.deps.kv.delete(briefKey(id, lang));
+      await this.deps.kv.delete(briefEditKey(id, lang));
+    }
+    await this.reindex(id);
+  }
+
+  private async reindex(id: number): Promise<void> {
+    const edited = Boolean((await this.edit(id, 'ar')) ?? (await this.edit(id, 'en')));
+    const ids = new Set(await this.editedIds());
+    if (edited === ids.has(id)) return;
+    if (edited) ids.add(id);
+    else ids.delete(id);
+    await this.deps.kv.set(BRIEF_EDITS_INDEX, { ids: [...ids].sort((a, b) => a - b) });
   }
 
   private async build(project: PublicProject, all: PublicProject[], now: number, lang: AppLang): Promise<ProjectBrief> {

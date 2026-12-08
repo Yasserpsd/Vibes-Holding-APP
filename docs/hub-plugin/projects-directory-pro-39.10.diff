@@ -1,0 +1,452 @@
+diff -ruN --strip-trailing-cr a/pb/inc/bridge.php b/pb/inc/bridge.php
+--- a/pb/inc/bridge.php	2026-12-08 23:53:13.399477100 +0300
++++ b/pb/inc/bridge.php	2026-12-08 23:53:13.444475800 +0300
+@@ -45,7 +45,8 @@
+     return $given !== '' && $hash !== '' && hash_equals($hash, hash('sha256', $given));
+ }
+ function pdp_bridge_ops() {
+-    return [
++    // v39.10: the dashboard's project control ops live in inc/project-admin.php
++    return (function_exists('pdp_padmin_ops') ? pdp_padmin_ops() : []) + [
+         'ping'     => 'pdp_bridge_op_ping',
+         'balance'  => 'pdp_bridge_op_balance',
+         'balances' => 'pdp_bridge_op_balances',
+diff -ruN --strip-trailing-cr a/pb/inc/project-admin.php b/pb/inc/project-admin.php
+--- a/pb/inc/project-admin.php	1970-01-01 03:00:00.000000000 +0300
++++ b/pb/inc/project-admin.php	2026-12-08 23:53:13.445002800 +0300
+@@ -0,0 +1,386 @@
++<?php
++/**
++ * Projects Bank — project control from the Investors Club dashboard (v39.10)
++ * ------------------------------------------------------------
++ * Six more ops on the app bridge (same route, same header key as inc/bridge.php):
++ *   projects, project_get, project_update, project_trash, project_restore, project_delete
++ *  - Called only by the app server, for a dashboard Admin. project_get / project_update answer the founder's contact data
++ *    (whatsapp, email, website, pitch deck): never cached (inc/bridge.php sets no-store on every bridge answer), never logged.
++ *  - An edit from the dashboard never mails the founder: the welcome mail hooks are lifted for the request.
++ *  - The founder-membership publish gate (inc/membership.php) still rules: when it sends a project back to draft, the answer says so.
++ *  - project_delete removes a project for good and works ONLY on a project that is already in the trash.
++ */
++if (!defined('ABSPATH')) exit;
++
++function pdp_padmin_ops() {
++    return [
++        'projects'        => 'pdp_padmin_op_list',
++        'project_get'     => 'pdp_padmin_op_get',
++        'project_update'  => 'pdp_padmin_op_update',
++        'project_trash'   => 'pdp_padmin_op_trash',
++        'project_restore' => 'pdp_padmin_op_restore',
++        'project_delete'  => 'pdp_padmin_op_delete',
++    ];
++}
++
++// ========== P1. Helpers ==========
++function pdp_padmin_statuses($group) {
++    if ($group === 'publish') return ['publish'];
++    if ($group === 'hidden') return ['draft', 'pending', 'private', 'future'];
++    if ($group === 'trash') return ['trash'];
++    return ['publish', 'draft', 'pending', 'private', 'future', 'trash'];
++}
++// No mail to the founder for an edit, a re-publish or a restore made from the dashboard
++function pdp_padmin_quiet() {
++    remove_action('publish_project', 'pdp_trigger_welcome_email', 20);
++    remove_action('save_post_project', 'pdp_trigger_welcome_email_save', 30);
++}
++function pdp_padmin_project($body) {
++    $pid = isset($body['pid']) ? absint($body['pid']) : 0;
++    $post = $pid ? get_post($pid) : null;
++    if (!$post || $post->post_type !== 'project') return pdp_bridge_error('not_found', 'المشروع غير موجود', 404);
++    return $post;
++}
++function pdp_padmin_terms_of($pid, $tax) {
++    $terms = get_the_terms($pid, $tax);
++    if (!$terms || is_wp_error($terms)) return [];
++    $out = [];
++    foreach ($terms as $t) $out[] = ['slug' => urldecode((string)$t->slug), 'name' => (string)$t->name];
++    return $out;
++}
++function pdp_padmin_term_options($tax) {
++    $terms = get_terms(['taxonomy' => $tax, 'hide_empty' => false]);
++    if (is_wp_error($terms) || !$terms) return [];
++    $out = [];
++    foreach ($terms as $t) $out[] = ['slug' => urldecode((string)$t->slug), 'name' => (string)$t->name, 'count' => (int)$t->count];
++    return $out;
++}
++function pdp_padmin_gallery_ids($pid) {
++    $ids = [];
++    foreach (explode(',', (string)get_post_meta($pid, 'project_gallery', true)) as $part) {
++        $id = absint(trim($part));
++        if ($id && !in_array($id, $ids, true)) $ids[] = $id;
++    }
++    return $ids;
++}
++function pdp_padmin_image($pid, $size) {
++    $url = get_the_post_thumbnail_url($pid, $size);
++    if (!$url) {
++        $g = pdp_padmin_gallery_ids($pid);
++        if ($g) $url = wp_get_attachment_image_url($g[0], $size);
++    }
++    return $url ? (string)$url : '';
++}
++// The row of the dashboard list: public fields only (no founder contact here)
++function pdp_padmin_row($post) {
++    $pid = (int)$post->ID;
++    return [
++        'id'             => $pid,
++        'status'         => (string)$post->post_status,
++        'number'         => (string)get_post_meta($pid, 'project_number', true),
++        'title'          => html_entity_decode((string)$post->post_title, ENT_QUOTES, 'UTF-8'),
++        'title_en'       => (string)get_post_meta($pid, 'title_en', true),
++        'company_name'   => (string)get_post_meta($pid, 'company_name', true),
++        'sectors'        => pdp_padmin_terms_of($pid, 'sector'),
++        'stages'         => pdp_padmin_terms_of($pid, 'project_stage'),
++        'golden'         => get_post_meta($pid, 'is_featured', true) === '1',
++        'featured_order' => (int)get_post_meta($pid, 'featured_order', true),
++        'has_pitch'      => (int)get_post_meta($pid, 'pitch_deck', true) > 0,
++        'views'          => (int)get_post_meta($pid, 'views_count', true),
++        'image'          => pdp_padmin_image($pid, 'medium'),
++        'url'            => $post->post_status === 'publish' ? (string)get_permalink($pid) : '',
++        'created'        => (string)mysql2date('c', $post->post_date_gmt, false),
++        'modified'       => (string)mysql2date('c', $post->post_modified_gmt, false),
++    ];
++}
++// Everything the site holds about one project, the founder's contact data included (dashboard Admin only)
++function pdp_padmin_full($pid) {
++    $post = get_post($pid);
++    $row = pdp_padmin_row($post);
++    $thumb = (int)get_post_thumbnail_id($pid);
++    $gallery = [];
++    foreach (pdp_padmin_gallery_ids($pid) as $att) {
++        $url = wp_get_attachment_image_url($att, 'medium');
++        if ($url) $gallery[] = ['id' => $att, 'url' => (string)$url];
++    }
++    $pitch = function_exists('pdp_pitchdecks_file_info') ? pdp_pitchdecks_file_info(get_post_meta($pid, 'pitch_deck', true)) : null;
++    return array_merge($row, [
++        'excerpt'            => (string)$post->post_excerpt,
++        'excerpt_en'         => (string)get_post_meta($pid, 'excerpt_en', true),
++        'details'            => (string)get_post_meta($pid, 'project_details', true),
++        'details_en'         => (string)get_post_meta($pid, 'project_details_en', true),
++        'company_name_en'    => (string)get_post_meta($pid, 'company_name_en', true),
++        'founder_name'       => (string)get_post_meta($pid, 'founder_name', true),
++        'founder_name_en'    => (string)get_post_meta($pid, 'founder_name_en', true),
++        'golden_partner_url' => (string)get_post_meta($pid, 'golden_partner_url', true),
++        'whatsapp'           => (string)get_post_meta($pid, 'whatsapp', true),
++        'email'              => (string)get_post_meta($pid, 'email', true),
++        'website'            => (string)get_post_meta($pid, 'website', true),
++        'pitch'              => $pitch ? ['id' => (int)$pitch['id'], 'url' => (string)$pitch['url'], 'name' => (string)$pitch['name']] : null,
++        'thumbnail'          => $thumb ? ['id' => $thumb, 'url' => (string)wp_get_attachment_image_url($thumb, 'medium')] : null,
++        'gallery'            => $gallery,
++    ]);
++}
++function pdp_padmin_text($v, $max) {
++    return mb_substr(sanitize_text_field((string)$v), 0, $max, 'UTF-8');
++}
++function pdp_padmin_area($v, $max) {
++    return mb_substr(sanitize_textarea_field((string)$v), 0, $max, 'UTF-8');
++}
++// Slugs of existing terms only → term ids; null when one of them is unknown
++function pdp_padmin_term_ids($slugs, $tax) {
++    $ids = [];
++    foreach ((array)$slugs as $slug) {
++        $slug = trim((string)$slug);
++        if ($slug === '') continue;
++        $term = get_term_by('slug', $slug, $tax);
++        if (!$term) $term = get_term_by('slug', sanitize_title($slug), $tax);
++        if (!$term) return null;
++        $ids[] = (int)$term->term_id;
++    }
++    return array_values(array_unique($ids));
++}
++// A stamp of who changed the project from the dashboard (no personal data beyond the admin's own name / e-mail as sent by the server)
++function pdp_padmin_stamp($pid, $what, $body) {
++    $actor = isset($body['actor']) ? mb_substr(sanitize_text_field((string)$body['actor']), 0, 190) : '';
++    update_post_meta($pid, '_pdp_app_edit', ['at' => time(), 'what' => (string)$what, 'actor' => $actor]);
++}
++
++// ========== P2. List: every project of the site, whatever its state ==========
++function pdp_padmin_op_list($body) {
++    $group = isset($body['status']) ? sanitize_key((string)$body['status']) : 'all';
++    $posts = get_posts([
++        'post_type'        => 'project',
++        'post_status'      => pdp_padmin_statuses($group),
++        'posts_per_page'   => 3000,
++        'orderby'          => 'modified',
++        'order'            => 'DESC',
++        'no_found_rows'    => true,
++        'suppress_filters' => true,
++    ]);
++    // one query for the thumbnails' attachment rows instead of one per project
++    $thumbs = [];
++    foreach ($posts as $p) { $t = (int)get_post_meta($p->ID, '_thumbnail_id', true); if ($t) $thumbs[$t] = $t; }
++    if ($thumbs && function_exists('_prime_post_caches')) _prime_post_caches(array_values($thumbs), false, true);
++    $items = [];
++    foreach ($posts as $p) $items[] = pdp_padmin_row($p);
++    $c = wp_count_posts('project');
++    $n = function ($k) use ($c) { return isset($c->$k) ? (int)$c->$k : 0; };
++    return [
++        'items'   => $items,
++        'counts'  => ['publish' => $n('publish'), 'hidden' => $n('draft') + $n('pending') + $n('private') + $n('future'), 'trash' => $n('trash')],
++        'sectors' => pdp_padmin_term_options('sector'),
++        'stages'  => pdp_padmin_term_options('project_stage'),
++    ];
++}
++
++// ========== P3. Read one ==========
++function pdp_padmin_op_get($body) {
++    $post = pdp_padmin_project($body);
++    if (is_wp_error($post)) return $post;
++    return ['project' => pdp_padmin_full($post->ID), 'sectors' => pdp_padmin_term_options('sector'), 'stages' => pdp_padmin_term_options('project_stage')];
++}
++
++// ========== P4. Edit: only the fields that were sent change ==========
++function pdp_padmin_op_update($body) {
++    $post = pdp_padmin_project($body);
++    if (is_wp_error($post)) return $post;
++    $pid = (int)$post->ID;
++    if ($post->post_status === 'trash') return pdp_bridge_error('in_trash', 'المشروع في المحذوفات — استرجعه أولًا ثم عدّله', 409);
++    $f = (isset($body['fields']) && is_array($body['fields'])) ? $body['fields'] : [];
++    $has = function ($k) use ($f) { return array_key_exists($k, $f); };
++
++    // ---- validate everything before anything is written ----
++    $postarr = ['ID' => $pid];
++    if ($has('title')) {
++        $title = pdp_padmin_text($f['title'], 200);
++        if ($title === '') return pdp_bridge_error('bad_title', 'اسم المشروع مطلوب', 400);
++        $postarr['post_title'] = $title;
++    }
++    if ($has('excerpt')) $postarr['post_excerpt'] = pdp_padmin_area($f['excerpt'], 2000);
++    if ($has('status')) {
++        $status = sanitize_key((string)$f['status']);
++        if ($status !== 'publish' && $status !== 'draft') return pdp_bridge_error('bad_status', 'حالة النشر غير صحيحة', 400);
++        $postarr['post_status'] = $status;
++    }
++    $meta = [];
++    foreach (['title_en' => 200, 'company_name' => 200, 'company_name_en' => 200, 'founder_name' => 200, 'founder_name_en' => 200, 'whatsapp' => 40] as $k => $max) {
++        if ($has($k)) $meta[$k] = pdp_padmin_text($f[$k], $max);
++    }
++    foreach (['details' => 'project_details', 'details_en' => 'project_details_en', 'excerpt_en' => 'excerpt_en'] as $k => $key) {
++        if ($has($k)) $meta[$key] = pdp_padmin_area($f[$k], 20000);
++    }
++    if ($has('email')) {
++        $email = trim((string)$f['email']);
++        if ($email !== '' && !is_email($email)) return pdp_bridge_error('bad_email', 'بريد المؤسس غير صحيح', 400);
++        $meta['email'] = $email === '' ? '' : sanitize_email($email);
++    }
++    foreach (['website', 'golden_partner_url'] as $k) {
++        if (!$has($k)) continue;
++        $u = trim((string)$f[$k]);
++        if ($u !== '' && !preg_match('#^https?://#i', $u)) $u = 'https://' . $u;
++        $u = $u === '' ? '' : esc_url_raw($u, ['http', 'https']);
++        if (trim((string)$f[$k]) !== '' && $u === '') return pdp_bridge_error('bad_url', 'الرابط غير صحيح', 400);
++        $meta[$k] = $u;
++    }
++    if ($has('number')) {
++        $raw = trim((string)$f['number']);
++        if ($raw !== '' && (!ctype_digit($raw) || (int)$raw < 1)) return pdp_bridge_error('bad_number', 'رقم المشروع غير صحيح', 400);
++        if ($raw !== '') {
++            global $wpdb;
++            $other = (int)$wpdb->get_var($wpdb->prepare(
++                "SELECT pm.post_id FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = 'project_number' AND pm.meta_value = %s AND pm.post_id <> %d AND p.post_type = 'project' AND p.post_status <> 'trash' LIMIT 1",
++                (string)(int)$raw, $pid
++            ));
++            if ($other) return pdp_bridge_error('number_taken', 'رقم المشروع مستخدم في مشروع آخر', 409);
++        }
++        $meta['project_number'] = $raw === '' ? '' : (string)(int)$raw;
++    }
++    if ($has('golden')) $meta['is_featured'] = !empty($f['golden']) ? '1' : '0';
++    if ($has('featured_order')) $meta['featured_order'] = (string)max(1, (int)$f['featured_order']);
++    $sector_ids = null;
++    if ($has('sectors')) {
++        $sector_ids = pdp_padmin_term_ids($f['sectors'], 'sector');
++        if ($sector_ids === null) return pdp_bridge_error('bad_sector', 'القطاع غير موجود في الموقع', 400);
++    }
++    $stage_ids = null;
++    if ($has('stages')) {
++        $stage_ids = pdp_padmin_term_ids($f['stages'], 'project_stage');
++        if ($stage_ids === null) return pdp_bridge_error('bad_stage', 'المرحلة غير موجودة في الموقع', 400);
++    }
++    $gallery = null;
++    if ($has('gallery')) {
++        // remove or reorder only: every id must already be in this project's gallery
++        $current = pdp_padmin_gallery_ids($pid);
++        $gallery = [];
++        foreach ((array)$f['gallery'] as $id) {
++            $id = absint($id);
++            if (!$id || !in_array($id, $current, true)) return pdp_bridge_error('bad_gallery', 'صورة ليست من صور هذا المشروع', 400);
++            if (!in_array($id, $gallery, true)) $gallery[] = $id;
++        }
++    }
++    $image = null;
++    if ($has('image') && is_array($f['image'])) {
++        $image = pdp_padmin_image_check($f['image']);
++        if (is_wp_error($image)) return $image;
++    }
++
++    // ---- write ----
++    pdp_padmin_quiet();
++    foreach ($meta as $key => $value) update_post_meta($pid, $key, wp_slash($value));
++    if (isset($meta['is_featured']) && $meta['is_featured'] === '1' && !get_post_meta($pid, 'featured_order', true)) update_post_meta($pid, 'featured_order', '10');
++    if ($sector_ids !== null) wp_set_object_terms($pid, $sector_ids, 'sector');
++    if ($stage_ids !== null) wp_set_object_terms($pid, $stage_ids, 'project_stage');
++    if ($gallery !== null) update_post_meta($pid, 'project_gallery', implode(',', $gallery));
++    if (!empty($f['pitch_remove'])) update_post_meta($pid, 'pitch_deck', '');
++    if (!empty($f['thumbnail_remove'])) delete_post_thumbnail($pid);
++    if ($image !== null) {
++        $att = pdp_padmin_image_save($pid, $image);
++        if (is_wp_error($att)) return $att;
++        set_post_thumbnail($pid, $att);
++    }
++    pdp_padmin_stamp($pid, 'update', $body);
++    // Last, so every hook of a normal save (caches, the hub's knowledge sync, the publish gate, the modified date) sees the new values
++    $saved = wp_update_post(wp_slash($postarr), true);
++    if (is_wp_error($saved)) return pdp_bridge_error('db_error', 'تعذّر حفظ المشروع', 500);
++    pdp_bridge_queue_change($pid);
++    clean_post_cache($pid);
++    $out = ['project' => pdp_padmin_full($pid)];
++    // inc/membership.php sent it back to draft: the founder holds no active membership
++    if (isset($GLOBALS['pdp_member_blocked']) && (int)$GLOBALS['pdp_member_blocked'] === $pid) {
++        $last = get_post_meta($pid, '_pdp_member_last', true);
++        $out['gate'] = (is_array($last) && !empty($last['message'])) ? (string)$last['message'] : 'لم يُنشر المشروع: عضوية المؤسس غير فعّالة';
++    }
++    return $out;
++}
++
++// image{ name, data (base64) } → the bytes and the real type, or an error. JPEG / PNG / WebP, 4 MB at most.
++function pdp_padmin_image_check($raw) {
++    $data = isset($raw['data']) ? (string)$raw['data'] : '';
++    if (strpos($data, 'base64,') !== false) $data = substr($data, strpos($data, 'base64,') + 7);
++    $bytes = base64_decode($data, true);
++    if ($bytes === false || $bytes === '') return pdp_bridge_error('bad_image', 'تعذّرت قراءة الصورة', 400);
++    if (strlen($bytes) > 4 * 1024 * 1024) return pdp_bridge_error('image_too_big', 'حجم الصورة أكبر من 4 ميجابايت', 413);
++    $info = @getimagesizefromstring($bytes);
++    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
++    if (!$info || empty($info['mime']) || !isset($ext[$info['mime']])) return pdp_bridge_error('bad_image', 'الصورة يجب أن تكون JPG أو PNG أو WebP', 400);
++    return ['bytes' => $bytes, 'mime' => $info['mime'], 'ext' => $ext[$info['mime']]];
++}
++function pdp_padmin_image_save($pid, $image) {
++    $up = wp_upload_bits('project-' . (int)$pid . '-' . time() . '.' . $image['ext'], null, $image['bytes']);
++    if (!empty($up['error']) || empty($up['file'])) return pdp_bridge_error('upload_failed', 'تعذّر حفظ الصورة على الموقع', 500);
++    $att = wp_insert_attachment(['post_mime_type' => $image['mime'], 'post_title' => get_the_title($pid), 'post_content' => '', 'post_status' => 'inherit'], $up['file'], $pid, true);
++    if (is_wp_error($att) || !$att) return pdp_bridge_error('upload_failed', 'تعذّر حفظ الصورة على الموقع', 500);
++    require_once ABSPATH . 'wp-admin/includes/image.php';
++    wp_update_attachment_metadata($att, wp_generate_attachment_metadata($att, $up['file']));
++    return (int)$att;
++}
++
++// ========== P5. Trash, restore, delete for good ==========
++function pdp_padmin_op_trash($body) {
++    $post = pdp_padmin_project($body);
++    if (is_wp_error($post)) return $post;
++    if ($post->post_status === 'trash') return ['status' => 'trash', 'already' => true];
++    pdp_padmin_quiet();
++    pdp_padmin_stamp($post->ID, 'trash', $body);
++    if (!wp_trash_post($post->ID)) return pdp_bridge_error('db_error', 'تعذّر نقل المشروع إلى المحذوفات', 500);
++    pdp_bridge_queue_change($post->ID);
++    return ['status' => 'trash', 'already' => false];
++}
++// Back to the state it had before the trash (WordPress alone would bring a published project back as a draft)
++function pdp_padmin_op_restore($body) {
++    $post = pdp_padmin_project($body);
++    if (is_wp_error($post)) return $post;
++    $pid = (int)$post->ID;
++    if ($post->post_status !== 'trash') return ['status' => (string)$post->post_status, 'already' => true];
++    pdp_padmin_quiet();
++    add_filter('wp_untrash_post_status', 'wp_untrash_post_set_previous_status', 10, 3);
++    $ok = wp_untrash_post($pid);
++    remove_filter('wp_untrash_post_status', 'wp_untrash_post_set_previous_status', 10);
++    if (!$ok) return pdp_bridge_error('db_error', 'تعذّر استرجاع المشروع', 500);
++    pdp_padmin_stamp($pid, 'restore', $body);
++    pdp_bridge_queue_change($pid);
++    clean_post_cache($pid);
++    $out = ['status' => (string)get_post_status($pid), 'already' => false];
++    if (isset($GLOBALS['pdp_member_blocked']) && (int)$GLOBALS['pdp_member_blocked'] === $pid) {
++        $last = get_post_meta($pid, '_pdp_member_last', true);
++        $out['gate'] = (is_array($last) && !empty($last['message'])) ? (string)$last['message'] : 'لم يُنشر المشروع: عضوية المؤسس غير فعّالة';
++    }
++    return $out;
++}
++// Is this file still used by another post (thumbnail, pitch deck or gallery)?
++function pdp_padmin_att_shared($att, $pid) {
++    global $wpdb;
++    return (int)$wpdb->get_var($wpdb->prepare(
++        "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE post_id <> %d AND ((meta_key IN ('_thumbnail_id','pitch_deck') AND meta_value = %s) OR (meta_key = 'project_gallery' AND FIND_IN_SET(%s, REPLACE(meta_value, ' ', '')) > 0))",
++        (int)$pid, (string)(int)$att, (string)(int)$att
++    )) > 0;
++}
++// For good: the project, its pitch deck file, and the pictures uploaded to it — unless another project still uses the file.
++// Unlock rows are history and stay.
++function pdp_padmin_op_delete($body) {
++    $post = pdp_padmin_project($body);
++    if (is_wp_error($post)) return $post;
++    $pid = (int)$post->ID;
++    if ($post->post_status !== 'trash') return pdp_bridge_error('not_in_trash', 'الحذف النهائي لمشروع في المحذوفات فقط — انقله إلى المحذوفات أولًا', 409);
++    $files = [];
++    $pitch = (int)get_post_meta($pid, 'pitch_deck', true);
++    if ($pitch && get_post_type($pitch) === 'attachment') $files[$pitch] = $pitch;
++    $pictures = pdp_padmin_gallery_ids($pid);
++    $thumb = (int)get_post_thumbnail_id($pid);
++    if ($thumb) $pictures[] = $thumb;
++    foreach ($pictures as $att) {
++        $a = get_post($att);
++        // only a picture that was uploaded to this very project
++        if ($a && $a->post_type === 'attachment' && (int)$a->post_parent === $pid) $files[(int)$att] = (int)$att;
++    }
++    pdp_padmin_quiet();
++    if (!wp_delete_post($pid, true)) return pdp_bridge_error('db_error', 'تعذّر حذف المشروع', 500);
++    $removed = 0;
++    foreach ($files as $att) {
++        if (pdp_padmin_att_shared($att, $pid)) continue;
++        if (wp_delete_attachment($att, true)) $removed++;
++    }
++    pdp_bridge_queue_change($pid);
++    return ['deleted' => true, 'files' => $removed];
++}
+diff -ruN --strip-trailing-cr a/pb/projects-directory-pro.php b/pb/projects-directory-pro.php
+--- a/pb/projects-directory-pro.php	2026-12-08 23:53:13.399477100 +0300
++++ b/pb/projects-directory-pro.php	2026-12-08 23:53:13.441909800 +0300
+@@ -2,14 +2,14 @@
+ /**
+  * Plugin Name: Projects Bank from VibesHolding Pro
+  * Description: نظام بنك مشاريع احترافي من Vibes Ventures - ثنائي اللغة — العضوية الموحدة عبر Vibes AI Assistant (v38)
+- * Version: 39.9
++ * Version: 39.10
+  * Author: Yasser Dev
+  * Author URI: https://vibesholding.com/
+  * Text Domain: vibes-projects
+  */
+ if (!defined('ABSPATH')) exit;
+ 
+-define('PDP_VERSION', '39.9');
++define('PDP_VERSION', '39.10');
+ define('PDP_PATH', plugin_dir_path(__FILE__));
+ 
+ // ========== 0. الوحدات (v38): بوابة العضوية الموحدة (Vibes AI) + كشف المشاريع للمساعد + حملات الإيميل + ملفات Pitch Deck ==========
+@@ -17,8 +17,9 @@
+ // v39: app bridge (inc/bridge.php) — /wp-json/pb/v1/bridge/{op} behind its own key + admin balance grants + project.changed webhook
+ // v39.1: the adviser's table on the project page (inc/brief.php) + the site's «اخري» is never shown as a stage (pdp_stage_display)
+ // v39.9: founder contact only in the Investors Club app — every contact button redirects to pdp_gate_app_url(), the membership window is gone
++// v39.10: full project control from the Investors Club dashboard (inc/project-admin.php) — bridge ops projects / project_get / project_update / project_trash / project_restore / project_delete
+ // v39.2: M37 — a NEW project publishes only when its founder holds an active club membership on the hub (inc/membership.php); projects published before 39.2 are exempt
+-foreach (['inc/gate.php', 'inc/assistant.php', 'inc/campaigns.php', 'inc/pitchdecks.php', 'inc/bridge.php', 'inc/brief.php', 'inc/membership.php'] as $pdp_inc) {
++foreach (['inc/gate.php', 'inc/assistant.php', 'inc/campaigns.php', 'inc/pitchdecks.php', 'inc/bridge.php', 'inc/project-admin.php', 'inc/brief.php', 'inc/membership.php'] as $pdp_inc) {
+     if (file_exists(PDP_PATH . $pdp_inc)) { require_once PDP_PATH . $pdp_inc; }
+     else { add_action('admin_notices', function () use ($pdp_inc) { echo '<div class="notice notice-error"><p>❌ بنك المشاريع: الملف <code>' . esc_html($pdp_inc) . '</code> ناقص — ارفع مجلد البلجن كامل (بما فيه مجلد inc).</p></div>'; }); }
+ }
+diff -ruN --strip-trailing-cr a/pb/readme-v39.10.txt b/pb/readme-v39.10.txt
+--- a/pb/readme-v39.10.txt	1970-01-01 03:00:00.000000000 +0300
++++ b/pb/readme-v39.10.txt	2026-12-08 23:53:13.441909800 +0300
+@@ -0,0 +1,14 @@
++= 39.10 (2026-12-08) =
++* تحكم كامل في المشاريع من لوحة تحكم تطبيق Investors Club (ملف جديد inc/project-admin.php). ست عمليات جديدة على جسر التطبيق نفسه (نفس الرابط ونفس مفتاح الجسر، لا مفتاح جديد):
++  - projects: كل مشاريع الموقع بأي حالة (منشور، مخفي، محذوفات) مع الأعداد والقطاعات والمراحل.
++  - project_get: كل بيانات مشروع واحد، ومنها بيانات تواصل المؤسس وملف الـ Pitch Deck (للأدمن في لوحة التحكم فقط، ولا تُحفظ في أي كاش).
++  - project_update: تعديل أي حقل (الاسم، النبذة، التفاصيل عربي وإنجليزي، الشركة، المؤسس، رقم المشروع، القطاع، المرحلة، ذهبي وترتيبه ورابط الشريك، واتساب وبريد وموقع المؤسس، نشر / إخفاء، تبديل الصورة الرئيسية، حذف صور من المعرض، حذف ملف العرض). الحقول التي لم تُرسل لا تتغيّر.
++  - project_trash: نقل المشروع إلى سلة المحذوفات (يختفي من الموقع والتطبيق فورًا ويبقى قابلًا للاسترجاع).
++  - project_restore: استرجاع المشروع من المحذوفات إلى حالته السابقة (المنشور يرجع منشورًا).
++  - project_delete: حذف نهائي — يعمل فقط على مشروع موجود في المحذوفات. يُحذف معه ملف العرض وصوره المرفوعة عليه ما لم يكن مشروع آخر يستخدمها. سجل «فتح المشاريع» يبقى كما هو.
++* أي تعديل أو استرجاع من لوحة التحكم لا يرسل بريد الترحيب للمؤسس.
++* قاعدة «عضوية المؤسس قبل النشر» كما هي: لو أعادت المشروع إلى مسودة، ترجع العملية بالسبب ليظهر في لوحة التحكم.
++* رقم المشروع لا يتكرر: التعديل برقم مستخدم في مشروع آخر مرفوض.
++* كل تغيير يصل لخادم التطبيق فورًا عبر الإشعار الموجود (project.changed) كما في أي حفظ من ووردبريس.
++* لا تغيير في أي شيء آخر: الواجهة، الجسر القديم (الرصيد، الفتح، المنح)، التغذية، صفحات المشاريع.
++* بعد الرفع: لا يحتاج أي إعداد — مفتاح الجسر الحالي يعمل كما هو.

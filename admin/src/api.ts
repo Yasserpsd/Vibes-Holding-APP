@@ -539,6 +539,99 @@ export type DiscountUse = {
   at: string;
 };
 
+// M340 «بنك المشاريع»: every project of the site — edit, hide, trash, delete — and the advisor's summary lists.
+export type ProjectTerm = { slug: string; name: string };
+export type ProjectTermOption = ProjectTerm & { count: number };
+export type AdminProjectState = 'publish' | 'hidden' | 'trash';
+export type AdminProjectRow = {
+  id: number;
+  state: AdminProjectState;
+  number: string;
+  title: string;
+  titleEn: string;
+  company: string;
+  sectors: ProjectTerm[];
+  stages: ProjectTerm[];
+  golden: boolean;
+  featuredOrder: number;
+  hasPitch: boolean;
+  views: number;
+  image: string | null;
+  url: string;
+  modifiedAt: string;
+  /** In the app's own copy of the bank right now (a hidden or trashed project is not). */
+  inApp: boolean;
+  /** The advisor's summary, strengths or risks were written by hand. */
+  briefEdited: boolean;
+};
+export type AdminProject = AdminProjectRow & {
+  excerpt: string;
+  excerptEn: string;
+  details: string;
+  detailsEn: string;
+  companyEn: string;
+  founderName: string;
+  founderNameEn: string;
+  goldenPartnerUrl: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+  pitch: { name: string; url: string } | null;
+  thumbnail: { id: number; url: string } | null;
+  gallery: { id: number; url: string }[];
+};
+export type AdminProjectsQuery = { q?: string; sector?: string; stage?: string; state: AdminProjectState; golden?: boolean; sort: 'recent' | 'number' | 'views'; page: number; limit?: number };
+export type AdminProjectsPage = {
+  items: AdminProjectRow[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+  counts: Record<AdminProjectState, number>;
+  sectors: ProjectTermOption[];
+  stages: ProjectTermOption[];
+};
+/** Only the keys sent change on the site. `image` is a data URL (JPEG / PNG / WebP, 4 MB at most). */
+export type AdminProjectInput = Partial<{
+  title: string;
+  titleEn: string;
+  excerpt: string;
+  excerptEn: string;
+  details: string;
+  detailsEn: string;
+  company: string;
+  companyEn: string;
+  founderName: string;
+  founderNameEn: string;
+  number: string;
+  sectors: string[];
+  stages: string[];
+  golden: boolean;
+  featuredOrder: number;
+  goldenPartnerUrl: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+  published: boolean;
+  gallery: number[];
+  removePitch: boolean;
+  removeThumbnail: boolean;
+  image: string;
+}>;
+export type AdminBriefPart = { summary: string; strengths: string[]; risks: string[] };
+export type AdminBriefLang = {
+  /** What the advisor wrote by itself. */
+  auto: AdminBriefPart;
+  /** The parts written by hand (an absent part follows the automatic text). */
+  edit: { summary?: string; strengths?: string[]; risks?: string[]; by: string; at: string } | null;
+  /** What the member sees. */
+  shown: AdminBriefPart;
+  source: 'ai' | 'rules';
+};
+export type AdminBrief = { available: false } | { available: true; ar: AdminBriefLang; en: AdminBriefLang };
+/** A part set to null goes back to the automatic text; an absent part stays as it is. */
+export type AdminBriefInput = { lang: 'ar' | 'en'; summary?: string | null; strengths?: string[] | null; risks?: string[] | null };
+
 // M116 «تقييمات المشاريع»: stars + comments on the Projects Bank, fed by the app and by hand.
 export type RatingRow = {
   projectId: number;
@@ -906,6 +999,15 @@ export const api = {
   updateDiscount: (code: string, patch: Partial<DiscountCodeInput>) => call<{ code: DiscountCode }>('PUT', `/api/admin/discounts/${encodeURIComponent(code)}`, patch),
   deleteDiscount: (code: string) => call<{ ok: true }>('DELETE', `/api/admin/discounts/${encodeURIComponent(code)}`),
   discountUses: (code: string) => call<{ uses: DiscountUse[] }>('GET', `/api/admin/discounts/${encodeURIComponent(code)}/uses`),
+  // M340 «بنك المشاريع»: the site's own list through the bridge (plugin 39.10), so hidden and trashed projects are here too.
+  projectsList: ({ golden, ...rest }: AdminProjectsQuery) => call<AdminProjectsPage>('GET', `/api/admin/projects${query({ ...rest, golden: golden ? '1' : undefined })}`),
+  project: (id: number) => call<{ project: AdminProject; sectors: ProjectTermOption[]; stages: ProjectTermOption[] }>('GET', `/api/admin/projects/${id}`),
+  saveProject: (id: number, input: AdminProjectInput) => call<{ project: AdminProject; notice: string | null }>('PUT', `/api/admin/projects/${id}`, input),
+  trashProject: (id: number) => call<{ ok: true; state: AdminProjectState }>('POST', `/api/admin/projects/${id}/trash`),
+  restoreProject: (id: number) => call<{ ok: true; state: AdminProjectState; notice: string | null }>('POST', `/api/admin/projects/${id}/restore`),
+  deleteProject: (id: number) => call<{ ok: true; deleted: boolean }>('DELETE', `/api/admin/projects/${id}`),
+  projectBrief: (id: number) => call<AdminBrief>('GET', `/api/admin/projects/${id}/brief`),
+  saveProjectBrief: (id: number, input: AdminBriefInput) => call<AdminBrief>('PUT', `/api/admin/projects/${id}/brief`, input),
   // M116 «تقييمات المشاريع»
   ratings: () => call<{ rows: RatingRow[]; catalog: RatingCatalogEntry[] }>('GET', '/api/admin/ratings'),
   ratingReviews: (projectId: number) => call<{ reviews: RatingReview[]; summary: { stars: number | null; count: number } }>('GET', `/api/admin/ratings/${projectId}`),

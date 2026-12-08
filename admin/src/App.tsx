@@ -19,6 +19,7 @@ import { Partners } from './sections/Partners';
 import { Paylinks } from './sections/Paylinks';
 import { Payments } from './sections/Payments';
 import { Posts } from './sections/Posts';
+import { Projects } from './sections/Projects';
 import { Ratings } from './sections/Ratings';
 import { Directory } from './sections/Directory';
 import { Security } from './sections/Security';
@@ -52,6 +53,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'discounts', label: 'أكواد الخصم', icon: 'discounts' },
   { key: 'interests', label: 'اهتمامات الأعضاء', icon: 'interests' },
   { key: 'signup', label: 'أسباب تعثّر التسجيل', icon: 'stats' },
+  // M340 (owner, 2026-12-08: «تحكم كامل في اي مشروع»): every project of the Projects Bank, edited and deleted from here.
+  { key: 'projects', label: 'بنك المشاريع', icon: 'projects' },
   { key: 'ratings', label: 'تقييمات المشاريع', icon: 'ratings' },
   { key: 'partners', label: 'شركاؤنا', icon: 'partners' },
   { key: 'cards', label: 'طلبات الكروت', icon: 'cards' },
@@ -345,6 +348,7 @@ export function App() {
             {section === 'discounts' ? <Discounts /> : null}
             {section === 'interests' ? <Interests /> : null}
             {section === 'signup' ? <SignupIssues /> : null}
+            {section === 'projects' ? <Projects /> : null}
             {section === 'ratings' ? <Ratings /> : null}
             {section === 'partners' ? <Partners /> : null}
             {section === 'cards' ? <CardRequests /> : null}

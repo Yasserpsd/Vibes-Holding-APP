@@ -112,6 +112,13 @@ export class ProjectsService {
     return this.inflight;
   }
 
+  /** M340: a refresh that surely STARTED after this call — right after a dashboard edit, a refresh already in flight may hold the old data. */
+  async refreshFresh(): Promise<void> {
+    if (!this.deps.config.PB_FEED_KEY) return;
+    if (this.inflight) await this.inflight;
+    await this.refresh();
+  }
+
   private async doRefresh(): Promise<void> {
     try {
       const rawItems = await fetchFeedItems(this.deps.config);

@@ -116,6 +116,8 @@ import { LivePbBridge, MockPbBridge, OffPbBridge, type PbBridge } from './projec
 import { DailyProjectService } from './projectsBank/daily.js';
 import { ProjectFollowService } from './projectsBank/follow.js';
 import { WorkshopNudgeService } from './agenda/nudges.js';
+import { ProjectsAdminService } from './projectsBank/admin.js';
+import { projectsAdminRoutes } from './projectsBank/adminRoutes.js';
 import { projectsRoutes } from './projectsBank/routes.js';
 import { ProjectsService, rotationTurned } from './projectsBank/service.js';
 import { ImageVariants } from './media/images.js';
@@ -807,6 +809,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   advisor.wire({ auth, requests, access, affiliate, fetchImpl });
   await app.register(requestsRoutes, { service: requests, auth, english: englishCache });
   await app.register(projectsRoutes, { service: projects, auth, access, brief, interests, ratings, publicUrl: config.PUBLIC_URL, fetchImpl, daily: dailyProject, follow: projectFollow });
+  // M340: the dashboard's «بنك المشاريع» — every project of the site, edited and deleted ON the site through the bridge.
+  await app.register(projectsAdminRoutes, { service: new ProjectsAdminService({ pb: pbBridge, projects, brief, publicUrl: config.PUBLIC_URL }), auth });
   // English-only sweep (2026-12-08): reviewers' names in Latin letters and their comments in English for the English app.
   await app.register(ratingsRoutes, { service: ratings, auth, projects, english: { names: (list, lang) => names.names(list, lang), texts: (list, lang) => englishCache.textsSoon(list, lang) } });
   await app.register(interestsRoutes, { service: interests, auth });
