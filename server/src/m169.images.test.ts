@@ -93,3 +93,54 @@ test('m169: a missing picture is still a 404 and a video key is never resized', 
   assert.equal(ImageVariants.resizable('posts/2026/10/0b7b61b2-719c-4534-92b1-0123456789ab.gif'), false);
   assert.equal(ImageVariants.variantKey(KEY, 480), 'variants/v1/posts/2026/10/0b7b61b2-719c-4534-92b1-0123456789ab.w480.webp');
 });
+
+// Owner, 2026-12-10 («الصور في التطبيق فجأة بقت بطيئة… بعد شوية بدأت تحمل تاني»): a deploy starts with an empty
+// memory, so the server loads the stored variants itself instead of making the first member wait on the bucket.
+test('a fresh server warms its memory from the stored variants, so the first request reads nothing', async () => {
+  const first = await ImageVariants.create(store, silentLog);
+  assert.ok(first);
+  assert.ok(await first.get(KEY, 480));
+  assert.ok(await first.get(KEY, 960));
+  const stored = async () => (await store.list('variants/v1/')).length;
+  for (let tries = 0; tries < 50 && (await stored()) < 2; tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok((await stored()) >= 2, 'both variants reached the store');
+
+  let reads = 0;
+  const counting = new Proxy(store, {
+    get(target, property, receiver) {
+      if (property === 'read') return (key: string) => { reads += 1; return target.read(key); };
+      const value = Reflect.get(target, property, receiver) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  const restarted = await ImageVariants.create(counting, silentLog);
+  assert.ok(restarted);
+  const warmed = await restarted.warm();
+  assert.ok(warmed.loaded >= 2, `loaded ${warmed.loaded} of ${warmed.listed}`);
+  assert.equal(restarted.status().entries, warmed.loaded);
+
+  const before = reads;
+  const small = await restarted.get(KEY, 480);
+  const large = await restarted.get(KEY, 960);
+  assert.ok(small && large);
+  assert.equal(reads, before, 'both pictures came from memory');
+
+  // A second warm-up finds everything in memory already and loads nothing.
+  const again = await restarted.warm();
+  assert.equal(again.loaded, 0);
+  assert.equal(reads, before);
+});
+
+test('a store that cannot list leaves the server as before: nothing warmed, pictures still answer', async () => {
+  const broken = new Proxy(store, {
+    get(target, property, receiver) {
+      if (property === 'list') return async () => { throw new Error('list refused'); };
+      const value = Reflect.get(target, property, receiver) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  const variants = await ImageVariants.create(broken, silentLog);
+  assert.ok(variants);
+  assert.deepEqual(await variants.warm(), { listed: 0, loaded: 0, bytes: 0 });
+  assert.ok(await variants.get(KEY, 480));
+});

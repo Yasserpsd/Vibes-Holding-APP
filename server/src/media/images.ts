@@ -16,6 +16,9 @@ export const VARIANT_WIDTHS = [160, 320, 480, 640, 960, 1280] as const;
 export const DEFAULT_WIDTH = 960;
 const VARIANT_PREFIX = 'variants/v1/';
 const MEMORY_BYTES = 96 * 1024 * 1024;
+/** The start-up warm-up fills at most this share of the memory, and reads this many stored variants at a time. */
+const WARM_SHARE = 0.8;
+const WARM_PARALLEL = 6;
 const RESIZABLE = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
 export type Variant = { body: Buffer; contentType: 'image/webp'; etag: string };
@@ -40,6 +43,7 @@ export class ImageVariants {
   private bytes = 0;
   private readonly pending = new Map<string, Promise<Variant | null>>();
   private produced = 0;
+  private warmed: { listed: number; loaded: number; at: string } | null = null;
 
   private constructor(
     private readonly store: MediaStore,
@@ -125,7 +129,40 @@ export class ImageVariants {
     }
   }
 
+  /**
+   * Owner, 2026-12-10 («الصور في التطبيق فجأة بقت بطيئة… بعد شوية بدأت تحمل تاني»): the memory starts empty at
+   * every deploy, so the first request for each picture waited on a bucket read (0.8 s against 0.13 s from
+   * memory, measured on 142 pictures). This loads the stored variants ahead of the members, newest first,
+   * a few at a time, and stops at `WARM_SHARE` of the memory so pictures asked for meanwhile are not pushed out.
+   * Failures are left cold: the ordinary path reads them on demand as before.
+   */
+  async warm(): Promise<{ listed: number; loaded: number; bytes: number }> {
+    const budget = MEMORY_BYTES * WARM_SHARE;
+    const listed = await this.store.list(VARIANT_PREFIX).catch((error: unknown) => {
+      this.log.warn({ err: error }, 'image variants: the stored list could not be read, nothing warmed');
+      return [];
+    });
+    const queue = listed.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime()).map((object) => object.key);
+    let next = 0;
+    let loaded = 0;
+    const worker = async (): Promise<void> => {
+      while (next < queue.length && this.bytes < budget) {
+        const id = queue[next];
+        next += 1;
+        if (!id || this.memory.has(id) || this.pending.has(id)) continue;
+        const stored = await this.store.read(id).catch(() => null);
+        if (!stored || this.memory.has(id)) continue;
+        this.remember(id, stored.body);
+        loaded += 1;
+      }
+    };
+    await Promise.all(Array.from({ length: WARM_PARALLEL }, worker));
+    this.warmed = { listed: queue.length, loaded, at: new Date().toISOString() };
+    this.log.info({ listed: queue.length, loaded, bytes: this.bytes }, 'image variants warmed');
+    return { listed: queue.length, loaded, bytes: this.bytes };
+  }
+
   status(): Record<string, unknown> {
-    return { entries: this.memory.size, bytes: this.bytes, produced: this.produced };
+    return { entries: this.memory.size, bytes: this.bytes, produced: this.produced, warmed: this.warmed };
   }
 }

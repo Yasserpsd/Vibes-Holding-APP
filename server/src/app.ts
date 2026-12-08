@@ -945,6 +945,13 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(pushRoutes, { service: push, auth, visitors });
   // M169: pictures leave resized and cacheable; without sharp the originals answer as before.
   const imageVariants = await ImageVariants.create(mediaStore, app.log);
+  // A deploy empties the pictures' memory; fill it again from the bucket right after start, in the background
+  // (the bucket only: the disk store of development and tests has nothing worth the wait).
+  if (imageVariants && mediaStore.mode === 's3') {
+    const warmPictures = setTimeout(() => void imageVariants.warm().catch((error: unknown) => app.log.warn({ err: error }, 'image variants: warm-up failed')), 3_000);
+    warmPictures.unref();
+    app.addHook('onClose', async () => clearTimeout(warmPictures));
+  }
   await app.register(mediaRoutes, { service: media, auth, variants: imageVariants });
   await app.register(backupRoutes, { service: backup, auth });
   // M232: tokens stored before the honorary flag existed learn it from the hub, once, on the next broadcast.
