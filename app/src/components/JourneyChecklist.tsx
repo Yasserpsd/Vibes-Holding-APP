@@ -8,7 +8,6 @@ import { useAuth } from '@/auth/AuthProvider';
 import { GlassCard } from '@/components/lux';
 import { FadeInView, PressScale } from '@/components/motion';
 import { chevronForward, textStart } from '@/i18n/direction';
-import { iconFor } from '@/lib/icons';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
@@ -73,7 +72,8 @@ function StepRow({ step, onPress }: { step: ChecklistStep; onPress: () => void }
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={`${step.title} — ${step.hint}`}>
       <View style={styles.step}>
-        <Ionicons name={iconFor(step.icon, 'ellipse-outline')} size={22} color={colors.gold} />
+        {/* An open circle, on purpose: the row reads as a box still to tick. */}
+        <Ionicons name="ellipse-outline" size={22} color={colors.gold} />
         <View style={styles.stepText}>
           <Text style={styles.stepTitle}>{step.title}</Text>
           <Text style={styles.stepHint}>{step.hint}</Text>
