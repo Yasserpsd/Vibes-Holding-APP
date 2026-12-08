@@ -1,4 +1,4 @@
-// Vibes Web Agent — Pick Model v2 (M339, 2026-12-08). Saved in n8n as draft 6ca92622 on 2026-12-09 (tested); live once the owner publishes it.
+// Vibes Web Agent — Pick Model v2 (M339, 2026-12-08). LIVE in n8n as version 6ca92622 since 2026-12-08 21:12 UTC.
 // What changed from v1 (2026-10-29), read off the production run of 2026-12-08:
 //  - the slow model was chosen by TOPIC words («مبيعات», «نسبة», «عقد», «خطة», «تقييم»…) that members use in plain questions:
 //    #5 and #6 took 40–47 s for the word «مبيعات» alone. Now it is chosen only when the member ASKS for an analysis,
