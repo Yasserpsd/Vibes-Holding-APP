@@ -152,7 +152,7 @@ export const paymentsRoutes: FastifyPluginAsync<PaymentsRoutesOptions> = async (
 
   app.get('/pay/return', async (request, reply) => {
     const result = await service.redirectResult(flatQuery(request.query));
-    return reply.type('text/html; charset=utf-8').send(returnPage(result, appScheme));
+    return reply.type('text/html; charset=utf-8').send(returnPage(result, appScheme, (request.query as { lang?: string } | undefined)?.lang === 'en' ? 'en' : undefined));
   });
 
   // M110: resend the invoice mails (customer + admin copies) and report each send's exact error.
@@ -200,7 +200,7 @@ export const paymentsRoutes: FastifyPluginAsync<PaymentsRoutesOptions> = async (
       const params = parse(idSchema, request.params, reply);
       if (!params) return;
       const html = await service.invoicePage(params.id);
-      if (!html) return reply.code(404).type('text/html; charset=utf-8').send(returnPage({ payment: null, verified: false, gatewaySuccess: null }, appScheme));
+      if (!html) return reply.code(404).type('text/html; charset=utf-8').send(returnPage({ payment: null, verified: false, gatewaySuccess: null }, appScheme, (request.query as { lang?: string } | undefined)?.lang === 'en' ? 'en' : undefined));
       return reply.type('text/html; charset=utf-8').send(html);
     }),
   );
@@ -223,7 +223,7 @@ export const paymentsRoutes: FastifyPluginAsync<PaymentsRoutesOptions> = async (
         const params = parse(idSchema, request.params, reply);
         if (!params) return;
         const payment = await service.peek(params.id);
-        if (!payment) return reply.code(404).type('text/html; charset=utf-8').send(returnPage({ payment: null, verified: false, gatewaySuccess: null }, appScheme));
+        if (!payment) return reply.code(404).type('text/html; charset=utf-8').send(returnPage({ payment: null, verified: false, gatewaySuccess: null }, appScheme, (request.query as { lang?: string } | undefined)?.lang === 'en' ? 'en' : undefined));
         return reply.type('text/html; charset=utf-8').send(mockCheckoutPage(payment));
       }),
     );

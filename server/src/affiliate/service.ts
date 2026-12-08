@@ -1090,7 +1090,7 @@ export class AffiliateService {
       return { payout: { ...payout }, email: owner?.email ?? '', phone: owner?.phone ?? '', lang: owner?.lang ?? 'ar' };
     });
     if (result) {
-      this.deps.notifier.affiliatePayoutDecided(result.payout, result.email);
+      this.deps.notifier.affiliatePayoutDecided(result.payout, result.email, result.lang);
       const label = result.lang === 'en' ? (status === 'paid' ? 'Transferred' : 'Not approved') : status === 'paid' ? 'تم التحويل' : 'لم يُعتمد';
       void this.deps.whatsapp?.sendNotice?.('payout_update', { phone: result.phone, lang: result.lang, ref: `payout:${id}:${status}` }, [result.payout.amount.toLocaleString('en-US'), label]);
     }

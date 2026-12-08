@@ -297,6 +297,21 @@ export const SENTENCES_EN: Record<string, string> = {
   'اكتب السعر الذي تريد التنبيه عنده': 'Enter the price you want to be alerted at.',
   'اختر نسبة بين 0.5% و20%': 'Choose a percentage between 0.5% and 20%.',
   'السعر المكتوب أكبر من المسموح': 'The price entered is above the allowed limit.',
+  // English-only sweep (2026-12-08): refusals a member can meet that had no English of their own.
+  // The member picture (avatars/service.ts).
+  'هذه الصورة غير متاحة، اختر صورة أخرى': 'This picture is not available. Choose another one.',
+  'هذه الصورة غير متاحة لحسابك، اختر صورة من الصور المعروضة': 'This picture is not available for your account. Choose one of the pictures shown.',
+  'تعذّرت قراءة الصورة. اختر صورة بصيغة JPG أو PNG': 'The picture could not be read. Choose a JPG or PNG picture.',
+  // The Apple Wallet link opened in Safari (wallet/routes.ts).
+  'انتهت صلاحية الرابط، افتح بطاقة العضوية في التطبيق وأعد المحاولة': 'This link has expired. Open your membership card in the app and try again.',
+  // The WhatsApp proof of the number (auth/guard.ts, directory/routes.ts).
+  'وثّق رقمك على واتساب لمتابعة استخدام حسابك': 'Verify your number on WhatsApp to keep using your account.',
+  // The complete-profile gate (profiles/gate.ts): the same words as the app string errors.code.profile_incomplete.
+  'أكمل بياناتك أولًا لإتمام هذا الطلب: الوظيفة والشركة والمدينة والنبذة والموقع وحسابات التواصل — من «حسابي» ← «تعديل الملف الشخصي».': 'Complete your profile first to finish this request: job title, company, city, bio, website and social links — from My Account → Edit profile.',
+  // A feature that is switched off, the hub key, a pay link asked too often (auth/routes.ts, hub/client.ts, paylinks/routes.ts).
+  'غير متاح': 'This is not available right now.',
+  'إعداد الربط بالنادي غير صحيح، أبلغ الإدارة': 'The link to the club is not set up correctly. Please tell the management.',
+  'حاول بعد قليل': 'Try again shortly.',
 };
 
 /** Sentences that carry a number: the same sentence in English, with the number as it came. */

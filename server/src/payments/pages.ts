@@ -39,17 +39,30 @@ h1{font-size:22px;margin:0 0 12px;color:${color}}p{margin:6px 0;color:#B5B5B5;li
 /**
  * After checkout: the stored status decides the wording; the browser redirect never activates anything.
  * M265: the page speaks the language the customer's app was in when he paid (`payment.lang`), with the
- * service's English title when the payment kept one. A payment that is not found has no language: Arabic.
+ * service's English title when the payment kept one. A payment that is not found has no language of its own
+ * (English-only sweep, 2026-12-08): English when the address asked for it, otherwise both languages on the one
+ * page — the gateway's redirect carries no app header, so an English member must never land on Arabic alone.
  */
-export function returnPage(result: RedirectResult, appScheme: string): string {
+export function returnPage(result: RedirectResult, appScheme: string, lang?: 'ar' | 'en'): string {
   const { payment } = result;
   if (!payment) {
+    const href = `${appScheme}://payments`;
+    if (lang === 'en') {
+      return htmlPage({
+        title: 'Payment',
+        heading: 'We could not find this payment',
+        tone: 'warning',
+        lines: ['Go back to the app and open "My payments" to check the status of the payment.'],
+        actions: [{ label: 'Back to the app', href, primary: true }],
+        en: true,
+      });
+    }
     return htmlPage({
-      title: 'الدفع',
+      title: 'الدفع · Payment',
       heading: 'لم نعثر على عملية الدفع',
       tone: 'warning',
-      lines: ['ارجع إلى التطبيق وافتح «مدفوعاتي» للتأكد من حالة العملية.'],
-      actions: [{ label: 'العودة إلى التطبيق', href: `${appScheme}://payments`, primary: true }],
+      lines: ['ارجع إلى التطبيق وافتح «مدفوعاتي» للتأكد من حالة العملية.', 'We could not find this payment. Go back to the app and open "My payments" to check its status.'],
+      actions: [{ label: 'العودة إلى التطبيق · Back to the app', href, primary: true }],
     });
   }
   const en = payment.lang === 'en';

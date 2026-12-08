@@ -403,9 +403,30 @@ export class Notifier {
     ]);
   }
 
-  /** M184: the transfer decision reaches the affiliate. */
-  affiliatePayoutDecided(payout: { name: string; amount: number; status: string; adminNote: string | null; iban: string }, email: string): void {
+  /** M184: the transfer decision reaches the affiliate. English-only sweep (2026-12-08): in the language of his app. */
+  affiliatePayoutDecided(payout: { name: string; amount: number; status: string; adminNote: string | null; iban: string }, email: string, lang: 'ar' | 'en' = 'ar'): void {
     const paid = payout.status === 'paid';
+    if (lang === 'en') {
+      this.sendRoyal(
+        email,
+        paid ? 'Your earnings were transferred — Investors Club Affiliates Program' : 'A decision on your payout request',
+        {
+          lang: 'en',
+          title: paid ? 'Your earnings were transferred' : 'A decision on your payout request',
+          greeting: `Welcome, ${payout.name}`,
+          lead: paid
+            ? ['The club management transferred your earnings to your registered bank account. Thank you for your effort in introducing the club.']
+            : ['The management reviewed your payout request and did not approve it in its current form. Your balance stays in your account, and you can send a new request.'],
+          rows: [
+            { label: 'Amount', value: `SAR ${payout.amount}` },
+            { label: 'IBAN', value: payout.iban },
+            ...(payout.adminNote ? [{ label: 'Management note', value: payout.adminNote }] : []),
+          ],
+        },
+        'affiliate payout',
+      );
+      return;
+    }
     this.sendRoyal(
       email,
       paid ? 'تم تحويل أرباحك — برنامج ممثلي نادي المستثمرين' : 'قرار بشأن طلب سحب الأرباح',
@@ -451,7 +472,29 @@ export class Notifier {
   }
 
   /** M186: the cycle target was met inside the window — the allowance joined the affiliate's balance. */
-  affiliateBonus(record: { name: string; email: string }, cycle: { n: number; target: number; bonus: number }): void {
+  affiliateBonus(record: { name: string; email: string; lang?: 'ar' | 'en' }, cycle: { n: number; target: number; bonus: number }): void {
+    // English-only sweep (2026-12-08): in the language of his app, like his agreement and decision mails.
+    if (record.lang === 'en') {
+      this.sendRoyal(
+        record.email,
+        'Congratulations — you earned the transportation and incidental-expenses allowance',
+        {
+          lang: 'en',
+          title: 'An achievement worth recognising',
+          greeting: `Welcome, ${record.name}`,
+          lead: [
+            `You reached the performance cycle target by bringing in ${cycle.target} paying members. In recognition of your effort, the club management added the transportation and incidental-expenses allowance to your balance in the Investors Club Affiliates Program.`,
+            'The allowance is paid out with your commissions under the payout terms. The details are in the app: My account → Investors Club affiliates.',
+          ],
+          rows: [
+            { label: 'Cycle number', value: String(cycle.n) },
+            { label: 'Allowance', value: `SAR ${cycle.bonus.toLocaleString('en-US')}` },
+          ],
+        },
+        'affiliate bonus',
+      );
+      return;
+    }
     this.sendRoyal(
       record.email,
       'تهانينا — استحققت بدل المواصلات والمصروفات النثرية',
@@ -491,7 +534,31 @@ export class Notifier {
   }
 
   /** M186: the dashboard renewed the counter — the affiliate hears the new terms. */
-  affiliateCycleRenewed(record: { name: string; email: string }, cycle: { n: number; endAt: string; target: number; bonus: number }): void {
+  affiliateCycleRenewed(record: { name: string; email: string; lang?: 'ar' | 'en' }, cycle: { n: number; endAt: string; target: number; bonus: number }): void {
+    // English-only sweep (2026-12-08): in the language of his app.
+    if (record.lang === 'en') {
+      this.sendRoyal(
+        record.email,
+        'A new performance cycle has started — Investors Club Affiliates Program',
+        {
+          lang: 'en',
+          title: 'A new performance cycle',
+          greeting: `Welcome, ${record.name}`,
+          lead: [
+            'The club management renewed your performance cycle in the Investors Club Affiliates Program, and the counter is now running in the app.',
+            ...(cycle.bonus > 0 ? [`Bring in ${cycle.target} paying members before the cycle ends to receive the transportation and incidental-expenses allowance.`] : []),
+          ],
+          rows: [
+            { label: 'Cycle number', value: String(cycle.n) },
+            { label: 'Ends on', value: cycle.endAt.slice(0, 10) },
+            { label: 'Target', value: `${cycle.target} paying members` },
+            ...(cycle.bonus > 0 ? [{ label: 'Allowance', value: `SAR ${cycle.bonus.toLocaleString('en-US')}` }] : []),
+          ],
+        },
+        'affiliate cycle',
+      );
+      return;
+    }
     this.sendRoyal(
       record.email,
       'بدأت دورة أداء جديدة — برنامج ممثلي نادي المستثمرين',
