@@ -146,7 +146,7 @@ test('an account registers in شركاء النجاح: validated, stored, mailed
   assert.equal(sent.json().submission.formKey, 'success-partners');
 
   // The management's mail (the member's own receipt leaves beside it since the form needs the account).
-  const mails = mailer.sent.slice(mailCount).filter((entry) => /تسجيل جديد/.test(entry.subject));
+  const mails = mailer.sent.slice(mailCount).filter((entry) => /شريك نجاح جديد/.test(entry.subject));
   assert.equal(mails.length, 1);
   const mail = mails[0]!;
   assert.match(mail.text, /سالم العتيبي/);
@@ -214,8 +214,8 @@ test('the notification recipients: env fallback, dashboard list, validation, res
   const mailCount = mailer.sent.length;
   const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة القائمة' } }, memberToken);
   assert.equal(sent.statusCode, 201);
-  const teamMail = () => mailer.sent.filter((entry) => /تسجيل جديد/.test(entry.subject)).at(-1)!;
-  assert.equal(mailer.sent.slice(mailCount).filter((entry) => /تسجيل جديد/.test(entry.subject)).length, 1);
+  const teamMail = () => mailer.sent.filter((entry) => /شريك نجاح جديد/.test(entry.subject)).at(-1)!;
+  assert.equal(mailer.sent.slice(mailCount).filter((entry) => /شريك نجاح جديد/.test(entry.subject)).length, 1);
   assert.deepEqual(teamMail().to, ["owner@vcmem.com", "team@vcmem.com"]);
 
   const reset = await send('DELETE', '/api/admin/notify', undefined, adminToken);

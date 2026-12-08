@@ -855,3 +855,53 @@ details.fold > form { margin-block-start: 12px; display: grid; gap: 10px; }
 .inline-select select:focus, .status-control .status-pick:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
 .status-control .status-pick { font-size: 12.5px; }
 .filters .row.wrap .search { flex: 1 1 260px; }
+
+/* M335: registrations as cards — the status is three buttons, a card never jumps on a change. */
+.flow-note { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--gold-line); border-radius: var(--radius); background: var(--gold-wash); font-size: 0.88rem; }
+.flow-note > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.flow-note strong { color: var(--gold-bright); }
+.flow-note bdi { overflow-wrap: anywhere; }
+.sub-cards { display: grid; gap: 12px; }
+.sub-card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-inline-start: 4px solid var(--line); border-radius: var(--radius); background: linear-gradient(180deg, #1a1a1a, var(--panel)); min-width: 0; }
+.sub-card.pending { border-inline-start-color: #588eff; }
+.sub-card.in_progress { border-inline-start-color: var(--gold); }
+.sub-card.done { border-inline-start-color: var(--ok); }
+.sub-card.rejected { border-inline-start-color: var(--danger); }
+.sub-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.sub-title { display: grid; gap: 2px; min-width: 0; }
+.sub-title h3 { font-size: 1.08rem; color: var(--text); }
+.sub-title .muted { margin: 0; }
+.sub-person { font-size: 0.92rem; }
+.sub-state { display: grid; gap: 4px; justify-items: end; font-size: 0.82rem; }
+.sub-state .muted { margin: 0; }
+.sub-status { display: inline-flex; align-items: center; padding: 3px 14px; border-radius: 999px; font-weight: 700; font-size: 0.9rem; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.sub-status.new { border-color: rgba(88, 142, 255, 0.55); color: #9dbcff; background: rgba(47, 99, 214, 0.18); }
+.sub-status.gold { border-color: var(--gold-line); color: var(--gold-bright); background: var(--gold-wash); }
+.sub-status.ok { border-color: rgba(63, 185, 80, 0.45); color: var(--ok); background: var(--ok-wash); }
+.sub-status.danger { border-color: rgba(229, 72, 77, 0.45); color: #ff8589; background: var(--danger-wash); }
+.sub-moved { padding: 8px 12px; border-radius: 10px; background: var(--ok-wash); color: var(--ok); font-size: 0.88rem; }
+.sub-summary { color: var(--text); font-size: 0.95rem; line-height: 1.9; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sub-facts, .sub-answers { display: grid; gap: 8px 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 0; }
+.sub-facts > div, .sub-answers > div { display: grid; gap: 2px; min-width: 0; }
+.sub-facts dt, .sub-answers dt { color: var(--muted); font-size: 0.8rem; }
+.sub-facts dd, .sub-answers dd { margin: 0; overflow-wrap: anywhere; }
+.sub-answers { padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+.sub-reach { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.reach-btn { padding: 2px 12px; border-radius: 999px; border: 1px solid var(--gold-line); color: var(--gold-bright); text-decoration: none; font-size: 0.82rem; }
+.reach-btn:hover { background: var(--gold-wash); }
+.sub-mail { color: var(--muted); text-decoration: none; font-size: 0.9rem; }
+.sub-all summary { cursor: pointer; color: var(--gold-bright); font-size: 0.88rem; }
+.sub-all .sub-answers { margin-top: 10px; }
+.sub-note { font-size: 0.88rem; color: var(--muted); }
+.sub-foot { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
+.sub-foot .hint { margin: 0; }
+.sub-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sub-act { padding: 7px 18px; border-radius: 10px; font-weight: 600; }
+.sub-act.done:not(:disabled):hover { border-color: var(--ok); color: var(--ok); }
+.sub-act.rejected:not(:disabled):hover { border-color: var(--danger); color: #ff8589; }
+.sub-act.in_progress:not(:disabled):hover { border-color: var(--gold); color: var(--gold-bright); }
+.sub-act.on { opacity: 1; cursor: default; }
+.sub-act.on.in_progress { border-color: var(--gold); color: #111; background: var(--gold); }
+.sub-act.on.done { border-color: var(--ok); color: #0b2a12; background: var(--ok); }
+.sub-act.on.rejected { border-color: var(--danger); color: #fff; background: var(--danger); }
+@media (max-width: 640px) { .sub-state { justify-items: start; } .sub-act { flex: 1 1 auto; min-block-size: 44px; } }

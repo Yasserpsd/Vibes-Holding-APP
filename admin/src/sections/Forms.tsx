@@ -2,71 +2,92 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { api, type FormSubmission, type NotifySettings, type RequestStatus } from '../api';
 import { formatDateTime, formatNumber } from '../format';
-import { Async, Chips, DataTable, MemberLink, Pill, SearchBox, SectionHead, messageOf, sessionOver, useLoad, useShell } from '../ui';
-import { RequestStatusControl } from './Lists';
+import { Async, Chips, MemberLink, Pill, SearchBox, SectionHead, messageOf, sessionOver, useLoad, useShell } from '../ui';
 import { SuccessPartnersBlock } from './SuccessPartners';
 
-type Stage = '' | 'waiting' | 'handled';
+/** M335: the four steps a registration walks through; «مرفوض» also holds the rare «ملغي». */
+type Stage = '' | 'pending' | 'in_progress' | 'done' | 'rejected';
 
 /** The Success Partners form: its registrations live in a page of their own (M322). */
 const SUCCESS_FORM = 'success-partners';
 /** M193: an uploaded attachment (the pitch deck) is stored as a link under /forms/files/. */
 const FILE_LINK = /^https?:\/\/[^\s]+\/forms\/files\//;
 const fileOf = (row: FormSubmission): string | null => row.answers.find((answer) => FILE_LINK.test(answer.value))?.value ?? null;
+/** The server stores a ticked box as «1» (forms/service.ts AGREED). */
+const AGREED = '1';
+
+const statusOf = (row: FormSubmission): RequestStatus => row.status ?? (row.handled ? 'done' : 'pending');
+const stageOf = (row: FormSubmission): Exclude<Stage, ''> => {
+  const status = statusOf(row);
+  return status === 'cancelled' ? 'rejected' : status;
+};
+const STAGE_LABEL: Record<Exclude<Stage, ''>, string> = { pending: 'جديد', in_progress: 'جارٍ التنفيذ', done: 'تم', rejected: 'مرفوض' };
+/** One name per status everywhere on the page: the tab, the card and the buttons say the same word. */
+const labelOf = (status: RequestStatus): string => (status === 'cancelled' ? 'ملغي' : STAGE_LABEL[status]);
+const STATUS_TONE: Record<RequestStatus, string> = { pending: 'new', in_progress: 'gold', done: 'ok', rejected: 'danger', cancelled: 'muted' };
+
+/** A number as WhatsApp's link wants it: digits only, a Saudi 05… number gets its 966. */
+function waNumber(phone: string): string {
+  let digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (/^05\d{8}$/.test(digits)) digits = `966${digits.slice(1)}`;
+  return digits;
+}
 
 /**
  * M16 «نماذج التسجيل»: the in-app registration forms (شركاء النجاح, الورشة…) land here, and the
  * notification-recipients list is edited here — who receives the mail when someone registers or pays.
- * M315 (owner, 2026-12-01: «لازم نماذج التسجيل تكون اوضح وأنضف من كده بكتير»): the list comes first — what waits
- * leads it, one row per registration with the form under the name and the phone over the mail; the form is picked
- * from a menu (the row of chips ran off the page), a search finds a name or a number, and the mail settings fold
- * away under the list.
- * M322 (owner, 2026-12-02: «مش شايف فين الملف PDF» and «شركاء النجاح عايزها تطلع برا لوحدها»): the Success Partners
- * registrations are a page of their own (`scope="success"`), every row says in a column of its own whether a pitch
- * file came with it and opens it with one button, and the partners and their projects sit under the list.
+ * M322: the Success Partners registrations are a page of their own (`scope="success"`).
+ * M335 (owner, 2026-12-08: «ادوس تم… بيتحول جاري التنفيذ برده… مش بعرف اصلا فين بيودي علي فين»): «تم» did save, but
+ * the row then sank to the end of the list and the next row («جارٍ التنفيذ») took its place. Now every registration
+ * is a card that stays where it is (newest first, nothing re-sorts on a change), the status is three plain buttons,
+ * the tabs follow the four steps (جديد / جارٍ التنفيذ / تم / مرفوض — a rejection no longer counts as waiting), a card
+ * just changed stays in view with a line saying which tab now holds it, and the page says who is told what.
  */
 export function Forms({ scope, stamp }: { scope: 'success' | 'others'; stamp: number }) {
   const success = scope === 'success';
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.formSubmissions(), []);
+  const recipients = useLoad(() => api.notifySettings(), []);
   const [formKey, setFormKey] = useState('');
   const [stage, setStage] = useState<Stage>('');
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** The cards changed since the tab was picked: they stay in view until another tab is picked. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
 
   const all = (state.data?.submissions ?? []).filter((row) => (row.formKey === SUCCESS_FORM) === success);
   const forms = (state.data?.forms ?? []).filter((form) => form.key !== SUCCESS_FORM);
-  const waiting = all.filter((row) => !row.handled).length;
   const inForm = formKey ? all.filter((row) => row.formKey === formKey) : all;
+  const countIn = (wanted: Exclude<Stage, ''>) => inForm.filter((row) => stageOf(row) === wanted).length;
+  const waiting = all.filter((row) => stageOf(row) === 'pending' || stageOf(row) === 'in_progress').length;
   const words = query.trim().toLowerCase();
   const rows = inForm
-    .filter((row) => (stage === 'waiting' ? !row.handled : stage === 'handled' ? row.handled : true))
-    .filter((row) => !words || [row.name, row.phone, row.email, row.formTitle].some((value) => (value ?? '').toLowerCase().includes(words)))
-    // What still waits leads the list; the newest first inside each part (the server's order).
-    .sort((a, b) => Number(a.handled) - Number(b.handled));
+    .filter((row) => !stage || stageOf(row) === stage || touched.has(row.id))
+    .filter((row) => !words || [row.name, row.phone, row.email, row.formTitle, ...row.answers.map((answer) => answer.value)].some((value) => (value ?? '').toLowerCase().includes(words)))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const countOf = (key: string) => all.filter((row) => row.formKey === key).length;
+  const mailTo = recipients.data?.settings.recipients ?? [];
 
-  // M138: the finer control — the member (when it is a member) is mailed and pushed on every change.
-  async function setStatus(row: FormSubmission, status: RequestStatus, note: string) {
+  function pickStage(next: Stage) {
+    setTouched(new Set());
+    setStage(next);
+  }
+
+  // M138: the member (when it is a member) hears of every change on WhatsApp or by mail, and by a push.
+  async function setStatus(row: FormSubmission, status: RequestStatus) {
+    let note = '';
+    if (status === 'rejected') {
+      const reason = window.prompt('سبب الرفض (يصل لصاحب التسجيل كما تكتبه، ويمكن تركه فارغًا):', '');
+      if (reason === null) return;
+      note = reason;
+    }
     setBusyId(row.id);
     try {
       await api.formStatus(row.id, status, note);
-      notify('ok', 'تحدّثت الحالة وأُبلغ صاحب التسجيل.');
-      state.reload();
-    } catch (failure) {
-      if (sessionOver(failure)) signOut();
-      notify('error', messageOf(failure));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function toggle(row: FormSubmission) {
-    if (row.handled && !window.confirm(`إعادة التسجيل «${row.name || row.formTitle}» إلى قائمة الانتظار؟`)) return;
-    setBusyId(row.id);
-    try {
-      await api.formHandled(row.id, !row.handled);
-      notify('ok', row.handled ? 'رجع التسجيل إلى قائمة الانتظار.' : 'سُجّلت المعالجة.');
+      setTouched((before) => new Set(before).add(row.id));
+      const label = labelOf(status);
+      notify('ok', row.contactId !== null ? `صارت الحالة «${label}»، وأُبلغ صاحب التسجيل.` : `صارت الحالة «${label}». صاحب التسجيل زائر بدون حساب فلا يصله إشعار.`);
       state.reload();
     } catch (failure) {
       if (sessionOver(failure)) signOut();
@@ -79,129 +100,251 @@ export function Forms({ scope, stamp }: { scope: 'success' | 'others'; stamp: nu
   return (
     <>
       <SectionHead title={success ? 'شركاء النجاح' : 'نماذج التسجيل'} hint={state.data ? `بانتظار المعالجة: ${formatNumber(waiting)}` : undefined} onReload={state.reload} busy={state.loading} />
-      {success ? (
-        <p className="muted">كل صف مشروع قدّمه صاحبه من نموذج «شركاء النجاح» داخل التطبيق. عمود «ملف العرض» يفتح الملف الذي رفعه، وإن لم يرفع ملفًا يظهر ذلك في العمود نفسه.</p>
-      ) : (
-        <p className="muted">كل صف تسجيل أُرسل من نموذج داخل التطبيق. ما ينتظر المعالجة يظهر أولًا، وبعد التواصل مع صاحب التسجيل غيّر حالته. تسجيلات «شركاء النجاح» في قسمها الخاص.</p>
-      )}
+      <div className="flow-note">
+        <div>
+          <strong>تسجيل جديد</strong>
+          <span>
+            {mailTo.length ? (
+              <>
+                يصل إيميل فوري إلى: <bdi dir="ltr">{mailTo.join('، ')}</bdi>
+              </>
+            ) : (
+              'لا يصل إيميل: قائمة المستلمين فارغة.'
+            )}
+          </span>
+        </div>
+        <div>
+          <strong>تغيير الحالة</strong>
+          <span>يصل لصاحب التسجيل واتساب (أو إيميل) وإشعار في التطبيق بالحالة الجديدة. الزائر بدون حساب لا يصله شيء.</span>
+        </div>
+        {success ? null : (
+          <div>
+            <strong>شركاء النجاح</strong>
+            <span>تسجيلاتهم في قسمها الخاص.</span>
+          </div>
+        )}
+      </div>
       <div className="filters">
         <Chips<Stage>
           label="الحالة"
           value={stage}
-          onChange={setStage}
+          onChange={pickStage}
           options={[
-            { value: '', label: 'الكل', count: state.data ? all.length : null },
-            { value: 'waiting', label: 'بانتظار المعالجة', count: state.data ? waiting : null },
-            { value: 'handled', label: 'عولجت', count: state.data ? all.length - waiting : null },
+            { value: '', label: 'الكل', count: state.data ? inForm.length : null },
+            { value: 'pending', label: 'جديد', count: state.data ? countIn('pending') : null },
+            { value: 'in_progress', label: 'جارٍ التنفيذ', count: state.data ? countIn('in_progress') : null },
+            { value: 'done', label: 'تم', count: state.data ? countIn('done') : null },
+            { value: 'rejected', label: 'مرفوض', count: state.data ? countIn('rejected') : null },
           ]}
         />
         <div className="row start wrap">
           {success ? null : (
-          <label className="inline-select">
-            <span>النموذج</span>
-            <select value={formKey} onChange={(event) => setFormKey(event.target.value)}>
-              <option value="">كل النماذج</option>
-              {forms.map((form) => (
-                <option key={form.key} value={form.key}>
-                  {`${form.title} (${formatNumber(countOf(form.key))})`}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="inline-select">
+              <span>النموذج</span>
+              <select value={formKey} onChange={(event) => setFormKey(event.target.value)}>
+                <option value="">كل النماذج</option>
+                {forms.map((form) => (
+                  <option key={form.key} value={form.key}>
+                    {`${form.title} (${formatNumber(countOf(form.key))})`}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
-          <SearchBox value={query} onChange={setQuery} placeholder="بحث بالاسم أو الجوال أو البريد" />
+          <SearchBox value={query} onChange={setQuery} placeholder={success ? 'بحث بالاسم أو الشركة أو الجوال أو البريد' : 'بحث بالاسم أو الجوال أو البريد'} />
         </div>
       </div>
       <Async state={state} rows={5} empty={() => rows.length === 0} emptyText={formKey || stage || words ? 'لا توجد تسجيلات بهذا التحديد.' : 'لا توجد تسجيلات بعد.'}>
         {() => (
-          <DataTable<FormSubmission>
-            caption="نماذج التسجيل"
-            rows={rows}
-            rowKey={(row) => row.id}
-            columns={[
-              {
-                key: 'who',
-                label: 'المسجّل',
-                cell: (row) => (
-                  <>
-                    {row.contactId !== null ? <MemberLink id={row.contactId} name={row.name || row.email || '—'} /> : <span>{`${row.name || '—'} (زائر)`}</span>}
-                    <div className="muted">{row.formTitle}</div>
-                  </>
-                ),
-              },
-              {
-                key: 'reach',
-                label: 'الجوال والبريد',
-                cell: (row) => (
-                  <>
-                    <div>{row.phone ? <bdi dir="ltr" className="num">{row.phone}</bdi> : '—'}</div>
-                    {row.email ? (
-                      <div className="muted">
-                        <bdi dir="ltr" className="num">{row.email}</bdi>
-                      </div>
-                    ) : null}
-                  </>
-                ),
-              },
-              {
-                key: 'answers',
-                label: 'الإجابات',
-                cell: (row) => (
-                  <details>
-                    <summary>{formatNumber(row.answers.length)} إجابة</summary>
-                    <ul className="answers">
-                      {row.answers
-                        .filter((answer) => answer.value)
-                        .map((answer) => (
-                          <li key={answer.key}>
-                            <strong>{answer.label}:</strong>{' '}
-                            {/* M193: an uploaded attachment (the pitch deck) opens from here. */}
-                            {FILE_LINK.test(answer.value) ? (
-                              <a href={answer.value} target="_blank" rel="noreferrer">
-                                فتح الملف المرفق
-                              </a>
-                            ) : (
-                              answer.value
-                            )}
-                          </li>
-                        ))}
-                    </ul>
-                  </details>
-                ),
-              },
-              {
-                key: 'file',
-                label: 'ملف العرض',
-                cell: (row) => {
-                  const link = fileOf(row);
-                  return link ? (
-                    <a className="file-open" href={link} target="_blank" rel="noreferrer">
-                      فتح ملف العرض (PDF)
-                    </a>
-                  ) : (
-                    <span className="muted">لم يُرفق ملف</span>
-                  );
-                },
-              },
-              { key: 'at', label: 'سجّل', cell: (row) => formatDateTime(row.createdAt) },
-              {
-                key: 'status',
-                label: 'الحالة',
-                cell: (row) =>
-                  row.handled ? (
-                    <button type="button" className="link" disabled={busyId === row.id} onClick={() => void toggle(row)} title="إعادة إلى قائمة الانتظار">
-                      <Pill tone="ok">{`عولج${row.handledBy ? ` · ${row.handledBy}` : ''}`}</Pill>
-                    </button>
-                  ) : (
-                    <RequestStatusControl status={row.status ?? 'pending'} busy={busyId === row.id} onChange={(status, note) => void setStatus(row, status, note)} />
-                  ),
-              },
-            ]}
-          />
+          <div className="sub-cards">
+            {rows.map((row) => (
+              <SubmissionCard key={row.id} row={row} success={success} busy={busyId === row.id} moved={Boolean(stage) && stageOf(row) !== stage} onStatus={(status) => void setStatus(row, status)} />
+            ))}
+          </div>
         )}
       </Async>
       {success ? <SuccessPartnersBlock stamp={stamp} /> : <NotifyCard />}
     </>
+  );
+}
+
+/** One answer as the team reads it: a ticked box shows its sentence, a file opens, the rest as written. */
+function AnswerValue({ label, value }: { label: string; value: string }) {
+  if (FILE_LINK.test(value)) {
+    return (
+      <a href={value} target="_blank" rel="noreferrer">
+        فتح الملف المرفق
+      </a>
+    );
+  }
+  if (value === AGREED && label.length > 25) return <span>✓ نعم</span>;
+  return <span className="prose">{value}</span>;
+}
+
+function ReachLine({ row }: { row: FormSubmission }) {
+  const phone = row.phone.trim();
+  const wa = phone ? waNumber(phone) : '';
+  return (
+    <div className="sub-reach">
+      {phone ? (
+        <>
+          <bdi dir="ltr" className="num">{phone}</bdi>
+          {wa ? (
+            <a className="reach-btn" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">
+              واتساب
+            </a>
+          ) : null}
+          <a className="reach-btn" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>
+            اتصال
+          </a>
+        </>
+      ) : (
+        <span className="muted">بدون جوال</span>
+      )}
+      {row.email ? (
+        <a className="sub-mail" href={`mailto:${row.email}`}>
+          <bdi dir="ltr">{row.email}</bdi>
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+function SubmissionCard({ row, success, busy, moved, onStatus }: { row: FormSubmission; success: boolean; busy: boolean; moved: boolean; onStatus: (status: RequestStatus) => void }) {
+  const status = statusOf(row);
+  const stage = stageOf(row);
+  const answer = (key: string) => row.answers.find((entry) => entry.key === key)?.value.trim() ?? '';
+  const file = fileOf(row);
+  const shown = row.answers.filter((entry) => entry.value.trim());
+  const company = success ? answer('company') : '';
+  const place = success ? [answer('city'), answer('country')].filter(Boolean).join('، ') : '';
+  const website = success ? answer('website') : '';
+  const wants = success ? [answer('wantWebsite') === AGREED ? 'يرغب في موقع إلكتروني' : '', answer('wantApp') === AGREED ? 'يرغب في تطبيق' : ''].filter(Boolean) : [];
+  const person = row.contactId !== null ? <MemberLink id={row.contactId} name={row.name || row.email || '—'} /> : <span>{`${row.name || '—'} (زائر)`}</span>;
+
+  return (
+    <article className={`sub-card ${stage}`}>
+      <header className="sub-head">
+        <div className="sub-title">
+          {success ? (
+            <>
+              <h3>{company || 'بدون اسم شركة'}</h3>
+              <div className="sub-person">{person}</div>
+            </>
+          ) : (
+            <>
+              <h3 className="sub-name">{person}</h3>
+              <div className="muted">{row.formTitle}</div>
+            </>
+          )}
+        </div>
+        <div className="sub-state">
+          <span className={`sub-status ${STATUS_TONE[status]}`}>{labelOf(status)}</span>
+          <span className="muted num">{formatDateTime(row.createdAt)}</span>
+        </div>
+      </header>
+
+      {moved ? <p className="sub-moved">{`صارت الحالة «${STAGE_LABEL[stage]}»: تجده الآن في تبويب «${STAGE_LABEL[stage]}».`}</p> : null}
+
+      {success ? (
+        <>
+          <div className="pills">
+            {answer('sector') ? <Pill tone="gold">{answer('sector')}</Pill> : null}
+            {answer('stage') ? <Pill>{answer('stage')}</Pill> : null}
+            {row.personaLabel ? <Pill>{row.personaLabel}</Pill> : null}
+            {wants.map((want) => (
+              <Pill key={want} tone="blue">
+                {want}
+              </Pill>
+            ))}
+          </div>
+          {answer('summary') ? <p className="sub-summary prose">{answer('summary')}</p> : null}
+          <dl className="sub-facts">
+            <div>
+              <dt>التواصل</dt>
+              <dd>
+                <ReachLine row={row} />
+              </dd>
+            </div>
+            {place ? (
+              <div>
+                <dt>المكان</dt>
+                <dd>{place}</dd>
+              </div>
+            ) : null}
+            {website ? (
+              <div>
+                <dt>الموقع</dt>
+                <dd>
+                  <a href={/^https?:\/\//.test(website) ? website : `https://${website}`} target="_blank" rel="noreferrer">
+                    <bdi dir="ltr">{website}</bdi>
+                  </a>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="sub-file">
+            {file ? (
+              <a className="file-open" href={file} target="_blank" rel="noreferrer">
+                فتح ملف العرض
+              </a>
+            ) : (
+              <span className="muted">لم يُرفق ملف عرض</span>
+            )}
+          </div>
+          <details className="sub-all">
+            <summary>{`كل الإجابات (${formatNumber(shown.length)})`}</summary>
+            <dl className="sub-answers">
+              {shown.map((entry) => (
+                <div key={entry.key}>
+                  <dt>{entry.label}</dt>
+                  <dd>
+                    <AnswerValue label={entry.label} value={entry.value.trim()} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </>
+      ) : (
+        <>
+          <ReachLine row={row} />
+          {shown.length ? (
+            <dl className="sub-answers">
+              {shown.map((entry) => (
+                <div key={entry.key}>
+                  <dt>{entry.label}</dt>
+                  <dd>
+                    <AnswerValue label={entry.label} value={entry.value.trim()} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </>
+      )}
+
+      {row.adminNote ? <p className="sub-note">{`ملاحظة الإدارة: ${row.adminNote}`}</p> : null}
+
+      <footer className="sub-foot">
+        <div className="sub-actions" role="group" aria-label="تغيير الحالة">
+          {(['in_progress', 'done', 'rejected'] as const).map((choice) => (
+            <button key={choice} type="button" className={`sub-act ${choice}${status === choice ? ' on' : ''}`} aria-pressed={status === choice} disabled={busy || status === choice} onClick={() => onStatus(choice)}>
+              {status === choice ? `✓ ${labelOf(choice)}` : labelOf(choice)}
+            </button>
+          ))}
+        </div>
+        <span className="muted hint">
+          {busy
+            ? 'جارٍ الحفظ…'
+            : row.handledAt && status !== 'pending'
+              ? `آخر تحديث${row.handledBy ? ` بواسطة ${row.handledBy}` : ''}: ${formatDateTime(row.handledAt)}`
+              : row.contactId !== null
+                ? 'أي تغيير يصل لصاحب التسجيل فورًا.'
+                : 'زائر بدون حساب: تواصل معه بالجوال.'}
+        </span>
+      </footer>
+    </article>
   );
 }
 

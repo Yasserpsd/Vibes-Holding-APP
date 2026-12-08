@@ -2,7 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import type { Mailer } from './mailer.js';
 import { adminRoyal } from './adminMail.js';
-import { royalHtml, royalText, type RoyalMail } from './royal.js';
+import { royalHtml, royalText, type RoyalMail, type RoyalRow } from './royal.js';
 
 /**
  * Management notifications: one plain-text Arabic e-mail per action, in the style of the website's
@@ -872,7 +872,11 @@ export class Notifier {
   }
 
   /** M16: a registration form (شركاء النجاح, the workshop…) was filled inside the app. */
-  formSubmitted(submission: { formTitle: string; name: string; phone: string; email: string; personaLabel: string; contactId: number | null; answers: { label: string; value: string }[]; id: string }): void {
+  formSubmitted(submission: { formKey?: string; formTitle: string; name: string; phone: string; email: string; personaLabel: string; contactId: number | null; answers: { key?: string; label: string; value: string }[]; id: string }): void {
+    if (submission.formKey === 'success-partners') {
+      this.successPartnerSubmitted(submission);
+      return;
+    }
     this.dispatch(`تسجيل جديد: ${submission.formTitle} — ${submission.name || '—'}`, [
       `وصل تسجيل جديد في نموذج «${submission.formTitle}» من ${APP_NAME}.`,
       '',
@@ -882,8 +886,66 @@ export class Notifier {
       ...answerLines(submission.answers),
       `رقم التسجيل: ${submission.id}`,
       '',
-      'القائمة الكاملة في لوحة الإدارة: قسم «نماذج التسجيل». بعد التواصل علّم التسجيل «تمت المعالجة».',
+      'القائمة الكاملة في لوحة الإدارة: قسم «نماذج التسجيل». بعد التواصل غيّر حالته إلى «جارٍ التنفيذ» ثم «تم».',
     ]);
+  }
+
+  /**
+   * M335 (owner, 2026-12-08: «شركاء النجاح عايزه يوصل علي ايميل مرتب و منظم جدا»): the Success Partners registration
+   * gets a mail of its own — the project in the title, the owner and the project in two titled tables, the pitch
+   * file and the dashboard page as two buttons — instead of the generic list of every answer.
+   */
+  private successPartnerSubmitted(submission: { formTitle: string; name: string; phone: string; email: string; personaLabel: string; contactId: number | null; answers: { key?: string; label: string; value: string }[]; id: string }): void {
+    const answer = (key: string) => submission.answers.find((entry) => entry.key === key)?.value.trim() ?? '';
+    const file = submission.answers.find((entry) => /^https?:\/\/\S+\/forms\/files\//.test(entry.value))?.value.trim() ?? '';
+    const company = answer('company') || 'بدون اسم شركة';
+    const name = submission.name || [answer('firstName'), answer('lastName')].filter(Boolean).join(' ') || '—';
+    const wants = [answer('wantWebsite') ? 'موقع إلكتروني تعريفي' : '', answer('wantApp') ? 'تطبيق على Google Play و App Store' : ''].filter(Boolean);
+    const known = new Set(['firstName', 'lastName', 'country', 'city', 'whatsapp', 'email', 'company', 'stage', 'sector', 'summary', 'deckFile', 'website', 'wantWebsite', 'wantApp']);
+    const row = (label: string, value: string, ltr?: boolean): RoyalRow[] => (value ? [{ label, value, ...(ltr ? { ltr } : {}) }] : []);
+    const dashboard = `${DASHBOARD_URL}/#success`;
+    const mail: RoyalMail = {
+      lang: 'ar',
+      title: 'شريك نجاح جديد',
+      subtitle: `${company} — ${name}`,
+      status: { label: 'بانتظار المراجعة', tone: 'wait' },
+      lead: [`قدّم ${name} مشروع «${company}» في برنامج شركاء النجاح من داخل ${APP_NAME}.`],
+      groups: [
+        {
+          heading: 'صاحب المشروع',
+          rows: [
+            ...row('الاسم', name),
+            ...row('الجوال', submission.phone || answer('whatsapp'), true),
+            ...row('البريد', submission.email || answer('email'), true),
+            ...row('الفئة', submission.personaLabel),
+            ...row('المكان', [answer('city'), answer('country')].filter(Boolean).join('، ')),
+            { label: 'الحساب', value: submission.contactId !== null ? 'مسجّل في التطبيق' : 'زائر بدون حساب' },
+          ],
+        },
+        {
+          heading: 'المشروع',
+          rows: [
+            ...row('الشركة', company),
+            ...row('القطاع', answer('sector')),
+            ...row('المرحلة', answer('stage')),
+            ...row('الوصف', answer('summary')),
+            ...row('الموقع الإلكتروني', answer('website'), true),
+            ...row('يرغب ضمن البرنامج في', wants.join(' + ')),
+            { label: 'ملف العرض', value: file ? 'مرفق: افتحه من الزر أدناه' : 'لم يُرفق ملف' },
+          ],
+        },
+        {
+          heading: 'إجابات أخرى',
+          rows: submission.answers
+            .filter((entry) => entry.value.trim() && !known.has(entry.key ?? ''))
+            .map((entry) => ({ label: entry.label, value: entry.value.trim() === '1' ? 'نعم' : entry.value.trim() })),
+        },
+      ],
+      cta: file ? { label: 'فتح ملف العرض', url: file } : { label: 'فتح شركاء النجاح في اللوحة', url: dashboard },
+      ...(file ? { cta2: { label: 'فتح شركاء النجاح في اللوحة', url: dashboard } } : {}),
+      note: `رقم التسجيل: ${submission.id} · ${riyadhDateTime(Date.now())} (الرياض). بعد التواصل غيّر حالته في اللوحة إلى «جارٍ التنفيذ» ثم «تم»، فيصل صاحب المشروع إشعار بكل تغيير.`,
+    };
+    this.dispatch(`شريك نجاح جديد: ${company} — ${name}`, royalText(mail).split('\n'), royalHtml(mail));
   }
 
   serviceRequested(request: ServiceRequestLike): void {
