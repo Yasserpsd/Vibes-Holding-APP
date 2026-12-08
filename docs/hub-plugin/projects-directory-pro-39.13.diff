@@ -1,6 +1,6 @@
 diff -ruN --strip-trailing-cr a/pb/inc/gate.php b/pb/inc/gate.php
 --- a/pb/inc/gate.php	2026-11-25 14:57:13.000000000 +0300
-+++ b/pb/inc/gate.php	2026-12-09 01:41:00.350500800 +0300
++++ b/pb/inc/gate.php	2026-12-09 01:49:10.727957400 +0300
 @@ -300,30 +300,30 @@
      $logo_pb = 'https://vibesholding.com/wp-content/uploads/2026/02/pb-png.webp';
      $badge   = 'https://vibesholding.com/wp-content/uploads/2026/02/%D9%81%D8%A7%D9%8A%D8%A8%D8%B2-%D9%81%D9%8A-%D8%A8%D8%B3-copy.webp';
@@ -88,7 +88,7 @@ diff -ruN --strip-trailing-cr a/pb/inc/gate.php b/pb/inc/gate.php
  }
 diff -ruN --strip-trailing-cr a/pb/projects-directory-pro.php b/pb/projects-directory-pro.php
 --- a/pb/projects-directory-pro.php	2026-12-09 01:19:45.000000000 +0300
-+++ b/pb/projects-directory-pro.php	2026-12-09 01:41:00.348940800 +0300
++++ b/pb/projects-directory-pro.php	2026-12-09 01:49:10.726951600 +0300
 @@ -2,14 +2,14 @@
  /**
   * Plugin Name: Projects Bank from VibesHolding Pro
@@ -110,23 +110,174 @@ diff -ruN --strip-trailing-cr a/pb/projects-directory-pro.php b/pb/projects-dire
  // v39: app bridge (inc/bridge.php) — /wp-json/pb/v1/bridge/{op} behind its own key + admin balance grants + project.changed webhook
  // v39.1: the adviser's table on the project page (inc/brief.php) + the site's «اخري» is never shown as a stage (pdp_stage_display)
  // v39.9: founder contact only in the Investors Club app — every contact button redirects to pdp_gate_app_url(), the membership window is gone
-+// v39.13: the admin notice mail states `color-scheme: light only` and has a solid colour under every gradient, so a mail program's dark mode no longer turns it dark (inc/gate.php G4)
++// v39.13: the admin notice mail states `color-scheme: light only` and has a solid colour under every gradient, so a mail program's dark mode no longer turns it dark (inc/gate.php G4); the founders' welcome and custom mails the same
  // v39.12: deleting the plugin keeps every setting (bridge key, feed key, gate settings): delete + install again changes nothing; a full wipe only with define('PDP_UNINSTALL_WIPE', true) in wp-config.php (section 27)
  // v39.11: more than one copy of the plugin may sit in wp-content/plugins — deleting an old copy only removes its files, and this copy's uninstall wipes nothing while another copy is installed (section 27)
  // v39.10: full project control from the Investors Club dashboard (inc/project-admin.php) — bridge ops projects / project_get / project_update / project_trash / project_restore / project_delete
+@@ -4048,50 +4049,50 @@
+     ?>
+ <!DOCTYPE html>
+ <html dir="rtl" lang="ar">
+-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title><?php echo esc_html($subject); ?></title></head>
+-<body style="margin:0;padding:0;background:#eef2f7;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;">
+-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:30px 12px;">
++<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title><?php echo esc_html($subject); ?></title><style>:root{color-scheme:light only;supported-color-schemes:light only}body,table,td{color-scheme:light only}</style></head>
++<body bgcolor="#eef2f7" style="margin:0;padding:0;background:#eef2f7 !important;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;">
++<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2f7" style="background:#eef2f7 !important;padding:30px 12px;">
+ <tr><td align="center">
+-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 12px 45px rgba(29,45,81,.15);">
+-  <tr><td style="background:linear-gradient(135deg,#1D2D51 0%,#2a4a7f 100%);padding:40px 30px 30px;text-align:center;">
+-    <img src="<?php echo esc_url($logo_pb); ?>" alt="بنك المشاريع" width="110" style="display:inline-block;max-width:110px;height:auto;margin-bottom:18px;">
+-    <h1 style="margin:0;color:#ffffff;font-size:26px;font-weight:900;line-height:1.4;">🎉 تهانينا!</h1>
+-    <p style="margin:10px 0 0;color:#d4a853;font-size:16px;font-weight:700;">تم ادراج مشروعك بنجاح في بنك المشاريع</p>
++<table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;width:100%;background:#ffffff !important;border-radius:20px;overflow:hidden;box-shadow:0 12px 45px rgba(29,45,81,.15);">
++  <tr><td bgcolor="#1D2D51" style="background-color:#1D2D51 !important;background-image:linear-gradient(135deg,#1D2D51 0%,#2a4a7f 100%);padding:40px 30px 30px;text-align:center;">
++    <img src="<?php echo esc_url($logo_pb); ?>" alt="بنك المشاريع" width="110" style="display:inline-block;max-width:110px;height:auto;margin-bottom:18px;background:#ffffff !important;border-radius:16px;padding:8px;">
++    <h1 style="margin:0;color:#ffffff !important;font-size:26px;font-weight:900;line-height:1.4;">🎉 تهانينا!</h1>
++    <p style="margin:10px 0 0;color:#d4a853 !important;font-size:16px;font-weight:700;">تم ادراج مشروعك بنجاح في بنك المشاريع</p>
+   </td></tr>
+-  <tr><td style="height:5px;background:linear-gradient(90deg,#b8923d,#d4a853,#f0d78c,#d4a853,#b8923d);"></td></tr>
+-  <tr><td style="padding:35px 35px 25px;">
+-    <p style="margin:0 0 18px;color:#1D2D51;font-size:18px;font-weight:800;">أهلاً <?php echo esc_html($founder_display); ?> 👋</p>
+-    <p style="margin:0 0 22px;color:#475569;font-size:15px;line-height:1.9;">يسعدنا أن نعلمك بأنه <strong style="color:#1D2D51;">تمت مراجعة وادراج مشروعك</strong> وعرضه رسمياً ضمن <strong style="color:#b8923d;">بنك المشاريع</strong> من <a href="<?php echo esc_url($vibes_url); ?>" style="color:#1D2D51;font-weight:700;text-decoration:none;border-bottom:2px solid #d4a853;">Vibes Ventures</a>. مشروعك أصبح الآن مرئياً أمام آلاف الشركاء المحتملين✨</p>
++  <tr><td bgcolor="#d4a853" style="height:5px;background-color:#d4a853 !important;background-image:linear-gradient(90deg,#b8923d,#d4a853,#f0d78c,#d4a853,#b8923d);"></td></tr>
++  <tr><td bgcolor="#ffffff" style="background:#ffffff !important;padding:35px 35px 25px;">
++    <p style="margin:0 0 18px;color:#1D2D51 !important;font-size:18px;font-weight:800;">أهلاً <?php echo esc_html($founder_display); ?> 👋</p>
++    <p style="margin:0 0 22px;color:#475569 !important;font-size:15px;line-height:1.9;">يسعدنا أن نعلمك بأنه <strong style="color:#1D2D51 !important;">تمت مراجعة وادراج مشروعك</strong> وعرضه رسمياً ضمن <strong style="color:#b8923d !important;">بنك المشاريع</strong> من <a href="<?php echo esc_url($vibes_url); ?>" style="color:#1D2D51 !important;font-weight:700;text-decoration:none;border-bottom:2px solid #d4a853;">Vibes Ventures</a>. مشروعك أصبح الآن مرئياً أمام آلاف الشركاء المحتملين✨</p>
+     
+-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;margin:0 0 24px;">
++    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f8fafc" style="background:#f8fafc !important;border:1px solid #e2e8f0;border-radius:14px;margin:0 0 24px;">
+       <tr>
+-        <td style="padding:18px 20px;color:#475569;font-size:14px;line-height:1.9;">
+-          <strong style="color:#1D2D51;">📌 تنويه مهم:</strong>
++        <td style="padding:18px 20px;color:#475569 !important;font-size:14px;line-height:1.9;">
++          <strong style="color:#1D2D51 !important;">📌 تنويه مهم:</strong>
+           إدراج مشروعك في بنك المشاريع لا يُعد ضمانًا للحصول على شركاء؛ حيث يعتمد ذلك على جودة المشروع، وقوة العرض التقديمي، وجاذبية الفرصة، ومدى توافقها مع اهتمامات الشركاء المحتملين، وسيتم التواصل معك في حال جهوزية مشروعك للطرح في إحدى ملتقيات نادي المستثمرين.
+         </td>
+       </tr>
+     </table>
+-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:linear-gradient(145deg,#fffef7,#fefcf0);border:2px solid #d4a853;border-radius:16px;overflow:hidden;margin-bottom:28px;">
++    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fffef7" style="background-color:#fffef7 !important;background-image:linear-gradient(145deg,#fffef7,#fefcf0);border:2px solid #d4a853;border-radius:16px;overflow:hidden;margin-bottom:28px;">
+       <?php if ($project_img): ?><tr><td><img src="<?php echo esc_url($project_img); ?>" alt="<?php echo esc_attr($title_ar); ?>" width="600" style="display:block;width:100%;height:auto;max-height:260px;object-fit:cover;"></td></tr><?php endif; ?>
+       <tr><td style="padding:22px 25px;">
+-        <?php if ($number_badge): ?><span style="display:inline-block;background:#1D2D51;color:#d4a853;padding:4px 14px;border-radius:8px;font-weight:900;font-size:13px;font-family:'Courier New',monospace;margin-bottom:12px;"><?php echo esc_html($number_badge); ?></span><?php endif; ?>
+-        <h2 style="margin:0 0 8px;color:#1D2D51;font-size:20px;font-weight:900;line-height:1.4;"><?php echo esc_html($title_ar); ?></h2>
+-        <?php if ($company): ?><p style="margin:0;color:#71788B;font-size:14px;font-weight:600;">🏢 <?php echo esc_html($company); ?></p><?php endif; ?>
++        <?php if ($number_badge): ?><span style="display:inline-block;background:#1D2D51 !important;color:#d4a853 !important;padding:4px 14px;border-radius:8px;font-weight:900;font-size:13px;font-family:'Courier New',monospace;margin-bottom:12px;"><?php echo esc_html($number_badge); ?></span><?php endif; ?>
++        <h2 style="margin:0 0 8px;color:#1D2D51 !important;font-size:20px;font-weight:900;line-height:1.4;"><?php echo esc_html($title_ar); ?></h2>
++        <?php if ($company): ?><p style="margin:0;color:#71788B !important;font-size:14px;font-weight:600;">🏢 <?php echo esc_html($company); ?></p><?php endif; ?>
+       </td></tr>
+     </table>
+ 
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding-bottom:10px;">
+-      <a href="<?php echo esc_url($project_url); ?>" style="display:inline-block;background:linear-gradient(135deg,#d4a853,#f0d78c);color:#1D2D51;text-decoration:none;font-size:16px;font-weight:900;padding:16px 46px;border-radius:50px;box-shadow:0 8px 25px rgba(212,168,83,.4);">🔗 عرض مشروعك الآن</a>
++      <a href="<?php echo esc_url($project_url); ?>" style="display:inline-block;background-color:#d4a853 !important;background-image:linear-gradient(135deg,#d4a853,#f0d78c);color:#1D2D51 !important;text-decoration:none;font-size:16px;font-weight:900;padding:16px 46px;border-radius:50px;box-shadow:0 8px 25px rgba(212,168,83,.4);">🔗 عرض مشروعك الآن</a>
+     </td></tr></table>
+ 
+-    <p style="margin:18px 0 0;text-align:center;color:#94a3b8;font-size:12px;line-height:1.6;">أو انسخ الرابط:<br><a href="<?php echo esc_url($project_url); ?>" style="color:#1D2D51;font-size:12px;word-break:break-all;text-decoration:underline;"><?php echo esc_html($project_url); ?></a></p>
++    <p style="margin:18px 0 0;text-align:center;color:#94a3b8 !important;font-size:12px;line-height:1.6;">أو انسخ الرابط:<br><a href="<?php echo esc_url($project_url); ?>" style="color:#1D2D51 !important;font-size:12px;word-break:break-all;text-decoration:underline;"><?php echo esc_html($project_url); ?></a></p>
+   </td></tr>
+-  <tr><td style="background:linear-gradient(135deg,#1D2D51,#0f1829);padding:30px;text-align:center;">
++  <tr><td bgcolor="#1D2D51" style="background-color:#1D2D51 !important;background-image:linear-gradient(135deg,#1D2D51,#0f1829);padding:30px;text-align:center;">
+     <img src="<?php echo esc_url($logo_badge); ?>" alt="Vibes Ventures" width="48" style="display:inline-block;width:48px;height:48px;border-radius:50%;margin-bottom:12px;">
+-    <p style="margin:0 0 4px;color:#ffffff;font-size:15px;font-weight:800;">Vibes Ventures</p>
+-    <p style="margin:0 0 16px;color:#94a3b8;font-size:12px;">منصة بنك المشاريع — حيث تلتقي الفرص بالمستثمرين</p>
+-    <a href="<?php echo esc_url($vibes_url); ?>" style="margin:0 6px;color:#d4a853;font-size:12px;font-weight:700;text-decoration:none;">🌐 الموقع</a><span style="color:#475569;">|</span><a href="<?php echo esc_url($investors_url); ?>" style="margin:0 6px;color:#d4a853;font-size:12px;font-weight:700;text-decoration:none;">💼 نادي المستثمرين</a>
+-    <p style="margin:18px 0 0;color:#475569;font-size:11px;">© <?php echo date('Y'); ?> Vibes Ventures. جميع الحقوق محفوظة.</p>
++    <p style="margin:0 0 4px;color:#ffffff !important;font-size:15px;font-weight:800;">Vibes Ventures</p>
++    <p style="margin:0 0 16px;color:#cbd5e1 !important;font-size:12px;">منصة بنك المشاريع — حيث تلتقي الفرص بالمستثمرين</p>
++    <a href="<?php echo esc_url($vibes_url); ?>" style="margin:0 6px;color:#d4a853 !important;font-size:12px;font-weight:700;text-decoration:none;">🌐 الموقع</a><span style="color:#94a3b8 !important;">|</span><a href="<?php echo esc_url($investors_url); ?>" style="margin:0 6px;color:#d4a853 !important;font-size:12px;font-weight:700;text-decoration:none;">💼 نادي المستثمرين</a>
++    <p style="margin:18px 0 0;color:#94a3b8 !important;font-size:11px;">© <?php echo date('Y'); ?> Vibes Ventures. جميع الحقوق محفوظة.</p>
+   </td></tr>
+ </table>
+ </td></tr></table>
+@@ -4419,50 +4420,50 @@
+     foreach (preg_split('/\r\n|\r|\n/', trim($message_text)) as $line) {
+         $line = trim($line);
+         if ($line === '') continue;
+-        $paragraphs .= '<p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.9;">' . $line . '</p>';
++        $paragraphs .= '<p style="margin:0 0 16px;color:#475569 !important;font-size:15px;line-height:1.9;">' . $line . '</p>';
+     }
+ 
+     ob_start();
+     ?>
+ <!DOCTYPE html>
+ <html dir="rtl" lang="ar">
+-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title><?php echo esc_html($subject); ?></title></head>
+-<body style="margin:0;padding:0;background:#eef2f7;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;">
+-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:30px 12px;">
++<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title><?php echo esc_html($subject); ?></title><style>:root{color-scheme:light only;supported-color-schemes:light only}body,table,td{color-scheme:light only}</style></head>
++<body bgcolor="#eef2f7" style="margin:0;padding:0;background:#eef2f7 !important;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;">
++<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2f7" style="background:#eef2f7 !important;padding:30px 12px;">
+ <tr><td align="center">
+-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 12px 45px rgba(29,45,81,.15);">
+-  <tr><td style="background:linear-gradient(135deg,#1D2D51 0%,#2a4a7f 100%);padding:40px 30px 30px;text-align:center;">
+-    <img src="<?php echo esc_url($logo_pb); ?>" alt="بنك المشاريع" width="110" style="display:inline-block;max-width:110px;height:auto;margin-bottom:18px;">
+-    <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:900;line-height:1.4;">رسالة من Vibes Ventures</h1>
+-    <p style="margin:10px 0 0;color:#d4a853;font-size:15px;font-weight:700;">بخصوص مشروعك في بنك المشاريع</p>
++<table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;width:100%;background:#ffffff !important;border-radius:20px;overflow:hidden;box-shadow:0 12px 45px rgba(29,45,81,.15);">
++  <tr><td bgcolor="#1D2D51" style="background-color:#1D2D51 !important;background-image:linear-gradient(135deg,#1D2D51 0%,#2a4a7f 100%);padding:40px 30px 30px;text-align:center;">
++    <img src="<?php echo esc_url($logo_pb); ?>" alt="بنك المشاريع" width="110" style="display:inline-block;max-width:110px;height:auto;margin-bottom:18px;background:#ffffff !important;border-radius:16px;padding:8px;">
++    <h1 style="margin:0;color:#ffffff !important;font-size:24px;font-weight:900;line-height:1.4;">رسالة من Vibes Ventures</h1>
++    <p style="margin:10px 0 0;color:#d4a853 !important;font-size:15px;font-weight:700;">بخصوص مشروعك في بنك المشاريع</p>
+   </td></tr>
+-  <tr><td style="height:5px;background:linear-gradient(90deg,#b8923d,#d4a853,#f0d78c,#d4a853,#b8923d);"></td></tr>
+-  <tr><td style="padding:35px 35px 25px;">
+-    <p style="margin:0 0 18px;color:#1D2D51;font-size:18px;font-weight:800;">أهلاً <?php echo esc_html($founder_display); ?> 👋</p>
++  <tr><td bgcolor="#d4a853" style="height:5px;background-color:#d4a853 !important;background-image:linear-gradient(90deg,#b8923d,#d4a853,#f0d78c,#d4a853,#b8923d);"></td></tr>
++  <tr><td bgcolor="#ffffff" style="background:#ffffff !important;padding:35px 35px 25px;">
++    <p style="margin:0 0 18px;color:#1D2D51 !important;font-size:18px;font-weight:800;">أهلاً <?php echo esc_html($founder_display); ?> 👋</p>
+ 
+     <?php echo $paragraphs; ?>
+ 
+-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:linear-gradient(145deg,#fffef7,#fefcf0);border:2px solid #d4a853;border-radius:16px;overflow:hidden;margin:24px 0 28px;">
++    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fffef7" style="background-color:#fffef7 !important;background-image:linear-gradient(145deg,#fffef7,#fefcf0);border:2px solid #d4a853;border-radius:16px;overflow:hidden;margin:24px 0 28px;">
+       <?php if ($project_img): ?><tr><td><img src="<?php echo esc_url($project_img); ?>" alt="<?php echo esc_attr($title_ar); ?>" width="600" style="display:block;width:100%;height:auto;max-height:260px;object-fit:cover;"></td></tr><?php endif; ?>
+       <tr><td style="padding:22px 25px;">
+-        <?php if ($number_badge): ?><span style="display:inline-block;background:#1D2D51;color:#d4a853;padding:4px 14px;border-radius:8px;font-weight:900;font-size:13px;font-family:'Courier New',monospace;margin-bottom:12px;"><?php echo esc_html($number_badge); ?></span><?php endif; ?>
+-        <h2 style="margin:0 0 8px;color:#1D2D51;font-size:20px;font-weight:900;line-height:1.4;"><?php echo esc_html($title_ar); ?></h2>
+-        <?php if ($company): ?><p style="margin:0;color:#71788B;font-size:14px;font-weight:600;">🏢 <?php echo esc_html($company); ?></p><?php endif; ?>
++        <?php if ($number_badge): ?><span style="display:inline-block;background:#1D2D51 !important;color:#d4a853 !important;padding:4px 14px;border-radius:8px;font-weight:900;font-size:13px;font-family:'Courier New',monospace;margin-bottom:12px;"><?php echo esc_html($number_badge); ?></span><?php endif; ?>
++        <h2 style="margin:0 0 8px;color:#1D2D51 !important;font-size:20px;font-weight:900;line-height:1.4;"><?php echo esc_html($title_ar); ?></h2>
++        <?php if ($company): ?><p style="margin:0;color:#71788B !important;font-size:14px;font-weight:600;">🏢 <?php echo esc_html($company); ?></p><?php endif; ?>
+       </td></tr>
+     </table>
+ 
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding-bottom:10px;">
+-      <a href="<?php echo esc_url($project_url); ?>" style="display:inline-block;background:linear-gradient(135deg,#d4a853,#f0d78c);color:#1D2D51;text-decoration:none;font-size:16px;font-weight:900;padding:16px 46px;border-radius:50px;box-shadow:0 8px 25px rgba(212,168,83,.4);">🔗 عرض مشروعك الآن</a>
++      <a href="<?php echo esc_url($project_url); ?>" style="display:inline-block;background-color:#d4a853 !important;background-image:linear-gradient(135deg,#d4a853,#f0d78c);color:#1D2D51 !important;text-decoration:none;font-size:16px;font-weight:900;padding:16px 46px;border-radius:50px;box-shadow:0 8px 25px rgba(212,168,83,.4);">🔗 عرض مشروعك الآن</a>
+     </td></tr></table>
+ 
+-    <p style="margin:18px 0 0;text-align:center;color:#94a3b8;font-size:12px;line-height:1.6;">أو انسخ الرابط:<br><a href="<?php echo esc_url($project_url); ?>" style="color:#1D2D51;font-size:12px;word-break:break-all;text-decoration:underline;"><?php echo esc_html($project_url); ?></a></p>
++    <p style="margin:18px 0 0;text-align:center;color:#94a3b8 !important;font-size:12px;line-height:1.6;">أو انسخ الرابط:<br><a href="<?php echo esc_url($project_url); ?>" style="color:#1D2D51 !important;font-size:12px;word-break:break-all;text-decoration:underline;"><?php echo esc_html($project_url); ?></a></p>
+   </td></tr>
+-  <tr><td style="background:linear-gradient(135deg,#1D2D51,#0f1829);padding:30px;text-align:center;">
++  <tr><td bgcolor="#1D2D51" style="background-color:#1D2D51 !important;background-image:linear-gradient(135deg,#1D2D51,#0f1829);padding:30px;text-align:center;">
+     <img src="<?php echo esc_url($logo_badge); ?>" alt="Vibes Ventures" width="48" style="display:inline-block;width:48px;height:48px;border-radius:50%;margin-bottom:12px;">
+-    <p style="margin:0 0 4px;color:#ffffff;font-size:15px;font-weight:800;">Vibes Ventures</p>
+-    <p style="margin:0 0 16px;color:#94a3b8;font-size:12px;">منصة بنك المشاريع — حيث تلتقي الفرص بالمستثمرين</p>
+-    <a href="<?php echo esc_url($vibes_url); ?>" style="margin:0 6px;color:#d4a853;font-size:12px;font-weight:700;text-decoration:none;">🌐 الموقع</a><span style="color:#475569;">|</span><a href="<?php echo esc_url($investors_url); ?>" style="margin:0 6px;color:#d4a853;font-size:12px;font-weight:700;text-decoration:none;">💼 نادي المستثمرين</a>
+-    <p style="margin:18px 0 0;color:#475569;font-size:11px;">© <?php echo date('Y'); ?> Vibes Ventures. جميع الحقوق محفوظة.</p>
++    <p style="margin:0 0 4px;color:#ffffff !important;font-size:15px;font-weight:800;">Vibes Ventures</p>
++    <p style="margin:0 0 16px;color:#cbd5e1 !important;font-size:12px;">منصة بنك المشاريع — حيث تلتقي الفرص بالمستثمرين</p>
++    <a href="<?php echo esc_url($vibes_url); ?>" style="margin:0 6px;color:#d4a853 !important;font-size:12px;font-weight:700;text-decoration:none;">🌐 الموقع</a><span style="color:#94a3b8 !important;">|</span><a href="<?php echo esc_url($investors_url); ?>" style="margin:0 6px;color:#d4a853 !important;font-size:12px;font-weight:700;text-decoration:none;">💼 نادي المستثمرين</a>
++    <p style="margin:18px 0 0;color:#94a3b8 !important;font-size:11px;">© <?php echo date('Y'); ?> Vibes Ventures. جميع الحقوق محفوظة.</p>
+   </td></tr>
+ </table>
+ </td></tr></table>
 diff -ruN --strip-trailing-cr a/pb/readme-v39.13.txt b/pb/readme-v39.13.txt
 --- a/pb/readme-v39.13.txt	1970-01-01 03:00:00.000000000 +0300
-+++ b/pb/readme-v39.13.txt	2026-12-09 01:41:00.347937300 +0300
++++ b/pb/readme-v39.13.txt	2026-12-09 01:49:10.725447100 +0300
 @@ -0,0 +1,15 @@
 += 39.13 (2026-12-09) =
-+تغيير واحد: شكل إيميل إشعارات الإدارة (فتح مشروع / اهتمام بمشروع ذهبي).
++تغيير واحد: شكل إيميلات الإضافة — إشعارات الإدارة (فتح مشروع / اهتمام بمشروع ذهبي) وإيميلات المؤسسين (الترحيب، الرسائل المخصصة، الحملات).
 +
 +لماذا:
 +* في برامج البريد التي تعمل بالوضع الداكن كان الإيميل يصل بخلفية سوداء وبدون ألوان الترويسة والزر،
 +  لأن القالب كان يعتمد على ألوان متدرجة فقط.
 +
 +ما الجديد:
-+* الإيميل يصل بنفس الشكل في كل برامج البريد: ترويسة كحلية، خلفية بيضاء، زر ذهبي.
++* كل إيميل يصل بنفس الشكل في كل برامج البريد: ترويسة كحلية، خلفية بيضاء، زر ذهبي.
 +* لوحة بيضاء خلف شعار بنك المشاريع حتى تظهر كلماته على الترويسة الكحلية.
 +* لا تغيير في محتوى الإيميل ولا في من يستلمه ولا في أي وظيفة أخرى.
 +
