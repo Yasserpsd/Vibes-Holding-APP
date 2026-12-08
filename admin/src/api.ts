@@ -102,8 +102,8 @@ export type PostPollInput = { options: { id?: string; label: string }[]; closesA
 export type PollResults = { options: { id: string; label: string; votes: number | null; percent?: number | null }[]; closesAt: string | null; closed: boolean; resultsVisible: boolean; totalVotes: number | null; myVote: string | null };
 /** M29: everyone, one persona, or one member («رسالة Admin»). `name` is only the shown label. */
 export type PostPersona = 'neutral' | 'entrepreneur' | 'investor';
-/** M273: «مدفوع» = the annual membership is active now; «لم يدفع» = never paid or expired. Alone, or narrowing one category. */
-export type PostPaid = 'paid' | 'unpaid';
+/** M273: «مدفوع» = the annual membership is active now; `unpaid` = never paid or expired. Alone, or narrowing one category. M342: `never` and `expired` are its two halves, each an audience of its own. */
+export type PostPaid = 'paid' | 'unpaid' | 'never' | 'expired';
 export type PostReach = { /** M342 */ channels?: PostChannels | null; members: number | null; devices: number; /** M296: only for the «غير الموثّقين» audience; null when the registry cannot be read now. */ unverified?: PostUnverifiedCount | null };
 /** M296: who a WhatsApp reminder for the unproven numbers would reach this minute — figures to read, never to type. */
 export type PostUnverifiedCount = { accounts: number; ready: number; held: number; unreachable: number; days: number; night: boolean; whatsapp: boolean };

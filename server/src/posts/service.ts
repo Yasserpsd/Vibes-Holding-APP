@@ -48,12 +48,21 @@ const pollInputSchema = z.object({
 /** M238: the most members one message may be addressed to by name; beyond it the owner sends to a category or to everyone. */
 export const MAX_AUDIENCE_MEMBERS = 50;
 
+/**
+ * M273 (owner, 2026-11-25: «ابعت لكل اللي دفعو او لكل اللي مدفعوش»): `paid` = the annual membership is active now;
+ * `unpaid` = never paid or expired. M342 (owner, 2026-12-08: the number shown is exactly the number sent to): the two
+ * halves of «لم يدفع» are audiences of their own — `never` = never paid, `expired` = paid once and it ended — and
+ * `unpaid` stays what it always meant, both together (every stored message keeps its audience).
+ */
+export const PAID_STATES = ['paid', 'unpaid', 'never', 'expired'] as const;
+export type PaidState = (typeof PAID_STATES)[number];
+
 /** M29: who a message is for. `name` on a member audience is only a display label for the dashboard. */
 export const audienceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('all') }),
   // M273: a category may be narrowed to whoever paid / did not pay; `paid` alone is every category of that payment state.
-  z.object({ type: z.literal('persona'), persona: z.enum(['neutral', 'entrepreneur', 'investor']), paid: z.enum(['paid', 'unpaid']).optional() }),
-  z.object({ type: z.literal('paid'), paid: z.enum(['paid', 'unpaid']) }),
+  z.object({ type: z.literal('persona'), persona: z.enum(['neutral', 'entrepreneur', 'investor']), paid: z.enum(PAID_STATES).optional() }),
+  z.object({ type: z.literal('paid'), paid: z.enum(PAID_STATES) }),
   // M310: several groups at once — categories and/or «العضوية الشرفية»; `paid` narrows the categories only.
   z.object({
     type: z.literal('groups'),
@@ -62,7 +71,7 @@ export const audienceSchema = z.discriminatedUnion('type', [
       .min(1, 'اختر فئة واحدة على الأقل')
       .max(AUDIENCE_GROUPS.length)
       .refine((list) => new Set(list).size === list.length, 'الفئة مكررة'),
-    paid: z.enum(['paid', 'unpaid']).optional(),
+    paid: z.enum(PAID_STATES).optional(),
   }),
   // M275: whoever holds the Success Partners membership now; it follows the membership, nobody chooses it.
   z.object({ type: z.literal('partners') }),
@@ -199,8 +208,6 @@ export type PostAudience =
   | { type: 'member'; contactId: number; name: string }
   | { type: 'members'; members: { contactId: number; name: string }[] };
 
-/** M273 (owner, 2026-11-25: «ابعت لكل اللي دفعو او لكل اللي مدفعوش»): `paid` = the annual membership is active now; `unpaid` = never paid or expired. */
-export type PaidState = 'paid' | 'unpaid';
 /** `persona`: one category, several groups (M310), or null = any category. */
 export type AudienceFilter = { persona: Persona | readonly AudienceGroup[] | null; paid: PaidState | null; /** M275 */ partners: boolean };
 
@@ -213,13 +220,19 @@ export function audienceFilter(audience: PostAudience): AudienceFilter | null {
   return null;
 }
 
+/** M342: does a payment state fit the audience's? `expired` = his membership ended (unknown = null: it fits neither half of «لم يدفع»). */
+export function fitsPaid(wanted: PaidState, who: { paid: boolean | null; expired?: boolean | null }): boolean {
+  if (wanted === 'paid' || wanted === 'unpaid') return who.paid === (wanted === 'paid');
+  return who.paid === false && typeof who.expired === 'boolean' && who.expired === (wanted === 'expired');
+}
+
 /** M273: does this account fit the filter? An unknown payment state (`paid: null`) fits neither «دفع» nor «لم يدفع»; M275: an unknown membership kind is no partner. */
-export function fitsFilter(filter: AudienceFilter, who: { persona: string | null; paid: boolean | null; partner?: boolean; /** M310 */ honorary?: boolean }): boolean {
+export function fitsFilter(filter: AudienceFilter, who: { persona: string | null; paid: boolean | null; /** M342 */ expired?: boolean | null; partner?: boolean; /** M310 */ honorary?: boolean }): boolean {
   const honorary = who.honorary === true;
   if (filter.partners && (honorary || who.partner !== true)) return false;
   if (!fitsGroups(filter.persona, { persona: who.persona, honorary })) return false;
   // M310: an honorary member is given his membership — the payment filter is for the categories.
-  if (!honorary && filter.paid && who.paid !== (filter.paid === 'paid')) return false;
+  if (!honorary && filter.paid && !fitsPaid(filter.paid, who)) return false;
   // M337: a Success Partner is in neither payment audience (the annual payers only are «مدفوع»).
   if (!honorary && filter.paid && !filter.partners && who.partner === true) return false;
   return true;
@@ -241,7 +254,7 @@ export type PostHubSync = { state: 'ok' | 'failed' | 'unsupported'; at: string; 
  * Who is reading the feed; null is a guest. M232: `honorary` = «عضوية شرفية» — such a member is kept apart from
  * everything the management sends, whatever his category; `name` / `nameEn` greet the reader of a message by name.
  */
-export type PostViewer = { contactId: number; persona: string; honorary?: boolean; /** M273: the annual membership is active now. */ paid?: boolean; /** M275 */ partner?: boolean; /** M296: his number is not proven on WhatsApp and nothing excuses him. */ unproven?: boolean; name?: string; nameEn?: string } | null;
+export type PostViewer = { contactId: number; persona: string; honorary?: boolean; /** M273: the annual membership is active now. */ paid?: boolean; /** M342: he paid once and the membership ended. */ expired?: boolean; /** M275 */ partner?: boolean; /** M296: his number is not proven on WhatsApp and nothing excuses him. */ unproven?: boolean; name?: string; nameEn?: string } | null;
 
 export function audienceOf(post: Pick<Post, 'audience'>): PostAudience {
   return post.audience ?? { type: 'all' };
@@ -258,7 +271,7 @@ export function canSee(post: Pick<Post, 'audience'>, viewer: PostViewer): boolea
   // M296: read only while the number is still unproven; once proven the reminder has done its work.
   if (audience.type === 'unverified') return viewer.unproven === true;
   const filter = audienceFilter(audience);
-  if (filter) return fitsFilter(filter, { persona: viewer.persona, paid: viewer.paid ?? null, partner: viewer.partner });
+  if (filter) return fitsFilter(filter, { persona: viewer.persona, paid: viewer.paid ?? null, expired: viewer.expired ?? null, partner: viewer.partner });
   return audienceMemberIds(audience).includes(viewer.contactId);
 }
 

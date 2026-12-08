@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { api, type PostAudience, type PostReach } from '../api';
+import { api, type PostAudience, type PostPaid, type PostReach } from '../api';
 import { daysText, formatDay, formatNumber, formatRelative } from '../format';
 import type { Account, AccountFilter, AccountRow, EndsFilter, MembersView, PersonaFilter, WaFilter } from '../types';
 import { AsyncPage, Chips, ErrorCard, Pill, SearchBox, SectionHead, useDebounced, useLoad, useShell, type Tone } from '../ui';
@@ -38,7 +38,8 @@ const FILTERS: { value: AccountFilter; label: string }[] = [
   // M337 (owner, 2026-12-08): the annual payers only; the honorary members have their own chip, the Success Partners their category.
   { value: 'member', label: 'أعضاء مدفوعون' },
   { value: 'honorary', label: 'العضوية الشرفية' },
-  { value: 'unpaid', label: 'لم يدفع' },
+  // M342 (owner, 2026-12-08): the two halves of «لم يدفع», each with its own number; the two may be held together.
+  { value: 'unpaid', label: 'لم يدفع أبدًا' },
   { value: 'expired', label: 'انتهت عضويتهم' },
   { value: 'publisher', label: 'موديريتور' },
   { value: 'admin', label: 'الإدارة' },
@@ -153,11 +154,21 @@ export function MemberRow({ account }: { account: AccountRow }) {
 }
 
 /**
- * M342: the management message whose audience is this selection — a category, «مدفوع» / «لم يدفع», both, the Success
- * Partners, the honorary members, or the numbers not proven on WhatsApp. Null when no message audience says the same
- * (a search, «انتهت عضويتهم», the staff, the leads, an ending date): nothing is offered then rather than a near miss.
- * `note` says where the message's audience is not the list's, in the owner's words.
+ * M342: the management message whose audience is this selection — a category, «أعضاء مدفوعون», «لم يدفع أبدًا»,
+ * «انتهت عضويتهم» (or the two together), the Success Partners, the honorary members, or the numbers not proven on
+ * WhatsApp. Null when no message audience says the same (a search, the staff, the leads, an ending date): nothing is
+ * offered then rather than a near miss. `note` says where the message's audience is not the list's, in the owner's words.
  */
+const PAIR: readonly AccountFilter[] = ['unpaid', 'expired'];
+/** Is this chip of «حالة الحساب» lit? The pair is lit together under `unpaid_expired`. */
+export const stateOn = (chip: AccountFilter, held: AccountFilter): boolean => chip === held || (held === 'unpaid_expired' && PAIR.includes(chip));
+/** The state after a tap: every chip replaces the choice, except the pair — its two chips add up and let go one by one. */
+export function stateAfter(chip: AccountFilter, held: AccountFilter): AccountFilter {
+  if (!PAIR.includes(chip)) return chip;
+  const on = PAIR.filter((half) => stateOn(half, held) !== (half === chip));
+  return on.length === 2 ? 'unpaid_expired' : (on[0] ?? 'all');
+}
+
 export function audienceOfView(view: MembersView, q: string): { audience: PostAudience; note: string | null } | null {
   if (q || view.ends !== 'all') return null;
   const open = view.state === 'all' || view.state === 'registered';
@@ -166,10 +177,11 @@ export function audienceOfView(view: MembersView, q: string): { audience: PostAu
   const honoraryOut = 'أصحاب العضوية الشرفية لا تصلهم رسائل الإدارة، فليسوا ضمن جمهور الرسالة.';
   if (view.persona === 'partners') return open ? { audience: { type: 'partners' }, note: null } : null;
   if (view.state === 'honorary') return view.persona === 'all' ? { audience: { type: 'groups', groups: ['honorary'] }, note: null } : null;
-  const paid = view.state === 'member' ? 'paid' : view.state === 'unpaid' ? 'unpaid' : null;
+  // The chip and the message audience are the same people: «لم يدفع أبدًا» = never, «انتهت عضويتهم» = expired, both = unpaid.
+  const PAID: Partial<Record<AccountFilter, PostPaid>> = { member: 'paid', unpaid: 'never', expired: 'expired', unpaid_expired: 'unpaid' };
+  const paid = PAID[view.state] ?? null;
   if (!paid && !open) return null;
-  // «لم يدفع» on this page is whoever never paid; in a message it is everyone without a running membership.
-  const note = paid === 'unpaid' ? 'جمهور «لم يدفع» في الرسائل يشمل أيضًا من انتهت عضويتهم.' : paid === 'paid' ? null : honoraryOut;
+  const note = paid ? null : honoraryOut;
   if (view.persona !== 'all') return { audience: { type: 'persona', persona: view.persona, ...(paid ? { paid } : {}) }, note };
   return { audience: paid ? { type: 'paid', paid } : { type: 'all' }, note };
 }
@@ -198,7 +210,7 @@ function SelectionReach({ view, q, total }: { view: MembersView; q: string; tota
     };
   }, [key]);
   if (!target) {
-    return <p className="reach-foot">الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «لم يدفع»، أو الاثنان معًا.</p>;
+    return <p className="reach-foot">الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «لم يدفع أبدًا»، أو «انتهت عضويتهم».</p>;
   }
   const channels = answer?.key === key ? (answer.reach?.channels ?? null) : undefined;
   const differs = channels?.audience != null && total !== null && channels.audience !== total;
@@ -251,7 +263,18 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
       <SuccessPartnersBlock stamp={stamp} />
       <div className={chips}>
         <SearchBox value={text} onChange={setText} placeholder="ابحث بالاسم أو البريد أو الجوال" />
-        <Chips label="حالة الحساب" options={FILTERS.map((entry) => ({ ...entry, count: counted?.state[entry.value] ?? null }))} value={filter} onChange={setFilter} />
+        <div className="chips" role="group" aria-label="حالة الحساب">
+          {FILTERS.map((entry) => {
+            const on = stateOn(entry.value, filter);
+            const count = counted?.state[entry.value];
+            return (
+              <button key={entry.value} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} title={PAIR.includes(entry.value) ? 'يمكن اختيار «لم يدفع أبدًا» و«انتهت عضويتهم» معًا' : undefined} onClick={() => setFilter(stateAfter(entry.value, filter))}>
+                {entry.label}
+                {typeof count === 'number' ? <span className="num">{formatNumber(count)}</span> : null}
+              </button>
+            );
+          })}
+        </div>
         <Chips label="الفئة" options={PERSONA_FILTERS.map((entry) => ({ ...entry, count: counted?.persona[entry.value] ?? null }))} value={persona} onChange={setPersona} />
         <Chips label="انتهاء العضوية" options={ENDS_FILTERS.map((entry) => ({ ...entry, count: counted?.ends[entry.value] ?? null }))} value={ends} onChange={setEnds} />
         {/* M210: shown only when the hub says which numbers are proven on WhatsApp (2.28.4+). */}

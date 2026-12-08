@@ -162,6 +162,8 @@ export function accountMatches(account: HubAccount, persona = 'all', ends = 'all
  */
 export type AccountsView = { state: string; persona: string; wa: string; ends: string };
 export const VIEW_STATES = ['all', 'registered', 'member', 'honorary', 'unpaid', 'expired', 'publisher', 'admin', 'lead'] as const;
+/** «لم يدفع أبدًا» and «انتهت عضويتهم» held together: one view of the list, the same people as the message audience `unpaid`. */
+export const UNPAID_EXPIRED = 'unpaid_expired';
 export const VIEW_PERSONAS = ['all', 'neutral', 'entrepreneur', 'investor', 'partners'] as const;
 export const VIEW_ENDS = ['all', '7', '30'] as const;
 
@@ -171,6 +173,8 @@ export function inState(account: HubAccount, state: string): boolean {
   if (state === 'member') return isPaidMember(account);
   if (state === 'honorary') return account.state === 'member' && account.honorary === 1;
   if (state === 'admin' || state === 'publisher') return account.role === state && account.state !== 'lead';
+  // The two halves of «لم يدفع» chosen together: never paid, or paid once and it ended.
+  if (state === UNPAID_EXPIRED) return account.state === 'unpaid' || account.state === 'expired';
   return account.state === state;
 }
 
@@ -385,11 +389,12 @@ export class DashboardService {
     // Success Partners memberships too, so «أعضاء مدفوعون» and «العضوية الشرفية» are both cut from it here.
     const paidOnly = query.state === 'member';
     const honoraryOnly = query.state === 'honorary';
-    const hubState = wholeList ? (query.persona === 'partners' ? 'member' : 'all') : honoraryOnly ? 'member' : query.state;
+    const unpaidExpired = query.state === UNPAID_EXPIRED;
+    const hubState = wholeList ? (query.persona === 'partners' ? 'member' : 'all') : honoraryOnly ? 'member' : unpaidExpired ? 'all' : query.state;
     // M281 (owner, 2026-11-26: «ألغي كمان بإنتظار تأكيد البريد»): a sign-up still typing its code is no account in any view.
     const kept = (account: HubAccount) =>
-      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (!honoraryOnly || account.honorary === 1);
-    const narrowed = registered || paidOnly || honoraryOnly || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all');
+      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (!honoraryOnly || account.honorary === 1) && (!unpaidExpired || inState(account, UNPAID_EXPIRED));
+    const narrowed = registered || paidOnly || honoraryOnly || unpaidExpired || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all');
     // M210 (hub 2.28.4): the WhatsApp filter is the hub's own; an older hub ignores the key and sends no wa counts.
     const wa = query.wa && query.wa !== 'all' ? { wa: query.wa } : {};
     if (query.sort === 'newest') {

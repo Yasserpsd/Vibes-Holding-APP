@@ -8,7 +8,8 @@ export type Listed<T> = { ok: true; total: number; page: number; per_page: numbe
 export type AccountState = 'unpaid' | 'member' | 'expired' | 'lead';
 /** The filters of the members list: the states plus the two roles and «all» (which leaves the leads out). */
 /** M337: `member` = «أعضاء مدفوعون» (the annual payers only), `honorary` = «العضوية الشرفية». */
-export type AccountFilter = 'all' | 'registered' | 'unpaid' | 'member' | 'honorary' | 'expired' | 'admin' | 'publisher' | 'lead';
+/** `unpaid_expired` (M342): «لم يدفع أبدًا» and «انتهت عضويتهم» held together — the two chips of the row that add up. */
+export type AccountFilter = 'all' | 'registered' | 'unpaid' | 'member' | 'honorary' | 'expired' | 'unpaid_expired' | 'admin' | 'publisher' | 'lead';
 /** M281 (owner, 2026-11-26): no «بدون فئة» — an account without a category is «محايد». */
 export type PersonaFilter = 'all' | 'neutral' | 'entrepreneur' | 'investor' | 'partners';
 /** Memberships ending within 7 / 30 days (paid, dated ones only — the same count as the home cards). */

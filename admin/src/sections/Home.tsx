@@ -58,7 +58,7 @@ function Tiles({ hub }: { hub: HubStats }) {
       ) : null}
       <Tile label="تنتهي خلال 7 أيام" value={expiring.d7} tone={expiring.d7 > 0 ? 'alert' : undefined} onOpen={open({ ends: '7' })} />
       <Tile label="تنتهي خلال 30 يومًا" value={expiring.d30} onOpen={open({ ends: '30' })} />
-      <Tile label="لم يدفع" value={totals.unpaid} onOpen={open({ state: 'unpaid' })} />
+      <Tile label="لم يدفع أبدًا" value={totals.unpaid} onOpen={open({ state: 'unpaid' })} />
     </div>
   );
 }

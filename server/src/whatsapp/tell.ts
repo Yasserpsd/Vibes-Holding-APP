@@ -46,7 +46,7 @@ export async function tellMember(deps: TellDeps, contactId: number, kind: Notice
  * or expired) — an honorary member is given his membership, so the payment filter does not apply to him. One rule for
  * WhatsApp and for the dashboard's count.
  */
-export function accountInAudience(account: { state?: unknown; honorary?: unknown; persona?: unknown; partner?: unknown }, persona: GroupSpec, paid: 'paid' | 'unpaid' | null = null, partners = false): boolean {
+export function accountInAudience(account: { state?: unknown; honorary?: unknown; persona?: unknown; partner?: unknown }, persona: GroupSpec, paid: PaidSpec | null = null, partners = false): boolean {
   if (account.state !== 'member' && account.state !== 'unpaid' && account.state !== 'expired') return false;
   const honorary = account.honorary === 1;
   // M275: «شركاء النجاح» — only an account whose Success Partners membership is running.
@@ -54,8 +54,14 @@ export function accountInAudience(account: { state?: unknown; honorary?: unknown
   if (!fitsGroups(persona, { persona: account.persona, honorary })) return false;
   // M337: «مدفوع» = paid the annual membership; a running Success Partners membership is neither paid nor unpaid.
   if (paid && !honorary && account.partner === 1 && !partners) return false;
-  return honorary || !paid || (account.state === 'member') === (paid === 'paid');
+  if (honorary || !paid) return true;
+  // M342: «لم يدفع» in its two halves — `never` = never paid, `expired` = the membership ended; `unpaid` = both, as before.
+  if (paid === 'never' || paid === 'expired') return account.state === (paid === 'never' ? 'unpaid' : 'expired');
+  return (account.state === 'member') === (paid === 'paid');
 }
+
+/** The payment states an audience may ask for (posts/service.ts `PaidState`, kept apart so this file imports nothing of the posts). */
+export type PaidSpec = 'paid' | 'unpaid' | 'never' | 'expired';
 
 /** One broadcast never sends more than this: the number's daily limit at Meta is 2,000 and the rest of the day needs room. */
 export const BROADCAST_CAP = 1500;
@@ -81,7 +87,7 @@ export async function sweepRegistry(hub: HubClient, uuid: string): Promise<Regis
 
 const NAMED_RULE = { dedupe: false, cap: Number.POSITIVE_INFINITY };
 
-export type AudienceSpec = { uuid: string; persona: GroupSpec; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; /** Named members instead of a category (M238). */ members?: readonly number[] };
+export type AudienceSpec = { uuid: string; persona: GroupSpec; /** M273 */ paid?: PaidSpec | null; /** M275 */ partners?: boolean; /** Named members instead of a category (M238). */ members?: readonly number[] };
 export type PlanDeps = {
   hub: HubClient;
   whatsapp?: Partial<Pick<WhatsappService, 'toldToday'>>;
@@ -154,7 +160,7 @@ async function sendPlan(deps: SendDeps, plan: AudiencePlan, refOf: (accountId: n
  * no device here). Meta bills every one of these messages. Runs in the background and never throws.
  * M342: who it leaves to is `planAudience` — one notice per number, at most BROADCAST_CAP.
  */
-export async function tellAudience(deps: SendDeps, input: { uuid: string; persona: GroupSpec; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; ref: string; /** M287: the notice's own template */ template?: string | null }): Promise<{ sent: number; skipped: number }> {
+export async function tellAudience(deps: SendDeps, input: { uuid: string; persona: GroupSpec; /** M273 */ paid?: PaidSpec | null; /** M275 */ partners?: boolean; ref: string; /** M287: the notice's own template */ template?: string | null }): Promise<{ sent: number; skipped: number }> {
   let out = { sent: 0, skipped: 0 };
   try {
     if (!deps.whatsapp?.enabled) return out;
@@ -178,7 +184,7 @@ export type RemindDeps = Omit<TellDeps, 'whatsapp'> & {
   whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'toldToday'>;
   log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void };
 };
-export type RemindInput = { uuid: string; persona: GroupSpec; /** M273 */ paid?: 'paid' | 'unpaid' | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number; /** M287 */ template?: string | null };
+export type RemindInput = { uuid: string; persona: GroupSpec; /** M273 */ paid?: PaidSpec | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number; /** M287 */ template?: string | null };
 
 /**
  * M269 (owner, 2026-11-23): the dashboard's «إرسال تذكير» — WhatsApp says again that a management message waits, only

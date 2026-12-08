@@ -119,7 +119,7 @@ export async function postViewerFor(me: Me | null, unverified?: Pick<UnverifiedR
   if (!me) return null;
   // M296: asked only for an account whose number is unproven (one kv read); everybody else costs nothing.
   const unproven = unverified ? await unverified.holds(me) : false;
-  return { unproven, contactId: me.id, persona: me.persona, honorary: me.membership.kind === 'honorary', paid: isActiveMember(me), partner: me.membership.kind === 'partner', name: firstName(me.name), nameEn: firstName(me.en?.name) };
+  return { unproven, contactId: me.id, persona: me.persona, honorary: me.membership.kind === 'honorary', paid: isActiveMember(me), expired: me.membership.status === 'expired', partner: me.membership.kind === 'partner', name: firstName(me.name), nameEn: firstName(me.en?.name) };
 }
 
 /** «رسائل الإدارة»: the member's inbox feed (M29) and the dashboard's admin endpoints. */
@@ -169,6 +169,8 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
     if (fitting) return (await push.tokensForAccounts(fitting, reachesHonorary(audience))).length;
     // M275: a device does not know a Success Partner: without the hub's registry nobody is counted or notified.
     if (filter?.partners) return 0;
+    // M342: nor does it know a membership that ended from one never bought.
+    if (filter?.paid === 'never' || filter?.paid === 'expired') return 0;
     if (filter) return (await push.tokensForSegment(filter.persona, filter.paid ? filter.paid === 'paid' : null)).length;
     let devices = 0;
     for (const contactId of audienceMemberIds(audience)) devices += (await push.tokensFor(contactId)).length;

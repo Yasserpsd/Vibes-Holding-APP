@@ -22,8 +22,21 @@ export const personaLabel = (key: string): string => GROUP_LABELS.find((entry) =
 /** M273: the two payment states a message may be addressed to, in the owner's wording. */
 export const PAID_LABELS: { key: PostPaid; label: string }[] = [
   { key: 'paid', label: 'مدفوع' },
-  { key: 'unpaid', label: 'لم يدفع' },
+  // M342 (owner, 2026-12-08): «لم يدفع» in its two halves, each with its own number; both chosen together is `unpaid`,
+  // what the word always meant and what a message stored before still says.
+  { key: 'never', label: 'لم يدفع أبدًا' },
+  { key: 'expired', label: 'انتهت عضويتهم' },
+  { key: 'unpaid', label: 'لم يدفع أبدًا أو انتهت عضويتهم' },
 ];
+const PAID_CHIPS: PostPaid[] = ['paid', 'never', 'expired'];
+/** Is this chip of the payment row lit? «لم يدفع أبدًا» and «انتهت عضويتهم» are both lit under `unpaid`. */
+export const paidOn = (chip: PostPaid, held: PostPaid | null): boolean => chip === held || (held === 'unpaid' && (chip === 'never' || chip === 'expired'));
+/** The payment state after a tap: the two halves of «لم يدفع» add up and let go one by one; «مدفوع» replaces them. */
+export function paidAfter(chip: PostPaid, held: PostPaid | null): PostPaid | null {
+  if (chip !== 'never' && chip !== 'expired') return chip;
+  const on = (['never', 'expired'] as const).filter((half) => paidOn(half, held) !== (half === chip));
+  return on.length === 2 ? 'unpaid' : (on[0] ?? null);
+}
 export const paidLabel = (key: PostPaid): string => PAID_LABELS.find((entry) => entry.key === key)?.label ?? key;
 
 /**
@@ -757,8 +770,8 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
                       <span className="muted">حالة الدفع</span>
                       <div className="chips" role="group" aria-label="حالة الدفع">
                         <button type="button" className={segment.paid === null ? 'chip on' : 'chip'} aria-pressed={segment.paid === null} onClick={() => pickPaid(null)}>الكل</button>
-                        {PAID_LABELS.map((entry) => (
-                          <button key={entry.key} type="button" className={segment.paid === entry.key ? 'chip on' : 'chip'} aria-pressed={segment.paid === entry.key} onClick={() => pickPaid(entry.key)}>{entry.label}</button>
+                        {PAID_CHIPS.map((key) => (
+                          <button key={key} type="button" className={paidOn(key, segment.paid) ? 'chip on' : 'chip'} aria-pressed={paidOn(key, segment.paid)} onClick={() => pickPaid(paidAfter(key, segment.paid))}>{paidLabel(key)}</button>
                         ))}
                       </div>
                     </div>
@@ -786,7 +799,7 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
               {audience.type === 'partners' ? <p className="muted hint">«شركاء النجاح» = كل من يحمل عضوية شركاء النجاح الآن، أيًّا كانت فئته.</p> : null}
               {audience.type === 'unverified' ? <p className="muted hint">«غير الموثّقين» = كل حساب لم يوثّق رقمه على واتساب بعد. يقرأ العضو نصّك داخل التطبيق، ويصله على واتساب إشعار ثابت النص يطلب توثيق الرقم (وإشعار الحساب العام إلى أن تعتمد Meta قالب التوثيق): إشعار واحد لكل رقم كل أسبوع مهما تكرّر الإرسال، ولا يُرسل بين 10 مساءً و8 صباحًا.</p> : null}
               {audience.type === 'all' ? <p className="muted hint">«الكل» في الصفّين = للجميع: تظهر الرسالة لكل الأعضاء والزوار.</p> : null}
-              {segment?.paid ? <p className="muted hint">«مدفوع» = عضويته السنوية سارية الآن. «لم يدفع» = لم يشترك بعد أو انتهت عضويته.</p> : null}
+              {segment?.paid ? <p className="muted hint">«مدفوع» = عضويته السنوية سارية الآن. «لم يدفع أبدًا» = لم يشترك من قبل. «انتهت عضويتهم» = اشتركوا ثم انتهت عضويتهم. يمكن اختيار الاثنين معًا.</p> : null}
               <p className="muted hint">أصحاب العضوية الشرفية معزولون تمامًا: لا تصلهم رسائل الإدارة ولا البوب أب ولا إشعاراتها، أيًّا كانت فئتهم.</p>
               {audience.type !== 'all' ? <p className="muted hint">الرسالة الموجّهة تصل داخل التطبيق فقط إلى من وُجّهت إليهم، ولا تظهر في المواقع ولا يعرفها المستشار.</p> : null}
             </fieldset>

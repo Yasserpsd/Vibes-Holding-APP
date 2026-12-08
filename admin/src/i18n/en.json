@@ -2173,8 +2173,6 @@
  " بواسطة {0}": " by {0}",
  "تذكير غير الموثّقين لا يشمل من وثّقت الإدارة رقمه ولا أصحاب العضوية الشرفية.": "The reminder for unverified numbers leaves out accounts whose number the management vouched for, and Honorary Members.",
  "أصحاب العضوية الشرفية لا تصلهم رسائل الإدارة، فليسوا ضمن جمهور الرسالة.": "Honorary Members do not receive management messages, so they are not part of the message audience.",
- "جمهور «لم يدفع» في الرسائل يشمل أيضًا من انتهت عضويتهم.": "In messages, the “Unpaid” audience also includes members whose membership has expired.",
- "الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «لم يدفع»، أو الاثنان معًا.": "The real reach appears when the selection is a message audience: a category, “Paid members”, “Unpaid”, or both together.",
  "الوصول الفعلي لرسالة إلى هذا الاختيار": "Real reach of a message to this selection",
  "جمهور الرسالة: {0} حسابًا": "Message audience: {0} accounts",
  "راسل هذا الاختيار": "Message this selection",
@@ -2377,5 +2375,10 @@
  "مدة بقاء السؤال بعد الموضوع (بالأيام)": "How long the question stays after the subject (days)",
  "السؤال": "Question",
  "تلميح خانة الملاحظة": "Note field hint",
- "رسالة الشكر": "Thank-you message"
+ "رسالة الشكر": "Thank-you message",
+ "الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «لم يدفع أبدًا»، أو «انتهت عضويتهم».": "The real reach appears when the selection is a message audience: a category, “Paid members”, “Never paid”, or “Membership expired”.",
+ "لم يدفع أبدًا": "Never paid",
+ "لم يدفع أبدًا أو انتهت عضويتهم": "Never paid or membership expired",
+ "يمكن اختيار «لم يدفع أبدًا» و«انتهت عضويتهم» معًا": "“Never paid” and “Membership expired” can be selected together",
+ "«مدفوع» = عضويته السنوية سارية الآن. «لم يدفع أبدًا» = لم يشترك من قبل. «انتهت عضويتهم» = اشتركوا ثم انتهت عضويتهم. يمكن اختيار الاثنين معًا.": "“Paid” = the annual membership is active now. “Never paid” = never subscribed. “Membership expired” = subscribed once and it ended. Both can be selected together."
 }
