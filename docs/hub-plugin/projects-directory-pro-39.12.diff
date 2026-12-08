@@ -1,0 +1,71 @@
+diff -ruN --strip-trailing-cr a/pb/projects-directory-pro.php b/pb/projects-directory-pro.php
+--- a/pb/projects-directory-pro.php	2026-12-09 00:17:52.000000000 +0300
++++ b/pb/projects-directory-pro.php	2026-12-09 01:20:46.376235900 +0300
+@@ -2,14 +2,14 @@
+ /**
+  * Plugin Name: Projects Bank from VibesHolding Pro
+  * Description: نظام بنك مشاريع احترافي من Vibes Ventures - ثنائي اللغة — العضوية الموحدة عبر Vibes AI Assistant (v38)
+- * Version: 39.11
++ * Version: 39.12
+  * Author: Yasser Dev
+  * Author URI: https://vibesholding.com/
+  * Text Domain: vibes-projects
+  */
+ if (!defined('ABSPATH')) exit;
+ 
+-define('PDP_VERSION', '39.11');
++define('PDP_VERSION', '39.12');
+ define('PDP_PATH', plugin_dir_path(__FILE__));
+ 
+ // ========== 0. الوحدات (v38): بوابة العضوية الموحدة (Vibes AI) + كشف المشاريع للمساعد + حملات الإيميل + ملفات Pitch Deck ==========
+@@ -17,6 +17,7 @@
+ // v39: app bridge (inc/bridge.php) — /wp-json/pb/v1/bridge/{op} behind its own key + admin balance grants + project.changed webhook
+ // v39.1: the adviser's table on the project page (inc/brief.php) + the site's «اخري» is never shown as a stage (pdp_stage_display)
+ // v39.9: founder contact only in the Investors Club app — every contact button redirects to pdp_gate_app_url(), the membership window is gone
++// v39.12: deleting the plugin keeps every setting (bridge key, feed key, gate settings): delete + install again changes nothing; a full wipe only with define('PDP_UNINSTALL_WIPE', true) in wp-config.php (section 27)
+ // v39.11: more than one copy of the plugin may sit in wp-content/plugins — deleting an old copy only removes its files, and this copy's uninstall wipes nothing while another copy is installed (section 27)
+ // v39.10: full project control from the Investors Club dashboard (inc/project-admin.php) — bridge ops projects / project_get / project_update / project_trash / project_restore / project_delete
+ // v39.2: M37 — a NEW project publishes only when its founder holds an active club membership on the hub (inc/membership.php); projects published before 39.2 are exempt
+@@ -1427,11 +1428,18 @@
+ }
+ register_uninstall_hook(__FILE__, 'pdp_uninstall');
+ function pdp_uninstall() {
+-    // v39.11: another copy is still installed → the options and the schedule below are still in use: nothing is wiped.
++    // v39.11: another copy is still installed → the options and the schedules are still in use: nothing is touched.
+     if (pdp_other_copies()) return;
++    // The schedules belong to the code that is leaving; activation puts them back.
++    wp_clear_scheduled_hook('pdp_daily_views_boost');
++    wp_clear_scheduled_hook('pdp_mail_tick');
++    // v39.12: the settings are the owner's and STAY — the app server's bridge key (pdp_bridge_key_hash), the feed key
++    // (pdp_ai_key), the webhook and the gate settings. «حذف» then «تنصيب» of the plugin must bring everything back as
++    // it was (2026-12-09: a delete + reinstall of the last copy closed the bridge and changed the feed key).
++    // A deliberate full removal: define('PDP_UNINSTALL_WIPE', true) in wp-config.php before deleting.
++    if (!defined('PDP_UNINSTALL_WIPE') || !PDP_UNINSTALL_WIPE) return;
+     delete_option('pdp_version');
+     foreach (['pdp_gate', 'pdp_gate_db', 'pdp_ai_key', 'pdp_ai_last_push', 'pdp_pay_log', 'pdp_bridge_key_hash', 'pdp_bridge_key_at', 'pdp_bridge_webhook'] as $o) delete_option($o);
+-    wp_clear_scheduled_hook('pdp_daily_views_boost');
+ }
+ 
+ // ========== 28. السلايدر للصور ==========
+diff -ruN --strip-trailing-cr a/pb/readme-v39.12.txt b/pb/readme-v39.12.txt
+--- a/pb/readme-v39.12.txt	1970-01-01 03:00:00.000000000 +0300
++++ b/pb/readme-v39.12.txt	2026-12-09 01:20:46.376235900 +0300
+@@ -0,0 +1,18 @@
++= 39.12 (2026-12-09) =
++تغيير واحد: حذف الإضافة لا يمسح الإعدادات.
++
++لماذا:
++* حذف الإضافة ثم تنصيبها من جديد (وهي النسخة الوحيدة) مسح مفتاح جسر التطبيق ومفتاح التغذية وإعدادات العضوية الموحدة،
++  فتوقف الربط مع تطبيق Investors Club حتى استُرجعت الإعدادات من نسخة احتياطية.
++
++ما الجديد:
++* عند حذف الإضافة من صفحة الإضافات تبقى كل الإعدادات كما هي: مفتاح الجسر، مفتاح التغذية، رابط إشعار خادم التطبيق،
++  إعدادات العضوية الموحدة. الحذف ثم التنصيب من جديد يعيد كل شيء كما كان، بدون أي خطوة.
++* لا تغيير في أي وظيفة أخرى (الواجهة، الجسر، التغذية، عمليات التحكم، حماية النسخ المتعددة في 39.11).
++
++ملاحظة: صفحة تأكيد الحذف في ووردبريس قد تكتب «حذف الملفات والبيانات» — النص من ووردبريس نفسه، والإضافة لا تمسح أي إعداد.
++
++للمبرمج فقط: لإزالة الإعدادات عمدًا عند الحذف أضف في wp-config.php قبل الحذف:
++define('PDP_UNINSTALL_WIPE', true);
++
++بعد الرفع: ارفع الملف واختر «استبدال الحالية بالمرفوعة». لا يحتاج أي إعداد، والإضافة تبقى مفعّلة ومفتاح الجسر كما هو.

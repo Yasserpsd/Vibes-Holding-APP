@@ -114,7 +114,7 @@ export const PB_BATCH = 200;
 const TIMEOUT_MS = 15_000;
 const NOT_SUPPORTED = 'حدّث إضافة بنك المشاريع إلى 39.0';
 /** A plugin before 39.10 has the bridge but not the project ops: it answers `unknown_op`. */
-const PROJECT_OPS_NOT_SUPPORTED = 'التحكم في المشاريع يحتاج إضافة بنك المشاريع 39.10 على الموقع — ارفع النسخة الجديدة ثم أعد المحاولة';
+const PROJECT_OPS_NOT_SUPPORTED = 'التحكم في المشاريع يحتاج إضافة بنك المشاريع 39.10 أو أحدث على الموقع — ارفع أحدث نسخة ثم أعد المحاولة';
 const PROJECT_TIMEOUT_MS = 40_000;
 
 const count = z.coerce.number().int();
