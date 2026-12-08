@@ -1,0 +1,135 @@
+diff -ruN --strip-trailing-cr a/pb/inc/gate.php b/pb/inc/gate.php
+--- a/pb/inc/gate.php	2026-11-25 14:57:13.000000000 +0300
++++ b/pb/inc/gate.php	2026-12-09 01:41:00.350500800 +0300
+@@ -300,30 +300,30 @@
+     $logo_pb = 'https://vibesholding.com/wp-content/uploads/2026/02/pb-png.webp';
+     $badge   = 'https://vibesholding.com/wp-content/uploads/2026/02/%D9%81%D8%A7%D9%8A%D8%A8%D8%B2-%D9%81%D9%8A-%D8%A8%D8%B3-copy.webp';
+     ob_start(); ?>
+-<!DOCTYPE html><html dir="<?php echo $is_en ? 'ltr' : 'rtl'; ?>" lang="<?php echo $is_en ? 'en' : 'ar'; ?>"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title><?php echo esc_html($title); ?></title></head>
+-<body style="margin:0;padding:0;background:#eef2f7;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:<?php echo $is_en ? 'ltr' : 'rtl'; ?>;">
+-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:30px 12px;"><tr><td align="center">
+-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 12px 45px rgba(29,45,81,.15);">
+-  <tr><td style="background:linear-gradient(135deg,#1D2D51 0%,#2a4a7f 100%);padding:36px 30px 28px;text-align:center;">
+-    <img src="<?php echo esc_url($logo_pb); ?>" alt="Projects Bank" width="100" style="display:inline-block;max-width:100px;height:auto;margin-bottom:16px;">
+-    <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:900;line-height:1.5;letter-spacing:0;font-family:'Segoe UI',Tahoma,Arial,sans-serif;"><?php echo esc_html($title); ?></h1>
+-    <?php if ($subtitle): ?><p style="margin:10px 0 0;color:#d4a853;font-size:15px;font-weight:700;"><?php echo esc_html($subtitle); ?></p><?php endif; ?>
++<!DOCTYPE html><html dir="<?php echo $is_en ? 'ltr' : 'rtl'; ?>" lang="<?php echo $is_en ? 'en' : 'ar'; ?>"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title><?php echo esc_html($title); ?></title><style>:root{color-scheme:light only;supported-color-schemes:light only}body,table,td{color-scheme:light only}</style></head>
++<body bgcolor="#eef2f7" style="margin:0;padding:0;background:#eef2f7 !important;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:<?php echo $is_en ? 'ltr' : 'rtl'; ?>;">
++<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2f7" style="background:#eef2f7 !important;padding:30px 12px;"><tr><td align="center">
++<table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;width:100%;background:#ffffff !important;border-radius:20px;overflow:hidden;box-shadow:0 12px 45px rgba(29,45,81,.15);">
++  <tr><td bgcolor="#1D2D51" style="background-color:#1D2D51 !important;background-image:linear-gradient(135deg,#1D2D51 0%,#2a4a7f 100%);padding:36px 30px 28px;text-align:center;">
++    <img src="<?php echo esc_url($logo_pb); ?>" alt="Projects Bank" width="100" style="display:inline-block;max-width:100px;height:auto;margin-bottom:16px;background:#ffffff !important;border-radius:16px;padding:8px;">
++    <h1 style="margin:0;color:#ffffff !important;font-size:24px;font-weight:900;line-height:1.5;letter-spacing:0;font-family:'Segoe UI',Tahoma,Arial,sans-serif;"><?php echo esc_html($title); ?></h1>
++    <?php if ($subtitle): ?><p style="margin:10px 0 0;color:#d4a853 !important;font-size:15px;font-weight:700;"><?php echo esc_html($subtitle); ?></p><?php endif; ?>
+   </td></tr>
+-  <tr><td style="height:5px;background:linear-gradient(90deg,#b8923d,#d4a853,#f0d78c,#d4a853,#b8923d);"></td></tr>
+-  <tr><td style="padding:32px 34px 22px;color:#475569;font-size:15px;line-height:1.9;text-align:<?php echo $is_en ? 'left' : 'right'; ?>;">
++  <tr><td bgcolor="#d4a853" style="height:5px;line-height:5px;font-size:0;background-color:#d4a853 !important;background-image:linear-gradient(90deg,#b8923d,#d4a853,#f0d78c,#d4a853,#b8923d);"></td></tr>
++  <tr><td bgcolor="#ffffff" style="background:#ffffff !important;padding:32px 34px 22px;color:#475569 !important;font-size:15px;line-height:1.9;text-align:<?php echo $is_en ? 'left' : 'right'; ?>;">
+     <?php echo $body_html; ?>
+     <?php if ($cta_text && $cta_url): ?>
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:22px 0 8px;">
+-      <a href="<?php echo esc_url($cta_url); ?>" style="display:inline-block;background:linear-gradient(135deg,#d4a853,#f0d78c);color:#1D2D51;text-decoration:none;font-size:16px;font-weight:900;padding:16px 44px;border-radius:50px;box-shadow:0 8px 25px rgba(212,168,83,.4);"><?php echo esc_html($cta_text); ?></a>
++      <a href="<?php echo esc_url($cta_url); ?>" style="display:inline-block;background-color:#d4a853 !important;background-image:linear-gradient(135deg,#d4a853,#f0d78c);color:#1D2D51 !important;text-decoration:none;font-size:16px;font-weight:900;padding:16px 44px;border-radius:50px;box-shadow:0 8px 25px rgba(212,168,83,.4);"><?php echo esc_html($cta_text); ?></a>
+     </td></tr></table>
+     <?php endif; ?>
+   </td></tr>
+-  <tr><td style="background:linear-gradient(135deg,#1D2D51,#0f1829);padding:28px;text-align:center;">
++  <tr><td bgcolor="#1D2D51" style="background-color:#1D2D51 !important;background-image:linear-gradient(135deg,#1D2D51,#0f1829);padding:28px;text-align:center;">
+     <img src="<?php echo esc_url($badge); ?>" alt="Vibes Ventures" width="46" style="display:inline-block;width:46px;height:46px;border-radius:50%;margin-bottom:10px;">
+-    <p style="margin:0 0 4px;color:#ffffff;font-size:15px;font-weight:800;"><?php echo $is_en ? 'Vibes Ventures' : 'Vibes Ventures'; ?></p>
+-    <p style="margin:0 0 14px;color:#94a3b8;font-size:12px;"><?php echo $is_en ? 'Projects Bank — where opportunities meet investors' : 'منصة بنك المشاريع — حيث تلتقي الفرص بالمستثمرين'; ?></p>
+-    <a href="https://vibesholding.com/" style="margin:0 6px;color:#d4a853;font-size:12px;font-weight:700;text-decoration:none;">🌐 <?php echo $is_en ? 'Website' : 'الموقع'; ?></a><span style="color:#475569;">|</span><a href="https://vcmem.com/investors-club/" style="margin:0 6px;color:#d4a853;font-size:12px;font-weight:700;text-decoration:none;">💼 <?php echo $is_en ? 'Investors Club' : 'نادي المستثمرين'; ?></a>
+-    <p style="margin:16px 0 0;color:#475569;font-size:11px;">© <?php echo date('Y'); ?> Vibes Ventures.</p>
++    <p style="margin:0 0 4px;color:#ffffff !important;font-size:15px;font-weight:800;"><?php echo $is_en ? 'Vibes Ventures' : 'Vibes Ventures'; ?></p>
++    <p style="margin:0 0 14px;color:#cbd5e1 !important;font-size:12px;"><?php echo $is_en ? 'Projects Bank — where opportunities meet investors' : 'منصة بنك المشاريع — حيث تلتقي الفرص بالمستثمرين'; ?></p>
++    <a href="https://vibesholding.com/" style="margin:0 6px;color:#d4a853 !important;font-size:12px;font-weight:700;text-decoration:none;">🌐 <?php echo $is_en ? 'Website' : 'الموقع'; ?></a><span style="color:#94a3b8 !important;">|</span><a href="https://vcmem.com/investors-club/" style="margin:0 6px;color:#d4a853 !important;font-size:12px;font-weight:700;text-decoration:none;">💼 <?php echo $is_en ? 'Investors Club' : 'نادي المستثمرين'; ?></a>
++    <p style="margin:16px 0 0;color:#94a3b8 !important;font-size:11px;">© <?php echo date('Y'); ?> Vibes Ventures.</p>
+   </td></tr>
+ </table></td></tr></table></body></html>
+     <?php return ob_get_clean();
+@@ -359,9 +359,9 @@
+     if ($who && !empty($who['name'])) {
+         $phone = (string)($who['phone'] ?? '');
+         $line = "<strong>الاسم:</strong> " . esc_html($who['name'])
+-              . (!empty($who['email']) ? "<br><strong>البريد:</strong> <a href='mailto:" . esc_attr($who['email']) . "' style='color:#1D2D51;font-weight:800;'>" . esc_html($who['email']) . "</a>" : '')
++              . (!empty($who['email']) ? "<br><strong>البريد:</strong> <a href='mailto:" . esc_attr($who['email']) . "' style='color:#1D2D51 !important;font-weight:800;'>" . esc_html($who['email']) . "</a>" : '')
+               . "<br><strong>الجوال:</strong> <span style='direction:ltr;unicode-bidi:embed;'>" . esc_html($phone ?: '—') . "</span>"
+-              . ($phone ? " — <a href='https://wa.me/" . esc_attr(pdp_gate_wa_digits($phone)) . "' style='color:#128C7E;font-weight:800;'>واتساب ↗</a>" : '')
++              . ($phone ? " — <a href='https://wa.me/" . esc_attr(pdp_gate_wa_digits($phone)) . "' style='color:#128C7E !important;font-weight:800;'>واتساب ↗</a>" : '')
+               . (!empty($who['id']) ? "<br><strong>رقم الحساب في المنظومة:</strong> #" . (int)$who['id'] : '')
+               . (!empty($who['member_end']) ? "<br><strong>العضوية سارية حتى:</strong> " . esc_html($who['member_end']) : '');
+     } else {
+@@ -370,9 +370,9 @@
+     $proj = '';
+     if ($pid) {
+         $pn = get_post_meta($pid, 'project_number', true);
+-        $proj = "<strong>المشروع:</strong> <a href='" . esc_url(get_permalink($pid)) . "' style='color:#1D2D51;font-weight:800;'>" . esc_html(get_the_title($pid)) . "</a>"
+-              . ($pn !== '' ? " <span style='color:#64748b;'>(#" . esc_html($pn) . ")</span>" : '')
+-              . " — <a href='" . esc_url(admin_url('post.php?post=' . $pid . '&action=edit')) . "' style='color:#94a3b8;'>فتح في لوحة التحكم</a>";
++        $proj = "<strong>المشروع:</strong> <a href='" . esc_url(get_permalink($pid)) . "' style='color:#1D2D51 !important;font-weight:800;'>" . esc_html(get_the_title($pid)) . "</a>"
++              . ($pn !== '' ? " <span style='color:#64748b !important;'>(#" . esc_html($pn) . ")</span>" : '')
++              . " — <a href='" . esc_url(admin_url('post.php?post=' . $pid . '&action=edit')) . "' style='color:#64748b !important;'>فتح في لوحة التحكم</a>";
+     }
+     if ($event === 'unlock') {
+         $title = '🔓 طلب مشروع — عضو فتح بيانات مؤسس';
+@@ -381,10 +381,10 @@
+         $title = '🏆 اهتمام بمشروع ذهبي — ضغط زر فرصة الشراكة';
+         $gpu   = $pid ? trim((string)get_post_meta($pid, 'golden_partner_url', true)) : '';
+         $tail  = $gpu !== ''
+-            ? 'ضغط زر «اكتشف فرصة الشراكة» في مشروع ذهبي وتم توجيهه لصفحة الشراكة الخاصة بالمشروع: <a href="' . esc_url($gpu) . '" style="color:#1D2D51;font-weight:800;">' . esc_html($gpu) . '</a> — بدون رسوم وبدون خصم أي رصيد.'
++            ? 'ضغط زر «اكتشف فرصة الشراكة» في مشروع ذهبي وتم توجيهه لصفحة الشراكة الخاصة بالمشروع: <a href="' . esc_url($gpu) . '" style="color:#1D2D51 !important;font-weight:800;">' . esc_html($gpu) . '</a> — بدون رسوم وبدون خصم أي رصيد.'
+             : 'ضغط زر «اكتشف فرصة الشراكة» في مشروع ذهبي وتم توجيهه لصفحة لقاء المؤسس ' . esc_html($s['golden_founder_ar']) . ' — بدون رسوم وبدون خصم أي رصيد.';
+     }
+-    $body = "<p style='margin:0 0 12px;line-height:2;'>" . $line . ($proj ? "<br>" . $proj : '') . "<br><strong>التوقيت:</strong> " . esc_html(wp_date('Y/m/d — H:i')) . "</p><p style='margin:0;'>" . $tail . "</p>";
++    $body = "<p style='margin:0 0 12px;line-height:2;color:#475569 !important;'>" . $line . ($proj ? "<br>" . $proj : '') . "<br><strong>التوقيت:</strong> " . esc_html(wp_date('Y/m/d — H:i')) . "</p><p style='margin:0;color:#475569 !important;'>" . $tail . "</p>";
+     $html = pdp_gate_mail_wrap($title, 'إشعارات الإدارة — بنك المشاريع', $body, 'سجل فتح المشاريع', admin_url('edit.php?post_type=project&page=pdp-membership'), 'ar');
+     foreach ($to as $admin_email) pdp_gate_send_mail($admin_email, $title, $html);
+ }
+diff -ruN --strip-trailing-cr a/pb/projects-directory-pro.php b/pb/projects-directory-pro.php
+--- a/pb/projects-directory-pro.php	2026-12-09 01:19:45.000000000 +0300
++++ b/pb/projects-directory-pro.php	2026-12-09 01:41:00.348940800 +0300
+@@ -2,14 +2,14 @@
+ /**
+  * Plugin Name: Projects Bank from VibesHolding Pro
+  * Description: نظام بنك مشاريع احترافي من Vibes Ventures - ثنائي اللغة — العضوية الموحدة عبر Vibes AI Assistant (v38)
+- * Version: 39.12
++ * Version: 39.13
+  * Author: Yasser Dev
+  * Author URI: https://vibesholding.com/
+  * Text Domain: vibes-projects
+  */
+ if (!defined('ABSPATH')) exit;
+ 
+-define('PDP_VERSION', '39.12');
++define('PDP_VERSION', '39.13');
+ define('PDP_PATH', plugin_dir_path(__FILE__));
+ 
+ // ========== 0. الوحدات (v38): بوابة العضوية الموحدة (Vibes AI) + كشف المشاريع للمساعد + حملات الإيميل + ملفات Pitch Deck ==========
+@@ -17,6 +17,7 @@
+ // v39: app bridge (inc/bridge.php) — /wp-json/pb/v1/bridge/{op} behind its own key + admin balance grants + project.changed webhook
+ // v39.1: the adviser's table on the project page (inc/brief.php) + the site's «اخري» is never shown as a stage (pdp_stage_display)
+ // v39.9: founder contact only in the Investors Club app — every contact button redirects to pdp_gate_app_url(), the membership window is gone
++// v39.13: the admin notice mail states `color-scheme: light only` and has a solid colour under every gradient, so a mail program's dark mode no longer turns it dark (inc/gate.php G4)
+ // v39.12: deleting the plugin keeps every setting (bridge key, feed key, gate settings): delete + install again changes nothing; a full wipe only with define('PDP_UNINSTALL_WIPE', true) in wp-config.php (section 27)
+ // v39.11: more than one copy of the plugin may sit in wp-content/plugins — deleting an old copy only removes its files, and this copy's uninstall wipes nothing while another copy is installed (section 27)
+ // v39.10: full project control from the Investors Club dashboard (inc/project-admin.php) — bridge ops projects / project_get / project_update / project_trash / project_restore / project_delete
+diff -ruN --strip-trailing-cr a/pb/readme-v39.13.txt b/pb/readme-v39.13.txt
+--- a/pb/readme-v39.13.txt	1970-01-01 03:00:00.000000000 +0300
++++ b/pb/readme-v39.13.txt	2026-12-09 01:41:00.347937300 +0300
+@@ -0,0 +1,15 @@
++= 39.13 (2026-12-09) =
++تغيير واحد: شكل إيميل إشعارات الإدارة (فتح مشروع / اهتمام بمشروع ذهبي).
++
++لماذا:
++* في برامج البريد التي تعمل بالوضع الداكن كان الإيميل يصل بخلفية سوداء وبدون ألوان الترويسة والزر،
++  لأن القالب كان يعتمد على ألوان متدرجة فقط.
++
++ما الجديد:
++* الإيميل يصل بنفس الشكل في كل برامج البريد: ترويسة كحلية، خلفية بيضاء، زر ذهبي.
++* لوحة بيضاء خلف شعار بنك المشاريع حتى تظهر كلماته على الترويسة الكحلية.
++* لا تغيير في محتوى الإيميل ولا في من يستلمه ولا في أي وظيفة أخرى.
++
++يتضمن ما سبق في 39.12: حذف الإضافة لا يمسح الإعدادات.
++
++بعد الرفع: ارفع الملف واختر «استبدال الحالية بالمرفوعة». لا يحتاج أي إعداد، والإضافة تبقى مفعّلة ومفتاح الجسر كما هو.
