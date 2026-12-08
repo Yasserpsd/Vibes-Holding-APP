@@ -109,6 +109,14 @@ test('the member applies: pending, mailed to the management, hidden from the pub
 
   const mine = await get('/api/profiles/me', memberToken);
   assert.equal(mine.json().profile.status, 'pending');
+
+  // M338: sent again before the management answered — refused with its sentence, and nobody is mailed a second time.
+  const mails = mailer.sent.length;
+  const twice = await send('POST', '/api/profiles/apply', application, memberToken);
+  assert.deepEqual([twice.statusCode, twice.json().error.code], [409, 'awaiting_review']);
+  assert.match(twice.json().error.message as string, /قيد المراجعة/);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(mailer.sent.length, mails);
 });
 
 test('the admin approves: the profile is public with its words, and the detail page answers', async () => {
@@ -147,6 +155,8 @@ test('an edit of an approved profile waits as a draft while the public keeps the
   assert.equal(edited.statusCode, 201);
   assert.equal(edited.json().profile.status, 'approved');
   assert.ok(edited.json().profile.draft);
+  // M338: a second edit waits for the answer on the first one.
+  assert.equal((await send('POST', '/api/profiles/apply', application, memberToken)).json().error.code, 'awaiting_review');
 
   const person = await get(`/api/people/${profileId}`, memberToken);
   assert.match(person.json().person.bio as string, /قيادة فرق الاستثمار/);
@@ -240,6 +250,8 @@ test('every refused field names itself, and a link without https is completed fo
   const typedName = await send('POST', '/api/profiles/apply', { ...application, links: [{ label: '', url: 'instagram: Elham' }] }, memberToken);
   assert.equal(typedName.statusCode, 201);
   assert.ok(JSON.stringify(typedName.json()).includes('https://instagram.com/Elham'));
+  // M338: the edit above waits as a draft; the management answers it before the member may send the next one.
+  await send('POST', `/api/admin/profiles/${profileId}/decision`, { action: 'approve' }, adminToken);
   assert.match(await refusal({ bio: 'نبذة. '.repeat(300) }), /النبذة بحد أقصى 1200/);
   assert.match(await refusal({ achievements: ['لا'] }), /كل إنجاز في سطر مستقل/);
   assert.match(await refusal({ seeking: 'س'.repeat(601) }), /600 حرف/);

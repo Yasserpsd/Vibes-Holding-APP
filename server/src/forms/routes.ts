@@ -48,7 +48,12 @@ export const formsRoutes: FastifyPluginAsync<FormsRoutesOptions> = async (app, {
     guard(async (request, reply) => {
       const current = await requireSession(request, reply);
       if (!current) return;
-      return { submissions: (await service.mine(current.session.contactId)).map(mySubmission) };
+      const [mine, content] = await Promise.all([service.mine(current.session.contactId), getFormsContent(kv)]);
+      // M338: the store builds read ANY entry of a once-only form as «already sent» (FormEmbed), so a request the
+      // management already closed must not keep a form that reopens shut: those entries are left out of this answer.
+      // (The founder's page reads `open` itself and sees the same thing either way.)
+      const reopens = new Set(content.forms.filter((form) => form.once && form.reopen).map((form) => form.key));
+      return { submissions: mine.map(mySubmission).filter((entry) => entry.open || !reopens.has(entry.formKey)) };
     }),
   );
 

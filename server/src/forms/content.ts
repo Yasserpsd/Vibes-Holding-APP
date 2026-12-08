@@ -78,7 +78,9 @@ export const FORMS_SEED: FormsContent = {
         'سجّل مشروعك في برنامج شركاء النجاح بدون رسوم: تراجع لجنة متخصصة تسجيلك، ولا يُنشر المشروع في بنك المشاريع ولا يُعرض على الشركاء المحتملين إلا بعضوية سنوية مفعّلة.',
       // M324: the pitch file is required and an attachment needs an account, so the form does too (it was open to guests).
       access: 'signedIn',
-      once: false,
+      // M338: one request at a time — the next one is taken once the management closed this one.
+      once: true,
+      reopen: true,
       open: true,
       closedText: 'التسجيل في البرنامج متوقف حاليًا. تابع إعلانات النادي أو راسل الإدارة.',
       submitLabel: 'إرسال الطلب',
@@ -353,8 +355,9 @@ export const FORMS_SEED: FormsContent = {
   // v9 (M193, 2026-11-03): the pitch deck is an uploaded file (no link field, no yes/no question).
   // v11 (M291, 2026-11-29): «لقاء مع المؤسس» — ADDED to a stored v10 block, never written over it (see ensureFormsSeed).
   // v12 (M324, 2026-12-02): the شركاء النجاح pitch file is required — PATCHED into a stored block (see ensureFormsSeed).
-  version: 12,
-  updatedAt: '2026-12-02T00:00:00.000Z',
+  // v13 (M338, 2026-12-08): شركاء النجاح takes one request at a time (once + reopen) — PATCHED into a stored block.
+  version: 13,
+  updatedAt: '2026-12-08T00:00:00.000Z',
 };
 
 /** The seed versions whose stored block only lacks the forms added since: those are appended, the rest is kept. */
@@ -370,6 +373,14 @@ function requireDeckFile(form: FormDef): FormDef {
   };
 }
 
+/**
+ * M338 (owner, 2026-12-08: «ميقدرش يقدم تاني غير لما يوصل رد من الإدارة»): the stored شركاء النجاح form takes one
+ * request at a time — a request still waiting holds the next one back, a closed one opens the form again.
+ */
+function holdUntilReply(form: FormDef): FormDef {
+  return form.key === 'success-partners' ? { ...form, once: true, reopen: true } : form;
+}
+
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<FormsContent>(FORMS_CONTENT_KEY);
@@ -380,7 +391,9 @@ export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {})
     const added = FORMS_SEED.forms.filter((form) => !existing.forms.some((entry) => entry.key === form.key));
     // M324: the one change v12 makes to a form the block already holds — the pitch file becomes required and its label
     // loses the word «(اختياري)», whatever else the owner wrote there.
-    const kept = (existing.version ?? 0) >= 12 ? existing.forms : existing.forms.map(requireDeckFile);
+    const deckDone = (existing.version ?? 0) >= 12 ? existing.forms : existing.forms.map(requireDeckFile);
+    // M338: the one change v13 makes to a stored form.
+    const kept = (existing.version ?? 0) >= 13 ? deckDone : deckDone.map(holdUntilReply);
     await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...kept, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
     return true;
   }

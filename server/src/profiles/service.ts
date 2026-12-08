@@ -111,6 +111,9 @@ export type ProfileInput = Omit<ProfileFields, 'photo' | 'name'> & { name?: stri
 
 type Deps = { kv: KV; notifier: Notifier; push: PushService; onChange?: () => void; notices?: MemberNotices };
 
+/** M338: what a member reads when he sends «شخصية ومسيرة» again before the management answered the first one. */
+export const AWAITING_REVIEW = 'تم إرسال طلبك إلى الإدارة وهو قيد المراجعة. يمكنك التقديم مرة أخرى بعد وصول رد الإدارة.';
+
 export class ProfilesService {
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -194,6 +197,12 @@ export class ProfilesService {
     };
     const profile = await this.mutate((items) => {
       const existing = items.find((entry) => entry.contactId === me.id);
+      // M338 (owner, 2026-12-08: one member sent his application more than 12 times, each one mailed to the management):
+      // an application the management has not answered yet holds the next one back — a first application still pending,
+      // or an edit of an approved profile still waiting as a draft. A rejection or an approval opens the door again.
+      if (existing && (existing.status === 'pending' || (existing.status === 'approved' && existing.draft))) {
+        throw new RequestError('awaiting_review', AWAITING_REVIEW, 409);
+      }
       if (!existing) {
         const created: Profile = {
           id: randomUUID(),

@@ -45,6 +45,17 @@ const get = (url: string, token?: string) => app.inject({ method: 'GET', url, he
 const send = (method: 'POST' | 'PUT' | 'DELETE', url: string, payload: Record<string, unknown> | undefined, token?: string) =>
   app.inject({ method, url, ...(payload ? { payload } : {}), headers: bearer(token) });
 
+/**
+ * M338: شركاء النجاح takes one request at a time, so the management answers the waiting one before a test sends the
+ * next (the same member registers several companies below).
+ */
+async function answered(): Promise<void> {
+  const rows = (await get('/api/admin/forms', adminToken)).json().submissions as { id: string; formKey: string; contactId: number | null; status?: string }[];
+  for (const row of rows.filter((entry) => entry.formKey === 'success-partners' && entry.contactId === memberId && entry.status !== 'done')) {
+    assert.equal((await send('POST', `/api/admin/forms/${row.id}/status`, { status: 'done' }, adminToken)).statusCode, 200);
+  }
+}
+
 const PARTNER_ANSWERS = {
   firstName: 'سالم',
   lastName: 'العتيبي',
@@ -152,9 +163,15 @@ test('an account registers in شركاء النجاح: validated, stored, mailed
   assert.match(mail.text, /سالم العتيبي/);
   assert.match(mail.text, /شركة تجربة/);
   assert.deepEqual(mail.to, ['admin@vcmem.com']);
+
+  // M338: a second request before the management answered is refused, and the management is not mailed again.
+  const twice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken) } }, memberToken);
+  assert.deepEqual([twice.statusCode, twice.json().error.code], [409, 'already_registered']);
+  assert.equal(mailer.sent.slice(mailCount).filter((entry) => /شريك نجاح جديد/.test(entry.subject)).length, 1);
 });
 
 test('the English app may send the English choice of a select', async () => {
+  await answered();
   const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), stage: 'Started generating revenue', company: 'شركة اللغة' } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
 });
@@ -211,6 +228,7 @@ test('the notification recipients: env fallback, dashboard list, validation, res
   assert.equal(saved.json().settings.source, 'dashboard');
 
   // The very next notification mail goes to the dashboard's list, not the variable's.
+  await answered();
   const mailCount = mailer.sent.length;
   const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة القائمة' } }, memberToken);
   assert.equal(sent.statusCode, 201);
@@ -222,6 +240,7 @@ test('the notification recipients: env fallback, dashboard list, validation, res
   assert.equal(reset.statusCode, 200);
   assert.equal(reset.json().settings.source, 'env');
 
+  await answered();
   await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة الرجوع' } }, memberToken);
   assert.deepEqual(teamMail().to, ['admin@vcmem.com']);
 });
@@ -240,6 +259,7 @@ test('m268: the website and app choices are optional and recorded as the member 
     assert.ok(keys.indexOf(key) < keys.indexOf('ownership'), `${key} comes before the ownership line`);
   }
 
+  await answered();
   const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), company: 'شركة الاختيارات', wantWebsite: '1' } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
   const listed = await get('/api/admin/forms', adminToken);

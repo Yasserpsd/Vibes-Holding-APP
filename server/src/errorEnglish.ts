@@ -359,6 +359,7 @@ export const CODES_EN: Record<string, string> = {
   totp_off: 'Extra protection with an authenticator app is not enabled.',
   totp_mandatory: 'Club management accounts cannot turn off the authenticator app.',
   already_registered: 'We already have your registration, so there is no need to register again.',
+  awaiting_review: 'Your application has been sent to the management and is under review. You can apply again once they reply.',
   closed: 'Registration is currently closed.',
   full: 'This time is not available. Choose another time.',
   not_cancellable: 'This booking cannot be cancelled.',
