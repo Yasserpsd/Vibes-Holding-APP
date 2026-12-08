@@ -1,0 +1,114 @@
+diff -ruN --strip-trailing-cr a/pb/projects-directory-pro.php b/pb/projects-directory-pro.php
+--- a/pb/projects-directory-pro.php	2026-12-08 23:24:45.000000000 +0300
++++ b/pb/projects-directory-pro.php	2026-12-09 00:19:46.252903500 +0300
+@@ -2,14 +2,14 @@
+ /**
+  * Plugin Name: Projects Bank from VibesHolding Pro
+  * Description: نظام بنك مشاريع احترافي من Vibes Ventures - ثنائي اللغة — العضوية الموحدة عبر Vibes AI Assistant (v38)
+- * Version: 39.10
++ * Version: 39.11
+  * Author: Yasser Dev
+  * Author URI: https://vibesholding.com/
+  * Text Domain: vibes-projects
+  */
+ if (!defined('ABSPATH')) exit;
+ 
+-define('PDP_VERSION', '39.10');
++define('PDP_VERSION', '39.11');
+ define('PDP_PATH', plugin_dir_path(__FILE__));
+ 
+ // ========== 0. الوحدات (v38): بوابة العضوية الموحدة (Vibes AI) + كشف المشاريع للمساعد + حملات الإيميل + ملفات Pitch Deck ==========
+@@ -17,6 +17,7 @@
+ // v39: app bridge (inc/bridge.php) — /wp-json/pb/v1/bridge/{op} behind its own key + admin balance grants + project.changed webhook
+ // v39.1: the adviser's table on the project page (inc/brief.php) + the site's «اخري» is never shown as a stage (pdp_stage_display)
+ // v39.9: founder contact only in the Investors Club app — every contact button redirects to pdp_gate_app_url(), the membership window is gone
++// v39.11: more than one copy of the plugin may sit in wp-content/plugins — deleting an old copy only removes its files, and this copy's uninstall wipes nothing while another copy is installed (section 27)
+ // v39.10: full project control from the Investors Club dashboard (inc/project-admin.php) — bridge ops projects / project_get / project_update / project_trash / project_restore / project_delete
+ // v39.2: M37 — a NEW project publishes only when its founder holds an active club membership on the hub (inc/membership.php); projects published before 39.2 are exempt
+ foreach (['inc/gate.php', 'inc/assistant.php', 'inc/campaigns.php', 'inc/pitchdecks.php', 'inc/bridge.php', 'inc/project-admin.php', 'inc/brief.php', 'inc/membership.php'] as $pdp_inc) {
+@@ -1375,8 +1376,59 @@
+ }
+ 
+ // ========== 27. حذف البلجن ==========
++// v39.11: an upload whose zip had no top folder landed BESIDE the old folder, so the site can hold several copies of this
++// plugin (projects-directory-pro, projects-directory-pro-XXXX …). They all live on the SAME options (bridge key, gate,
++// AI key, payments log), so «حذف» of an old copy must only remove its files.
++function pdp_copy_pattern() { return '#^projects-directory-pro[^/]*/projects-directory-pro\.php$#'; }
++// The other copies of this plugin that are on disk now (plugin basenames), never this one.
++function pdp_other_copies() {
++    $own = plugin_basename(__FILE__);
++    $out = [];
++    $found = glob(WP_PLUGIN_DIR . '/projects-directory-pro*/projects-directory-pro.php');
++    foreach (is_array($found) ? $found : [] as $file) {
++        $base = plugin_basename($file);
++        if ($base !== $own && preg_match(pdp_copy_pattern(), $base)) $out[] = $base;
++    }
++    return $out;
++}
++// WordPress keeps one uninstall callback per plugin FILE (option uninstall_plugins). For another copy that callback means:
++// include its main file (a fatal beside this active copy) or run its old uninstall (which deletes the shared options).
++// While this copy is loaded, the other copies have no entry: every READ of the option drops them (so there is no moment
++// before a clean-up), and the stored option is cleaned on init, so deleting one of them is a plain file removal.
++function pdp_without_other_copies($list) {
++    if (!is_array($list) || !$list) return $list;
++    $own = plugin_basename(__FILE__);
++    foreach (array_keys($list) as $base) {
++        if ($base !== $own && preg_match(pdp_copy_pattern(), (string) $base)) unset($list[$base]);
++    }
++    return $list;
++}
++add_filter('option_uninstall_plugins', 'pdp_without_other_copies');
++add_action('init', 'pdp_forget_other_copies_uninstall', 1);
++function pdp_forget_other_copies_uninstall() {
++    // the STORED value: without the filter above (update_option would see no change through it and write nothing)
++    remove_filter('option_uninstall_plugins', 'pdp_without_other_copies');
++    $stored = get_option('uninstall_plugins');
++    if (is_array($stored)) {
++        $clean = pdp_without_other_copies($stored);
++        if (count($clean) !== count($stored)) update_option('uninstall_plugins', $clean);
++    }
++    add_filter('option_uninstall_plugins', 'pdp_without_other_copies');
++}
++// On the plugins page only: say plainly which folders are old copies and that deleting them is safe.
++add_action('admin_notices', 'pdp_other_copies_notice');
++function pdp_other_copies_notice() {
++    global $pagenow;
++    if ($pagenow !== 'plugins.php' || !current_user_can('delete_plugins')) return;
++    $others = pdp_other_copies();
++    if (!$others) return;
++    $folders = implode('، ', array_map(function ($base) { return '<code dir="ltr">' . esc_html(dirname($base)) . '</code>'; }, $others));
++    echo '<div class="notice notice-info"><p><strong>بنك المشاريع ' . esc_html(PDP_VERSION) . ':</strong> توجد نسخة قديمة من الإضافة في مجلد آخر (' . $folders . '). النسخة الفعّالة هي التي في المجلد <code dir="ltr">' . esc_html(dirname(plugin_basename(__FILE__))) . '</code>. يمكن حذف النسخ القديمة من هذه الصفحة بأمان: تُحذف ملفاتها فقط ولا يتأثر أي إعداد أو مفتاح. لا تفعّل نسختين معًا.</p></div>';
++}
+ register_uninstall_hook(__FILE__, 'pdp_uninstall');
+ function pdp_uninstall() {
++    // v39.11: another copy is still installed → the options and the schedule below are still in use: nothing is wiped.
++    if (pdp_other_copies()) return;
+     delete_option('pdp_version');
+     foreach (['pdp_gate', 'pdp_gate_db', 'pdp_ai_key', 'pdp_ai_last_push', 'pdp_pay_log', 'pdp_bridge_key_hash', 'pdp_bridge_key_at', 'pdp_bridge_webhook'] as $o) delete_option($o);
+     wp_clear_scheduled_hook('pdp_daily_views_boost');
+diff -ruN --strip-trailing-cr a/pb/readme-v39.11.txt b/pb/readme-v39.11.txt
+--- a/pb/readme-v39.11.txt	1970-01-01 03:00:00.000000000 +0300
++++ b/pb/readme-v39.11.txt	2026-12-09 00:19:46.251530300 +0300
+@@ -0,0 +1,22 @@
++= 39.11 (2026-12-09) =
++نسخة تنظيف فقط — لا تغيير في أي وظيفة (الواجهة، الجسر، التغذية، عمليات التحكم الست في 39.10 كما هي).
++
++لماذا:
++* رفع 39.10 لم يستبدل 39.9: ملف الـ zip لم يكن بداخله مجلد، فوضعه ووردبريس في مجلد جديد بجانب القديم
++  (projects-directory-pro-XXXXXXXX)، وأصبح على الموقع ثلاث نسخ من الإضافة.
++
++ما الجديد:
++* ملف الـ zip بداخله الآن مجلد واحد اسمه projects-directory-pro. الرفع من «إضافات ← أضف جديد ← رفع إضافة»
++  ينزل على المجلد الأصلي، ويعرض ووردبريس «استبدال الحالية بالمرفوعة» من الآن فصاعدًا.
++* حذف نسخة قديمة آمن: ما دامت 39.11 مفعّلة، حذف أي نسخة أخرى من صفحة الإضافات يحذف ملفاتها فقط.
++  لا يُمسّ مفتاح الجسر ولا إعدادات البوابة ولا مفتاح الذكاء الاصطناعي ولا سجل المدفوعات.
++* حذف هذه النسخة نفسها لا يمسح أي إعداد ما دامت توجد نسخة أخرى من الإضافة على الموقع.
++* تنبيه في صفحة الإضافات يذكر مجلدات النسخ القديمة وأن حذفها آمن. يختفي بعد حذفها.
++
++بعد الرفع (مرة واحدة بسبب النسخ الثلاث):
++1. ارفع الملف واختر «استبدال الحالية بالمرفوعة» (يستبدل النسخة 39.8 في المجلد الأصلي). لا تضغط «تفعيل» من صفحة الرفع.
++2. من صفحة الإضافات: عطّل النسخة 39.10 ثم فعّل النسخة 39.11 (بهذا الترتيب — لا تُفعَّل نسختان معًا).
++3. احذف النسختين القديمتين (39.9 و39.10) من صفحة الإضافات.
++لا يحتاج أي إعداد: مفتاح الجسر الحالي يعمل كما هو.
++
++تنبيه: لا تحذف نسخة قديمة والإضافة كلها معطّلة (بدون نسخة 39.11 مفعّلة) — حذف نسخة قديمة في هذه الحالة يمسح الإعدادات المشتركة.
