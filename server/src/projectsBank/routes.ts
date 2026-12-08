@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { dashboardGuard, guard, optionalSession, parse, sessionGuard } from '../auth/guard.js';
@@ -10,6 +10,7 @@ import type { ProjectAccessService } from './access.js';
 import type { BriefService } from './brief.js';
 import type { DailyProjectService } from './daily.js';
 import type { ProjectFollowService } from './follow.js';
+import { DEFAULT_WIDTH, pickWidth } from '../media/images.js';
 import { PbImageProxy } from './images.js';
 import { localizeFilters, localizePage, localizeProject } from './lang.js';
 import type { RatingsService } from '../ratings/service.js';
@@ -46,11 +47,14 @@ export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (
   const requireSession = sessionGuard(auth);
   const whoIs = optionalSession(auth);
   const limiter = new RateLimiter();
-  const proxy = new PbImageProxy(fetchImpl);
+  // 2026-12-10: the pictures leave resized as WebP (projectsBank/images.ts); a link without `?w=` — every app in
+  // the stores today — gets the default width, which never enlarges the site's 768 px covers.
+  const proxy = await PbImageProxy.withResize(fetchImpl, app.log);
+  const widthOf = (request: FastifyRequest) => pickWidth((request.query as { w?: unknown } | undefined)?.w);
 
   // M127 (owner, 2026-10-25): browsing felt heavy because each cover was a cold proxy fetch.
   // The covers are warmed right after the feed's first refresh and re-warmed within the TTL.
-  const warmCovers = () => void proxy.warm(service.all().flatMap((project) => (project.image ? [project.image] : [])));
+  const warmCovers = () => void proxy.warm(service.all().flatMap((project) => (project.image ? [project.image] : [])), DEFAULT_WIDTH);
   const warmStart = setTimeout(warmCovers, 30_000);
   warmStart.unref();
   const warmTimer = setInterval(warmCovers, 5 * 60 * 60 * 1000);
@@ -77,9 +81,9 @@ export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (
   // M109h: a cold-started server answers image requests BEFORE the feed's first refresh — that is
   // «try again shortly» (503, never cached), not a 404 a CDN could hold onto; a failed upstream
   // fetch of a known image is the same. Only a truly unknown project/slot earns the 404.
-  const serveProxied = async (reply: FastifyReply, url: string | null | undefined) => {
+  const serveProxied = async (reply: FastifyReply, url: string | null | undefined, width: number) => {
     if (!url) return reply.code(service.status().count === 0 ? 503 : 404).header('cache-control', 'no-store').send();
-    const image = await proxy.get(url);
+    const image = await proxy.sized(url, width);
     if (!image) return reply.code(503).header('cache-control', 'no-store').send();
     return reply.header('cache-control', 'public, max-age=43200').type(image.type).send(image.buffer);
   };
@@ -87,13 +91,13 @@ export const projectsRoutes: FastifyPluginAsync<ProjectsRoutesOptions> = async (
   app.get('/img/pb/:id', async (request, reply) => {
     const params = idParamSchema.safeParse(request.params);
     if (!params.success) return reply.code(404).send();
-    return serveProxied(reply, service.get(params.data.id)?.image);
+    return serveProxied(reply, service.get(params.data.id)?.image, widthOf(request));
   });
 
   app.get('/img/pb/:id/g/:index', async (request, reply) => {
     const params = galleryParamSchema.safeParse(request.params);
     if (!params.success) return reply.code(404).send();
-    return serveProxied(reply, service.get(params.data.id)?.gallery[params.data.index]);
+    return serveProxied(reply, service.get(params.data.id)?.gallery[params.data.index], widthOf(request));
   });
 
   // The English app (M27) reads the founders' English fields and the terms' English names (projectsBank/lang.ts).

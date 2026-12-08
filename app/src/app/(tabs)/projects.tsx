@@ -22,6 +22,7 @@ import { formatProjectCount, formatRelativeTime, formatSectorCount } from '@/lib
 import { useDebounced } from '@/lib/useDebounced';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { PROJECT_COVER_POINTS, sized } from '@/lib/imageUrl';
 
 // The labels come from the app's strings (projects.sort.*); a server label serves a sort the app does not know yet.
 const DEFAULT_SORTS: { key: ProjectsSort; label: string }[] = [
@@ -112,7 +113,7 @@ export default function ProjectsScreen() {
   // soon as the page lands, so scrolling meets cached images instead of one load per card.
   const lastPage = list.data?.pages[list.data.pages.length - 1];
   useEffect(() => {
-    for (const row of lastPage?.items ?? []) if (row.image) void Image.prefetch(row.image).catch(() => undefined);
+    for (const row of lastPage?.items ?? []) if (row.image) void Image.prefetch(sized(row.image, PROJECT_COVER_POINTS)).catch(() => undefined);
   }, [lastPage]);
 
   const header = (

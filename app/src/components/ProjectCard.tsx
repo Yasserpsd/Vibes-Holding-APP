@@ -11,6 +11,7 @@ import { ownDirection, rangeDashes } from '@/components/Highlight';
 import { formatNumber } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { PROJECT_COVER_POINTS, sized } from '@/lib/imageUrl';
 
 type Props = {
   project: PublicProject;
@@ -55,7 +56,7 @@ export function ProjectCard({ project, onPress, onContact, onAskAdvisor }: Props
         <View style={styles.imageBox} onLayout={(event) => setImageWidth(event.nativeEvent.layout.width)}>
           {hasPhoto && project.image ? (
             <Animated.Image
-              source={{ uri: project.image }}
+              source={{ uri: sized(project.image, PROJECT_COVER_POINTS) }}
               style={[styles.image, { opacity: imageOpacity }]}
               resizeMode="cover"
               // Android decodes at the card's size instead of the photo's (perf, owner 2026-10-20).

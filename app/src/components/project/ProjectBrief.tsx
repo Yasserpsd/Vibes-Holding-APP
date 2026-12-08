@@ -14,6 +14,7 @@ import { chevronForward, textStart } from '@/i18n/direction';
 import { topicIcon, type IoniconName } from '@/lib/icons';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { sized } from '@/lib/imageUrl';
 
 /**
  * «ملخص المستشار» on a project page: the summary, an elegant facts table, where the project stands, strengths and
@@ -229,7 +230,7 @@ function CompetitorThumb({ uri, title }: { uri: string | null; title: string }) 
   return (
     <View style={styles.thumb}>
       {uri && !broken ? (
-        <Image source={{ uri }} style={styles.thumbImage} resizeMode="cover" resizeMethod="resize" accessibilityLabel={title} onError={() => setBroken(true)} />
+        <Image source={{ uri: sized(uri, 72) }} style={styles.thumbImage} resizeMode="cover" resizeMethod="resize" accessibilityLabel={title} onError={() => setBroken(true)} />
       ) : (
         <Ionicons name="briefcase-outline" size={24} color={colors.goldDark} />
       )}
