@@ -26,6 +26,9 @@ export const SENTENCES_EN: Record<string, string> = {
   // M264: «الجلسات المسجلة» (auth/routes.ts).
   'هذا هو الجهاز الحالي؛ استخدم «تسجيل الخروج» للخروج منه': 'This is the device you are using. Use "Sign out" to leave it.',
   'هذه الجلسة انتهت بالفعل': 'This session has already ended.',
+  // M341: the satisfaction question (journey/satisfaction.ts).
+  'تم إغلاق هذا السؤال': 'This question is closed.',
+  'لا يوجد سؤال مفتوح لك عن هذا الموضوع': 'There is no open question for you about this.',
   // M259: sign-in with a WhatsApp code (auth/service.ts).
   'الدخول برمز واتساب غير متاح حاليًا، سجّل الدخول بكلمة المرور': 'Sign-in with a WhatsApp code is not available right now. Sign in with your password.',
   'لا يوجد حساب مسجل بهذا الرقم — أنشئ حسابك الجديد أولًا': 'No account is registered with this number. Create your account first.',

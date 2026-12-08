@@ -34,8 +34,10 @@ import { PhotoDoorCard } from '@/components/PhotoDoorCard';
 import { ProjectsBankCarousel } from '@/components/ProjectsBankCarousel';
 import { HOME_POSTS_LIMIT, PostsBlock } from '@/components/PostsBlock';
 import { RotatingBanner } from '@/components/RotatingBanner';
+import { SatisfactionCard } from '@/components/SatisfactionCard';
 import { Screen } from '@/components/Screen';
 import { NewsCarousel } from '@/components/NewsCarousel';
+import { JourneyChecklist } from '@/components/JourneyChecklist';
 import { NextVisitCard } from '@/components/NextVisitCard';
 import { SectionHeader } from '@/components/SectionHeader';
 import { SlotBanner } from '@/components/SlotBanner';
@@ -135,6 +137,8 @@ export default function HomeScreen() {
         // too, so an approval shows «أرباحي» on the next pull. Invalidate, not refetch(): a guest's disabled query
         // must not send a request.
         queryClient.invalidateQueries({ queryKey: ['affiliate'] }),
+        // M341: the steps card and the open «كيف كانت تجربتك؟» questions, the same way.
+        queryClient.invalidateQueries({ queryKey: ['journey'] }),
       ]);
     } finally {
       setRefreshing(false);
@@ -456,6 +460,12 @@ export default function HomeScreen() {
 
       {/* M262 (owner): the member's next HQ booking, with its entry pass — only when one is ahead. */}
       <NextVisitCard />
+
+      {/* M341 (owner, 2026-12-08): under the hero, never above it — the one-tap «كيف كانت تجربتك؟» about a meetup
+          or a request that just ended, then the paid member's short steps card. Each shows only when the server
+          has something for this member. */}
+      <SatisfactionCard />
+      <JourneyChecklist />
 
       {/* The HQ booking-hours card left this spot (owner's TestFlight pass, 2026-11-22: «مش اول حاجه كده خالص…
           تحت حتي شخصية ومسيرة»): it lives under the office photos of «جولة في النادي», below the people block. */}

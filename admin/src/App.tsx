@@ -8,6 +8,7 @@ import { Agenda } from './sections/Agenda';
 import { Discounts } from './sections/Discounts';
 import { Home } from './sections/Home';
 import { Interests } from './sections/Interests';
+import { Journey } from './sections/Journey';
 import { Audit, CardRequests, Invites, Leads, Mail, MemberRequests, PersonaRequests, Tickets, Workshops } from './sections/Lists';
 import { HqBookings } from './sections/Hq';
 import { Forms } from './sections/Forms';
@@ -52,6 +53,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'paylinks', label: 'روابط الدفع', icon: 'paylinks' },
   { key: 'discounts', label: 'أكواد الخصم', icon: 'discounts' },
   { key: 'interests', label: 'اهتمامات الأعضاء', icon: 'interests' },
+  // M341 (owner, 2026-12-08): the paid member's steps card on the home and the answers to «كيف كانت تجربتك؟».
+  { key: 'journey', label: 'تجربة العضو', icon: 'companion' },
   { key: 'signup', label: 'أسباب تعثّر التسجيل', icon: 'stats' },
   // M340 (owner, 2026-12-08: «تحكم كامل في اي مشروع»): every project of the Projects Bank, edited and deleted from here.
   { key: 'projects', label: 'بنك المشاريع', icon: 'projects' },
@@ -347,6 +350,7 @@ export function App() {
             {section === 'paylinks' ? <Paylinks /> : null}
             {section === 'discounts' ? <Discounts /> : null}
             {section === 'interests' ? <Interests /> : null}
+            {section === 'journey' ? <Journey /> : null}
             {section === 'signup' ? <SignupIssues /> : null}
             {section === 'projects' ? <Projects /> : null}
             {section === 'ratings' ? <Ratings /> : null}

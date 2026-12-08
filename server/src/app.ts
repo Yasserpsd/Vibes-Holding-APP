@@ -70,6 +70,10 @@ import { funnelRoutes } from './funnel/routes.js';
 import { countSignupSteps, FunnelService } from './funnel/service.js';
 import { GoldenOffersService } from './golden/service.js';
 import { interestsRoutes } from './interests/routes.js';
+import { ChecklistService } from './journey/checklist.js';
+import { JourneyConfigStore } from './journey/config.js';
+import { journeyRoutes, noteAdvisorSends } from './journey/routes.js';
+import { SatisfactionService } from './journey/satisfaction.js';
 import { InterestsService } from './interests/service.js';
 import { dashboardRoutes } from './dashboard/routes.js';
 import { AppStoreClient } from './downloads/appStore.js';
@@ -856,6 +860,12 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M148: voice replies — the same key; the app plays the clip.
   const speech = config.OPENAI_API_KEY ? new SpeechSynthesizer({ apiKey: config.OPENAI_API_KEY, log: app.log, fetchImpl }) : undefined;
   await app.register(advisorRoutes, { service: advisor, auth, voice, filler, intents, speech, english: englishCache, actions: advisorActions });
+  // M341 «تجربة العضو»: the paid member's steps card on the home and the one-tap satisfaction question (new routes only).
+  const journeyConfig = new JourneyConfigStore(kv);
+  const checklist = new ChecklistService({ kv, config: journeyConfig, interests, agenda, workshops, advisorHistory: async (session) => (await advisor.history(session)).messages.some((message) => message.role === 'user') });
+  const satisfaction = new SatisfactionService({ kv, config: journeyConfig, agenda, requests });
+  noteAdvisorSends(app, auth, checklist);
+  await app.register(journeyRoutes, { auth, config: journeyConfig, checklist, satisfaction });
   await app.register(newsRoutes, { service: news, auth, kv, interests });
   // M176: the home's live price strip (gold, silver, oil, Bitcoin) — real quotes, shared 10-minute cache.
   await app.register(marketsRoutes, { service: markets });

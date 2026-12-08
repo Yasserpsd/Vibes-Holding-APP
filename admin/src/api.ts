@@ -1,4 +1,5 @@
 import type { AccountFilter, AccountsResult, EndsFilter, Personas, PersonaFilter, WaFilter, AnalyticsResult, AppPayment, AuditEntry, ContentList, CountriesResult, CountryAccounts, ContentValues, Downloads, GrantAction, Home, HubPayment, Lead, Listed, MailItem, MailStats, MemberDetail, NewsSourceRow, NewsSourcesResult, StorePurchase, SuccessPartners, Thread, ThreadDetail, ThreadFilter, Ticket, WordingEdit, WordingLang, WordingList, WriteMeta } from './types';
+import type { JourneyConfig, JourneyReport } from './journeyTypes';
 
 // Public value: the TEST API. A production dashboard gets its URL from VITE_API_URL at build time.
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api-test.vibesholdingsa.com';
@@ -1016,6 +1017,9 @@ export const api = {
   deleteRatingReview: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/ratings/reviews/${encodeURIComponent(id)}`),
   setRatingOverride: (projectId: number, stars: number | null) => call<{ ok: true; summary: { stars: number | null; count: number } }>('PUT', `/api/admin/ratings/${projectId}/override`, { stars }),
   interestsReport: () => call<InterestsReport>('GET', '/api/admin/interests'),
+  // M341 «تجربة العضو»: the home steps card and the satisfaction answers.
+  journey: () => call<JourneyReport>('GET', '/api/admin/journey'),
+  saveJourney: (config: JourneyConfig) => call<{ config: JourneyConfig }>('PUT', '/api/admin/journey/config', config),
   authRefusals: (days: number) => call<RefusalReport>('GET', `/api/admin/auth/refusals?days=${days}`),
   funnel: (days: number) => call<FunnelReport>('GET', `/api/admin/funnel?days=${days}`),
   bannerTaps: (days: number) => call<BannerTaps>('GET', `/api/admin/banner-taps?days=${days}`),

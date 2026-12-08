@@ -9,7 +9,7 @@ import { useMonthlyDeal } from '@/api/payments';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { Chip } from '@/components/Chip';
-import { EventFeedback } from '@/components/EventFeedback';
+import { EventSatisfaction } from '@/components/SatisfactionCard';
 import { EventGuest } from '@/components/EventGuest';
 import { GlassCard } from '@/components/lux';
 import { showMembershipGate } from '@/components/MembershipGate';
@@ -163,8 +163,9 @@ export default function AgendaEventScreen() {
             </View>
           </FadeInView>
 
-          {/* M301: the one question after attending (the day-after notification opens this page). */}
-          <EventFeedback event={event} />
+          {/* M301: the one question after attending (the day-after notification opens this page). M341: on a build
+              that knows it, the 1–5 «كيف كانت تجربتك؟» takes its place wherever the server runs it. */}
+          <EventSatisfaction event={event} />
 
           {/* M176 (owner): the first CTA sits right under the title — book on the spot, no scrolling. */}
           {canBook || (!signedIn && event.open) ? (
