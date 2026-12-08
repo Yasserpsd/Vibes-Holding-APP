@@ -4,10 +4,27 @@ import { z } from 'zod';
 import { dashboardGuard, guard, optionalSession, parse, sentOnly, sessionGuard } from '../auth/guard.js';
 import { RateLimiter } from '../auth/rateLimit.js';
 import type { AuthService } from '../auth/service.js';
+import { langOf, type AppLang } from '../lang.js';
 import type { ProjectsService } from '../projectsBank/service.js';
-import { publicReview, type RatingsService } from './service.js';
+import { publicReview, type PublicReview, type RatingsService } from './service.js';
 
-export type RatingsRoutesOptions = { service: RatingsService; auth: AuthService; projects: ProjectsService };
+/**
+ * English-only sweep (2026-12-08, found on production: a reviewer's Arabic name under a project in the English
+ * app): the reviewer's name in Latin letters and his comment in English, both display-only and cached per text.
+ */
+export type ReviewsEnglish = { names(list: string[], lang: AppLang): Promise<string[]>; texts(list: string[], lang: AppLang): Promise<string[]> };
+
+export type RatingsRoutesOptions = { service: RatingsService; auth: AuthService; projects: ProjectsService; english?: ReviewsEnglish };
+
+/** The public reviews as the English app reads them; anything the translator could not give stays as written. */
+export async function englishReviews(reviews: PublicReview[], english: ReviewsEnglish | undefined, lang: AppLang): Promise<PublicReview[]> {
+  if (lang !== 'en' || !english || !reviews.length) return reviews;
+  const [names, comments] = await Promise.all([
+    english.names(reviews.map((review) => review.name), lang).catch(() => null),
+    english.texts(reviews.map((review) => review.comment), lang).catch(() => null),
+  ]);
+  return reviews.map((review, index) => ({ ...review, name: names?.[index] || review.name, comment: comments?.[index] ?? review.comment }));
+}
 
 const idParamSchema = z.object({ id: z.coerce.number().int().positive() });
 const reviewIdSchema = z.object({ reviewId: z.string().uuid() });
@@ -27,7 +44,7 @@ const manualSchema = z.object({
 const overrideSchema = z.object({ stars: z.number().min(1).max(5).nullable() });
 
 /** M116 «تقييمات المشاريع»: public stars + comments; the dashboard enters the old meetup feedback. */
-export const ratingsRoutes: FastifyPluginAsync<RatingsRoutesOptions> = async (app, { service, auth, projects }) => {
+export const ratingsRoutes: FastifyPluginAsync<RatingsRoutesOptions> = async (app, { service, auth, projects, english }) => {
   const requireSession = sessionGuard(auth);
   const requireAdmin = dashboardGuard(auth);
   const whoIs = optionalSession(auth);
@@ -42,7 +59,7 @@ export const ratingsRoutes: FastifyPluginAsync<RatingsRoutesOptions> = async (ap
       const who = await whoIs(request);
       return {
         summary: service.summary(params.id),
-        reviews: await service.listPublic(params.id, who?.session.contactId ?? null),
+        reviews: await englishReviews(await service.listPublic(params.id, who?.session.contactId ?? null), english, langOf(request)),
       };
     }),
   );

@@ -86,3 +86,29 @@ test('english-only: the refusals a member can meet have an English line', () => 
     assert.ok(english && !ARABIC.test(english), `${code}: ${arabic}`);
   }
 });
+
+test('english-only: a reviewer name and comment reach the English app in English, and stay as written when the translator gives nothing', async () => {
+  const { englishReviews } = await import('./ratings/routes.js');
+  const reviews = [
+    { id: 'r1', name: 'سالم العتيبي', photoUrl: '', stars: 5, comment: 'مشروع واعد', at: '2026-12-01T00:00:00.000Z', mine: false },
+    { id: 'r2', name: 'Adam Reed', photoUrl: '', stars: 4, comment: '', at: '2026-12-02T00:00:00.000Z', mine: false },
+  ];
+  const helper = {
+    names: async (list: string[]) => list.map((name) => (ARABIC.test(name) ? 'Salem Al-Otaibi' : name)),
+    texts: async (list: string[]) => list.map((text) => (ARABIC.test(text) ? 'A promising project' : text)),
+  };
+  const english = await englishReviews(reviews, helper, 'en');
+  assert.deepEqual(
+    english.map((review) => [review.name, review.comment]),
+    [
+      ['Salem Al-Otaibi', 'A promising project'],
+      ['Adam Reed', ''],
+    ],
+  );
+  assert.equal(english[0]?.stars, 5);
+  // The Arabic app, and a server without the translator, read the review as it was written.
+  assert.deepEqual(await englishReviews(reviews, helper, 'ar'), reviews);
+  assert.deepEqual(await englishReviews(reviews, undefined, 'en'), reviews);
+  const down = { names: () => Promise.reject(new Error('down')), texts: () => Promise.reject(new Error('down')) };
+  assert.deepEqual(await englishReviews(reviews, down, 'en'), reviews);
+});

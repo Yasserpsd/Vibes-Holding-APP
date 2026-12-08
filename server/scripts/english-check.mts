@@ -5,7 +5,7 @@
 //   D. the web pages the server hands a member (/pay/return, /go, /app, /legal/*), asked in English
 //   E. refusals (`RequestError` / `HubError` / `{ error: { code, message } }`) that have no English line
 // Read-only, except one throwaway sign-up on a LOCAL mock server (code 123456) to reach the member-only answers.
-// Usage (inside server/):  node --import tsx scripts/english-check.mts [baseUrl] [--token=<bearer>] [--allow-remote]
+// Usage (inside server/):  node --import tsx scripts/english-check.mts [baseUrl] [--session-file=<file holding a bearer>] [--allow-remote]
 // The default is the local mock (http://localhost:3009). A remote host is refused without --allow-remote: asking
 // production is the owner's word.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -18,7 +18,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
 const args = process.argv.slice(2);
 const base = (args.find((arg) => !arg.startsWith('--')) ?? 'http://localhost:3009').replace(/\/$/, '');
-const tokenArg = args.find((arg) => arg.startsWith('--token='))?.slice(8) ?? '';
+const sessionFile = args.find((arg) => arg.startsWith('--session-file='))?.slice(15) ?? '';
+/** The bearer of a session that already exists (the cached dashboard session). Read from its file; never printed. */
+const tokenArg = sessionFile ? readFileSync(sessionFile, 'utf8').trim() : '';
 const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(base);
 if (!local && !args.includes('--allow-remote')) {
   console.error(`Refused: ${base} is not a local server. Add --allow-remote only on the owner's word.`);
@@ -35,8 +37,8 @@ const section = (title: string) => console.log(`\n=== ${title} ===`);
 // ---------------------------------------------------------------------------------------------------------------
 /** en.json keys that name the OTHER language in its own script, so an Arabic reader finds the switch. */
 const STRING_KEYS_OK = new Set(['account.menu.language', 'lang.arabic', 'welcome.language']);
-/** JSON fields that carry the Arabic original beside an English copy, or words a search matches against. */
-const FIELD_OK = /(^|\.)(\w+Ar|ar|sectorWords|aliases|keywords|match|matchers|original|synonyms)(\[\d+\])?$/;
+/** JSON fields that carry the Arabic original beside an English copy, an identifier that is never drawn (slug), or words a search matches against. */
+const FIELD_OK = /(^|\.)(\w+Ar|ar|slug|sectorWords|aliases|keywords|match|matchers|original|synonyms)(\[\d+\])?$/;
 /** Answers that are Arabic by nature: the Arabic dictionary itself. */
 const PATH_OK: [route: RegExp, field: RegExp, why: string][] = [
   [/^\/api\/strings/, /^\.(ar|overrides\.ar)\b/, 'the Arabic dictionary of the app'],
@@ -46,6 +48,22 @@ const PATH_OK: [route: RegExp, field: RegExp, why: string][] = [
   [/^\/api\/auth\/config$/, /^\.(phonePolicy|emailPolicy)$/, 'not drawn: the app has auth.register.phonePolicy of its own'],
   [/^\/api\/affiliate$/, /^\.heardOptions\[\d+\]$/, 'the list of builds before heardChoices; the app draws heardChoices[].label'],
 ];
+/**
+ * On a REAL server the check must write nothing and start nothing. These GETs do more than read (found by reading
+ * each handler), so they are asked on the local mock only.
+ */
+const REMOTE_SKIP: [route: RegExp, why: string][] = [
+  [/^\/api\/posts\/:id$/, 'records «opened» for the reader'],
+  [/^\/api\/me\/wallet\//, 'creates a wallet link / pass'],
+  [/^\/api\/app\/status$/, 'counts the app version of the caller'],
+  [/^\/api\/(affiliate|directory|directory\/me)$/, 'syncs the caller\'s own record first'],
+  [/^\/api\/directory\//, 'member cards: personal data, and the list they come from is skipped'],
+  [/^\/api\/advisor\//, 'opens the caller\'s conversation at the hub'],
+  [/^\/api\/projects\/:id\/brief$/, 'builds a brief when none is stored'],
+  [/^\/api\/search$/, 'a search is a member action, not a page'],
+];
+/** Fields that may hold a person's own data: on a real server only the path and the count are printed. */
+const PERSONAL = /(name|phone|mobile|email|whats|website|iban|address|contact|bio|company|jobtitle|city|note|answer|value|deck|url|link)[^.]*$/i;
 /** Routes the app never calls. */
 const ROUTE_SKIP: [route: RegExp, why: string][] = [[/^\/api\/feed$/, 'the hub sites feed: no app screen reads it']];
 /**
@@ -138,7 +156,8 @@ const jsonRoutes = [...routes].filter((route) => !route.startsWith('/api/admin')
 let token = tokenArg;
 const headers = (): Record<string, string> => ({ 'x-app-lang': 'en', accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) });
 async function ask(path: string): Promise<{ status: number; body: unknown; text: string }> {
-  const response = await fetch(`${base}${path}`, { headers: headers() });
+  if (!local) await new Promise((resolve) => setTimeout(resolve, 300));
+  const response = await fetch(`${base}${path}`, { method: 'GET', headers: headers(), signal: AbortSignal.timeout(30_000) });
   const text = await response.text();
   let body: unknown = null;
   try { body = JSON.parse(text); } catch { /* a page, not JSON */ }
@@ -178,7 +197,7 @@ if (!serverUp) {
     if (result.body === null) { console.log(`  ${shown}  NOT CHECKED (status ${result.status}, not JSON)`); return; }
     const hits: [string, string][] = [];
     walk(result.body, '', hits);
-    const skipped = ROUTE_SKIP.find(([r]) => r.test(route));
+    const skipped = ROUTE_SKIP.find(([r]) => r.test(route)) ?? (local ? undefined : REMOTE_SKIP.find(([r]) => r.test(route)));
     if (skipped) { console.log(`  ${shown}  skipped: ${skipped[1]}`); return; }
     const kept = hits.filter(([field]) => !FIELD_OK.test(field) && !PATH_OK.some(([r, f]) => r.test(route) && f.test(field)));
     const waits = local ? kept.filter(([field]) => TRANSLATED.some(([r, f]) => r.test(route) && f.test(field))) : [];
@@ -195,11 +214,13 @@ if (!serverUp) {
     }
     leaks += shapes.size;
     console.log(`  ${shown}  ${real.length} Arabic strings in ${shapes.size} fields${note}`);
-    for (const [shape, entry] of shapes) console.log(`     LEAK ${shape} ×${entry.count} = ${short(entry.sample, 80)}`);
+    for (const [shape, entry] of shapes) console.log(`     LEAK ${shape} ×${entry.count} = ${!local && PERSONAL.test(shape) ? '(personal field: text not printed)' : short(entry.sample, 80)}`);
   };
 
   const plain = jsonRoutes.filter((route) => !route.includes(':'));
   for (const route of plain) {
+    const refused = local ? undefined : REMOTE_SKIP.find(([r]) => r.test(route));
+    if (refused) { console.log(`  ${route}  SKIPPED on a real server: ${refused[1]}`); continue; }
     const path = route === '/api/search' ? '/api/search?q=invest' : route === '/api/hq/slots' ? `/api/hq/slots?date=${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}` : route;
     try {
       const result = await ask(path);
@@ -234,6 +255,8 @@ if (!serverUp) {
     '/api/payments/:id': () => firstIds(list('/api/payments', 'payments', 'items'), 'id', 1),
   };
   for (const route of jsonRoutes.filter((entry) => entry.includes(':'))) {
+    const refused = local ? undefined : REMOTE_SKIP.find(([r]) => r.test(route));
+    if (refused) { console.log(`  ${route}  SKIPPED on a real server: ${refused[1]}`); continue; }
     const values = params[route]?.() ?? [];
     if (!values.length) { console.log(`  ${route}  NOT CHECKED (no item on this server to open)`); continue; }
     for (const value of values) {
@@ -254,6 +277,8 @@ if (!serverUp) {
   const BILINGUAL = /^\/(go|app|c\/)|^\/pay\/return$/;
   const pages = ['/pay/return?lang=en', '/pay/return', '/go?lang=en', '/go/projects?lang=en', '/app?lang=en', '/c/unknown-card?lang=en', '/legal/privacy?lang=en', '/legal/terms?lang=en', '/legal/account-deletion?lang=en'];
   for (const path of pages) {
+    // A real server is asked only for pages that look nothing up but the address itself.
+    if (!local && /^\/(go\/|c\/)/.test(path)) { console.log(`  ${path}  SKIPPED on a real server (checked on the mock)`); continue; }
     try {
       const response = await fetch(`${base}${path}`, { headers: { 'x-app-lang': 'en', accept: 'text/html' }, redirect: 'manual' });
       const html = await response.text();

@@ -807,7 +807,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   advisor.wire({ auth, requests, access, affiliate, fetchImpl });
   await app.register(requestsRoutes, { service: requests, auth, english: englishCache });
   await app.register(projectsRoutes, { service: projects, auth, access, brief, interests, ratings, publicUrl: config.PUBLIC_URL, fetchImpl, daily: dailyProject, follow: projectFollow });
-  await app.register(ratingsRoutes, { service: ratings, auth, projects });
+  // English-only sweep (2026-12-08): reviewers' names in Latin letters and their comments in English for the English app.
+  await app.register(ratingsRoutes, { service: ratings, auth, projects, english: { names: (list, lang) => names.names(list, lang), texts: (list, lang) => englishCache.textsSoon(list, lang) } });
   await app.register(interestsRoutes, { service: interests, auth });
   await app.register(discountsRoutes, { service: discounts, auth });
   await app.register(contentRoutes, { kv, auth, notifier, sync, offers: golden, englishSweep, requests });
