@@ -94,7 +94,7 @@ async function send(audience: Record<string, unknown>) {
 test('neutral + entrepreneurs + honorary: exactly those three read it, hear it and get it on WhatsApp', async () => {
   const audience = { type: 'groups', groups: ['neutral', 'entrepreneur', 'honorary'] };
   const reach = await call('POST', '/api/admin/posts/reach', { audience }, adminToken);
-  assert.deepEqual(reach.json(), { members: 3, devices: 3 }, reach.body);
+  assert.deepEqual({ members: reach.json().members, devices: reach.json().devices }, { members: 3, devices: 3 }, reach.body);
 
   const { seen } = await send(audience);
   // The installed app reads it like a category message.

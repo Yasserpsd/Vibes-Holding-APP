@@ -28,9 +28,20 @@ export type PostFollow = { rows: PostFollowRow[]; options: { id: string; label: 
 export type PostOpen = { contactId: number; name: string; persona: string; first: string; last: string; count: number };
 
 /** M251: where a message's WhatsApp notice stands; `rows` lists only the numbers it has not reached yet. */
-export type PostWhatsappRow = { to: string; contactId: number | null; state: 'sent' | 'retrying' | 'failed'; error: string | null; attempt: number; mailed: boolean; at: string; name?: string | null };
+export type PostWhatsappRow = { to: string; contactId: number | null; state: 'sent' | 'retrying' | 'failed'; /** M342: why it did not arrive, as a name the dashboard words — never Meta's own answer. */ reason?: string | null; attempt: number; mailed: boolean; at: string; name?: string | null };
 /** M269: `reached` = who the WhatsApp notice was delivered to, by name. */
-export type PostWhatsapp = { delivered: number; sent: number; retrying: number; failed: number; rows: PostWhatsappRow[]; reached?: { to: string; contactId: number | null; at: string; name?: string | null }[] };
+export type PostWhatsapp = { delivered: number; sent: number; retrying: number; failed: number; rows: PostWhatsappRow[]; reached?: { to: string; contactId: number | null; at: string; name?: string | null }[]; /** M342: accounts of the audience WhatsApp was never asked to reach, each with its reason. */ missed?: { contactId: number; name: string | null; reason: string }[] };
+/** M342: before a send or a reminder — how many accounts each channel really reaches now, and why it misses the others. Read, never typed. */
+export type ReachSkip = { reason: string; count: number };
+export type PostChannels = {
+  audience: number | null;
+  inbox: { reach: number | null; opened: number | null };
+  whatsapp: { state: 'ready' | 'off' | 'night'; send: number | null; skipped: ReachSkip[]; doubtful: number; hold: string | null };
+  push: { accounts: number; devices: number; skipped: ReachSkip[] };
+  email: { fallback: number; none: number } | null;
+};
+/** M342: the members page's chips, counted for the selection held now (one answer for the four rows). */
+export type AccountFacets = { total: number; state: Record<string, number>; persona: Record<string, number>; ends: Record<string, number>; wa: { yes: number; no: number } | null };
 
 export type Post = {
   id: string;
@@ -92,7 +103,7 @@ export type PollResults = { options: { id: string; label: string; votes: number 
 export type PostPersona = 'neutral' | 'entrepreneur' | 'investor';
 /** M273: «مدفوع» = the annual membership is active now; «لم يدفع» = never paid or expired. Alone, or narrowing one category. */
 export type PostPaid = 'paid' | 'unpaid';
-export type PostReach = { members: number | null; devices: number; /** M296: only for the «غير الموثّقين» audience; null when the registry cannot be read now. */ unverified?: PostUnverifiedCount | null };
+export type PostReach = { /** M342 */ channels?: PostChannels | null; members: number | null; devices: number; /** M296: only for the «غير الموثّقين» audience; null when the registry cannot be read now. */ unverified?: PostUnverifiedCount | null };
 /** M296: who a WhatsApp reminder for the unproven numbers would reach this minute — figures to read, never to type. */
 export type PostUnverifiedCount = { accounts: number; ready: number; held: number; unreachable: number; days: number; night: boolean; whatsapp: boolean };
 export type PostUnverifiedRun = { at: string; state: 'running' | 'done' | 'stopped'; sent: number; skipped: number; unreachable: number; failed: number };
@@ -779,6 +790,8 @@ export const api = {
   invitesConfig: (input: Partial<InvitesConfig>) => call<{ config: InvitesConfig }>('POST', '/api/admin/invites/config', input),
   /** M273: whom an audience reaches right now — accounts in the app (null: the hub did not answer) and devices with notifications. */
   postReach: (audience: PostAudience) => call<PostReach>('POST', '/api/admin/posts/reach', { audience }),
+  // M342: what «إرسال تذكير» would do now for one message, per channel — nothing is sent.
+  postRemindReach: (id: string) => call<{ opened: number; channels: PostChannels }>('GET', `/api/admin/posts/${encodeURIComponent(id)}/reach`),
   createPost: (input: PostInput) => call<{ post: Post }>('POST', '/api/admin/posts', input),
   updatePost: (id: string, input: PostInput) => call<{ post: Post }>('PUT', `/api/admin/posts/${id}`, input),
   deletePost: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/posts/${id}`),
@@ -789,6 +802,9 @@ export const api = {
   home: (days: number) => call<Home>('GET', `/api/admin/home${query({ days })}`),
   accounts: (input: Paging & { state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter; sort?: 'activity' | 'newest' }) =>
     call<AccountsResult>('GET', `/api/admin/accounts${query({ ...paging(input), state: input.state, persona: input.persona, wa: input.wa, ends: input.ends, sort: input.sort })}`),
+  // M342: every chip's number for the selection held now.
+  accountFacets: (input: { q?: string; state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter }) =>
+    call<AccountFacets>('GET', `/api/admin/accounts/facets${query({ q: input.q, state: input.state, persona: input.persona, wa: input.wa, ends: input.ends })}`),
   // M86: the members-by-category counts behind the persona buttons.
   personas: (state: 'member' | 'all') => call<Personas>('GET', `/api/admin/personas?state=${state}`),
   // M284: accounts by the country of their phone (counts only).

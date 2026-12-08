@@ -9,11 +9,13 @@ import { hubCall, type HubClient } from '../hub/types.js';
 import { langOf, type AppLang } from '../lang.js';
 import { MediaService } from '../media/service.js';
 import type { PollsService, PollView } from '../polls/service.js';
-import type { PushService } from '../push/service.js';
+import type { PersonalDevice, PushMessage, PushService } from '../push/service.js';
 import type { SyncService } from '../sync/service.js';
-import type { WaDelivery } from '../whatsapp/service.js';
+import { countSkips } from '../whatsapp/audience.js';
+import type { Refusal } from '../whatsapp/reasons.js';
+import type { WaDelivery, WhatsappService } from '../whatsapp/service.js';
 import { VERIFY_TEMPLATE, noticeTemplate } from '../whatsapp/templates.js';
-import { accountInAudience, quietHour } from '../whatsapp/tell.js';
+import { accountInAudience, planAudience, quietHour, sweepRegistry, type AudienceAccount, type AudienceSpec } from '../whatsapp/tell.js';
 import { namesHonorary, type GroupSpec } from './groups.js';
 import type { UnverifiedReminder } from '../whatsapp/unverified.js';
 import type { PostsEnglish } from './english.js';
@@ -22,7 +24,7 @@ import type { PostOpens } from './opens.js';
 import type { PostsSchedule } from './schedule.js';
 import { AlreadyPublishedError, audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, reachesHonorary, InvalidVideoError, pollClosed, postInputSchema, postMediaUrls, schedulable, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
 
-export type PostsRoutesOptions = { /** M296: the accounts whose number is unproven on WhatsApp, and the notice that reminds them. */ unverified?: UnverifiedReminder; /** M293: publishes a scheduled message at its time; the sending itself is handed to it from here. */ schedule?: PostsSchedule; /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, /** M310: or several groups */ persona: GroupSpec, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: GroupSpec; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
+export type PostsRoutesOptions = { /** M296: the accounts whose number is unproven on WhatsApp, and the notice that reminds them. */ unverified?: UnverifiedReminder; /** M293: publishes a scheduled message at its time; the sending itself is handed to it from here. */ schedule?: PostsSchedule; /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, /** M310: or several groups */ persona: GroupSpec, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M342: what the dashboard's count before a send reads of WhatsApp — never a send. */ whatsappInfo?: Pick<WhatsappService, 'enabled' | 'toldToday' | 'standing'>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: GroupSpec; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
 
 const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
@@ -121,7 +123,7 @@ export async function postViewerFor(me: Me | null, unverified?: Pick<UnverifiedR
 }
 
 /** «رسائل الإدارة»: the member's inbox feed (M29) and the dashboard's admin endpoints. */
-export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, { unverified, schedule, opens, service, auth, hub, polls, push, media, hubSync, sync, autoPush = true, english, tellMember, tellAudience, delivery, remind }) => {
+export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, { unverified, schedule, opens, service, auth, hub, polls, push, media, hubSync, sync, autoPush = true, english, tellMember, tellAudience, delivery, remind, whatsappInfo }) => {
   const requireAdmin = dashboardGuard(auth, true); // M28: moderators publish posts
   const maybeSession = optionalSession(auth);
 
@@ -184,31 +186,27 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
     const template = noticeTemplate(post);
     // M251: each member has his own ref — one shared ref let the first send answer «already sent» for the rest of the list.
     if (named.length) for (const contactId of named) tellMember?.(contactId, `post:${post.id}:${contactId}`, template);
-    else tellAudience?.(uuid, audienceFilter(audience)?.partners ?? false, audienceFilter(audience)?.persona ?? null, `post:${post.id}`, audienceFilter(audience)?.paid ?? null, template);
+    else {
+      const spec = specOf(audience, uuid);
+      tellAudience?.(uuid, spec.partners ?? false, spec.persona, `post:${post.id}`, spec.paid ?? null, template);
+    }
   };
 
   /**
    * M269: the name of every account, by id, for the WhatsApp status list. The names are the hub's (rule 2) and are
    * kept five minutes; a hub that cannot answer leaves the list with account numbers, as before.
    */
-  type AccountRow = { id: number; name: string; persona: unknown; state: unknown; honorary: unknown; partner: unknown };
+  type AccountRow = AudienceAccount & { name: string };
   let accountsCache: { at: number; rows: AccountRow[] } | null = null;
   /** M273: every account of the hub's registry (kept five minutes); `complete` is false when the hub stopped answering midway. */
   const accountRows = async (uuid: string, fresh = false): Promise<{ rows: AccountRow[]; complete: boolean }> => {
     if (!fresh && accountsCache && Date.now() - accountsCache.at < 5 * 60_000) return { rows: accountsCache.rows, complete: true };
-    const rows: AccountRow[] = [];
-    try {
-      for (let page = 1; page <= 50; page += 1) {
-        const slice = await hubCall(hub, 'admin_accounts', { uuid, q: '', state: 'all', page, per_page: 100 });
-        for (const account of slice.items) rows.push({ id: account.id, name: String(account.name ?? '').trim(), persona: account.persona, state: account.state, honorary: account.honorary, partner: account.partner });
-        if (slice.items.length === 0 || page * slice.per_page >= slice.total) break;
-      }
-      accountsCache = { at: Date.now(), rows };
-      return { rows, complete: true };
-    } catch {
-      // The list still opens: rows without a name show the account number.
-      return { rows, complete: false };
-    }
+    // M342: the same reading of the registry the WhatsApp senders make (whatsapp/tell.ts), with what a notice needs of each account.
+    const registry = await sweepRegistry(hub, uuid);
+    const rows: AccountRow[] = registry.rows.map((account) => ({ id: account.id, name: String(account.name ?? '').trim(), phone: account.phone, email: account.email, lang: account.lang, persona: account.persona, state: account.state, honorary: account.honorary, partner: account.partner }));
+    // A hub that stopped answering: the list still opens, rows without a name show the account number.
+    if (registry.complete) accountsCache = { at: Date.now(), rows };
+    return { rows, complete: registry.complete };
   };
   /**
    * M273: the accounts a payment filter names, by the hub's registry (rule 2). A device only knows the membership as it
@@ -234,6 +232,115 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
     return new Set((opens ? await opens.list(post.id) : []).map((open) => open.contactId));
   };
 
+  /**
+   * M342: which devices a message's notification is for — ONE rule, used by the send (`pushPost`) and by the count
+   * the dashboard shows before it (`channelsOf`). `done` = a reminder leaves alone whoever opened the message.
+   */
+  const deviceRule = async (audience: PostAudience, uuid: string, done: ReadonlySet<number> | null, fresh: boolean, unprovenIds?: Set<number> | null): Promise<(device: PersonalDevice) => boolean> => {
+    const named = audienceMemberIds(audience);
+    const filter = audienceFilter(audience);
+    // M273: a payment filter is judged by the hub's registry as it is this minute, not by the device's older note.
+    const fitting = await registryAccounts(uuid, filter, fresh);
+    // M296: only the accounts whose number is unproven this minute; nobody when the registry cannot be read.
+    const unproven = audience.type === 'unverified' ? ((unprovenIds !== undefined ? unprovenIds : await unverified?.ids(uuid)) ?? new Set<number>()) : null;
+    return (device) => {
+      if (filter && (fitting ? !fitting.has(device.contactId) : !fitsFilter(filter, { persona: device.persona, paid: device.member, honorary: device.honorary }))) return false;
+      if (named.length && !named.includes(device.contactId)) return false;
+      if (unproven && !unproven.has(device.contactId)) return false;
+      // M269: a reminder leaves alone whoever already opened the message (a poll: already voted).
+      if (done?.has(device.contactId)) return false;
+      return true;
+    };
+  };
+
+  /** M342: the audience as the WhatsApp senders are given it — the announcement, the reminder and their count build it here. */
+  const specOf = (audience: PostAudience, uuid: string): AudienceSpec => {
+    const filter = audienceFilter(audience);
+    return { uuid, partners: filter?.partners ?? false, persona: filter?.persona ?? null, paid: filter?.paid ?? null, members: audienceMemberIds(audience) };
+  };
+
+  /** A notification with no words: enough for the push service to read its kind (a management message) and each account's switch. */
+  const PROBE: PushMessage = { title: '', body: '', data: { type: 'post' } };
+
+  /**
+   * M342 (owner, 2026-12-08: «يكون في تحديد فعلي للرقم الحقيقي اللي هرسله»): before a send or a reminder, how many
+   * accounts of the audience each channel really reaches now, and why it misses the others. Nothing is sent. WhatsApp
+   * is the senders' own plan (`planAudience`), the notification the senders' own rule (`deviceRule`): the figures
+   * are the send's, counted a moment earlier. E-mail is no channel of its own — it stands in for a WhatsApp notice
+   * Meta kept holding (M251), so it is counted over the accounts WhatsApp leaves to.
+   */
+  const channelsOf = async (audience: PostAudience, uuid: string, reminder: { done: ReadonlySet<number> } | null) => {
+    const now = Date.now();
+    const enabled = whatsappInfo?.enabled === true;
+    const standing = enabled && whatsappInfo ? await whatsappInfo.standing(now) : { refused: new Map<string, Refusal>(), hold: null };
+    let people: { id: number }[] | null = null;
+    let whatsapp: { state: 'ready' | 'off' | 'night'; send: number | null; skipped: { reason: string; count: number }[]; doubtful: number; hold: Refusal | null };
+    let email: { fallback: number; none: number } | null = null;
+    let unprovenIds: Set<number> | null | undefined;
+    if (audience.type === 'unverified') {
+      // M296: the reminder for the unproven numbers keeps its own rule (one notice a week per number) and its own count.
+      unprovenIds = (await unverified?.ids(uuid)) ?? null;
+      const count = unverified ? await unverified.count(uuid, now) : null;
+      people = unprovenIds ? [...unprovenIds].map((id) => ({ id })) : null;
+      whatsapp = {
+        state: !count?.whatsapp ? 'off' : count.night ? 'night' : 'ready',
+        send: count?.ready ?? null,
+        skipped: count ? [{ reason: 'reminded_week', count: count.held }, { reason: 'unreachable', count: count.unreachable }].filter((entry) => entry.count > 0) : [],
+        doubtful: 0,
+        hold: standing.hold,
+      };
+    } else {
+      const plan = await planAudience(
+        { hub, whatsapp: whatsappInfo, registry: async (id) => ({ ...(await accountRows(id)), error: null }) },
+        { ...specOf(audience, uuid), mode: reminder ? 'remind' : 'announce', done: reminder?.done, now },
+      );
+      const missing = plan.seen - plan.audience.length;
+      people = plan.complete ? plan.audience : null;
+      whatsapp = {
+        state: !enabled ? 'off' : reminder && quietHour(now) ? 'night' : 'ready',
+        send: plan.complete ? plan.send.length : null,
+        // A named member the registry no longer holds is said too.
+        skipped: plan.complete ? [...countSkips(plan.skipped), ...(audienceMemberIds(audience).length && missing > 0 ? [{ reason: 'gone', count: missing }] : [])] : [],
+        doubtful: plan.send.filter((target) => standing.refused.get(target.phone) === 'not_on_whatsapp').length,
+        hold: standing.hold,
+      };
+      if (plan.complete) {
+        const mailed = plan.send.filter((target) => String(target.person.email ?? '').trim() !== '').length;
+        email = { fallback: mailed, none: plan.send.length - mailed };
+      }
+    }
+    const wanted = await deviceRule(audience, uuid, reminder?.done ?? null, false, unprovenIds);
+    const heard = await push.previewPersonal((device) => (wanted(device) ? PROBE : null), reachesHonorary(audience));
+    const missed = { opened: 0, silenced: 0, no_device: 0 };
+    for (const { id } of people ?? []) {
+      if (heard.accounts.has(id)) continue;
+      missed[reminder?.done.has(id) ? 'opened' : heard.silenced.has(id) ? 'silenced' : 'no_device'] += 1;
+    }
+    return {
+      /** The accounts of the audience as the hub's registry holds them now; null when it cannot be read. */
+      audience: people ? people.length : null,
+      inbox: { reach: people ? people.length : null, opened: reminder && people ? people.filter(({ id }) => reminder.done.has(id)).length : null },
+      whatsapp,
+      push: { accounts: heard.accounts.size, devices: heard.devices, skipped: people ? (['opened', 'silenced', 'no_device'] as const).map((reason) => ({ reason, count: missed[reason] })).filter((entry) => entry.count > 0) : [] },
+      email,
+    };
+  };
+
+  /**
+   * M342: the accounts of a message's audience WhatsApp was never asked to reach, each with its reason — only the
+   * reasons that stay true whatever the message log still holds (no number, a number that cannot be dialled, a number
+   * another account of the same send holds). Empty for the unproven numbers (their own sender counts them).
+   */
+  const missedOf = async (post: Post, uuid: string, told: ReadonlySet<number>) => {
+    const audience = audienceOf(post);
+    if (audience.type === 'unverified') return [];
+    const plan = await planAudience({ hub, registry: async (id) => ({ ...(await accountRows(id)), error: null }) }, { ...specOf(audience, uuid), mode: 'announce' });
+    if (!plan.complete) return [];
+    return plan.skipped
+      .filter(({ person, reason }) => (reason === 'no_phone' || reason === 'bad_phone' || reason === 'same_phone') && !told.has(person.id))
+      .map(({ person, reason }) => ({ contactId: person.id, name: String(person.name ?? '').trim() || null, reason }));
+  };
+
   /** One notification to exactly the post's audience. Only a delivered one is recorded on the post. */
   const pushPost = async (post: Post, uuid: string, reminder: { done: ReadonlySet<number>; titled: boolean } | null = null) => {
     // M180: an English app hears the message in English (the stored English; the Arabic only until it exists).
@@ -253,21 +360,9 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       };
     };
     const audience = audienceOf(post);
-    const named = audienceMemberIds(audience);
-    const filter = audienceFilter(audience);
-    // M273: a payment filter is judged by the hub's registry as it is this minute, not by the device's older note.
-    const fitting = await registryAccounts(uuid, filter, true);
-    // M296: only the accounts whose number is unproven this minute; nobody when the registry cannot be read.
-    const unproven = audience.type === 'unverified' ? ((await unverified?.ids(uuid)) ?? new Set<number>()) : null;
+    const wanted = await deviceRule(audience, uuid, reminder?.done ?? null, true);
     // M232: every device hears its own wording; honorary members' devices are left out by the push service itself.
-    const outcome = await push.broadcastPersonal((device) => {
-      if (filter && (fitting ? !fitting.has(device.contactId) : !fitsFilter(filter, { persona: device.persona, paid: device.member, honorary: device.honorary }))) return null;
-      if (named.length && !named.includes(device.contactId)) return null;
-      if (unproven && !unproven.has(device.contactId)) return null;
-      // M269: a reminder leaves alone whoever already opened the message (a poll: already voted).
-      if (reminder?.done.has(device.contactId)) return null;
-      return messageIn(device.lang === 'en' ? 'en' : 'ar', device.name, device.nameEn);
-    }, reachesHonorary(audience));
+    const outcome = await push.broadcastPersonal((device) => (wanted(device) ? messageIn(device.lang === 'en' ? 'en' : 'ar', device.name, device.nameEn) : null), reachesHonorary(audience));
     if (outcome.sent > 0) await service.markNotified(post.id);
     return outcome;
   };
@@ -387,7 +482,11 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       // M269 (owner: «يظهر اسم الشخص اعرف مين وصله علي واتس اب»): every row carries the account's name, the delivered ones too.
       const names = whatsapp && whatsapp.rows.length + whatsapp.reached.length > 0 ? await accountNames(admin.session.uuid) : new Map<number, string>();
       const named = <T extends { contactId: number | null }>(row: T) => ({ ...row, name: (row.contactId !== null && names.get(row.contactId)) || null });
-      return { opens: opens ? await opens.list(post.id) : [], whatsapp: whatsapp ? { ...whatsapp, rows: whatsapp.rows.map(named), reached: whatsapp.reached.map(named) } : null };
+      // M342: each row says WHY in a name the dashboard words (`reason`); Meta's own answer stays on the server.
+      const worded = whatsapp ? whatsapp.rows.map(({ error: _meta, ...row }) => named(row)) : [];
+      const told = new Set<number>(whatsapp ? [...whatsapp.rows, ...whatsapp.reached].flatMap((row) => (row.contactId === null ? [] : [row.contactId])) : []);
+      const missed = whatsapp && told.size > 0 ? await missedOf(post, admin.session.uuid, told).catch(() => []) : [];
+      return { opens: opens ? await opens.list(post.id) : [], whatsapp: whatsapp ? { ...whatsapp, rows: worded, reached: whatsapp.reached.map(named), missed } : null };
     }),
   );
 
@@ -588,7 +687,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       if (unprovenPost && unverified?.state() === 'night') return reply.code(400).send(UNVERIFIED_NIGHT);
       if (unprovenPost && unverified?.state() === 'running') return reply.code(409).send(UNVERIFIED_RUNNING);
       const devices = await audienceDevices(post, admin.session.uuid, true);
-      const whatsapp = unprovenPost ? (unverified?.start({ uuid: admin.session.uuid, postId: post.id, template: UNVERIFIED_TEMPLATE }) ?? 'off') : remind ? remind({ uuid: admin.session.uuid, partners: audienceFilter(audience)?.partners ?? false, persona: audienceFilter(audience)?.persona ?? null, paid: audienceFilter(audience)?.paid ?? null, members: audienceMemberIds(audience), done, ref: `post:${post.id}`, template: noticeTemplate(post) }) : 'off';
+      const whatsapp = unprovenPost ? (unverified?.start({ uuid: admin.session.uuid, postId: post.id, template: UNVERIFIED_TEMPLATE }) ?? 'off') : remind ? remind({ ...specOf(audience, admin.session.uuid), partners: specOf(audience, admin.session.uuid).partners ?? false, members: audienceMemberIds(audience), done, ref: `post:${post.id}`, template: noticeTemplate(post) }) : 'off';
       // M29: the notification goes exactly where the message goes. No registered device in the
       // audience means nobody would receive it: say so instead of reporting a sent notification.
       if (devices === 0 && whatsapp !== 'started') {
@@ -616,15 +715,39 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       const audience = input.audience;
       if (admin.level !== 'admin' && audience.type !== 'all') return reply.code(403).send(MODERATOR_TARGETED);
       const devices = await audienceDevices({ audience }, admin.session.uuid);
-      if (audience.type === 'member' || audience.type === 'members') return { members: audienceMemberIds(audience).length, devices };
+      // M342: each channel's real reach; a count that cannot be made leaves the older figures alone.
+      const channels = await channelsOf(audience, admin.session.uuid, null).catch((error: unknown) => {
+        request.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'audience channels not counted');
+        return null;
+      });
+      if (audience.type === 'member' || audience.type === 'members') return { members: audienceMemberIds(audience).length, devices, channels };
       // M296: the reminder's own figures — how many numbers a WhatsApp notice would reach now, and who is left alone.
       if (audience.type === 'unverified') {
         const count = unverified ? await unverified.count(admin.session.uuid) : null;
-        return { members: count?.accounts ?? null, devices, unverified: count };
+        return { members: count?.accounts ?? null, devices, unverified: count, channels };
       }
       const filter = audienceFilter(audience);
       const { rows, complete } = await accountRows(admin.session.uuid);
-      return { members: complete ? rows.filter((row) => accountInAudience(row, filter?.persona ?? null, filter?.paid ?? null, filter?.partners ?? false)).length : null, devices };
+      return { members: complete ? rows.filter((row) => accountInAudience(row, filter?.persona ?? null, filter?.paid ?? null, filter?.partners ?? false)).length : null, devices, channels };
+    }),
+  );
+
+  /**
+   * M342 (owner: «لما ادوس تذكير يظهرلي ايه السبب اللي مش بيخلي ناس كتير تستلم التذكير»): what «إرسال تذكير» would do
+   * NOW for one published message — per channel, who it reaches and why it leaves the others. Sends nothing.
+   */
+  app.get(
+    '/api/admin/posts/:id/reach',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      const post = await service.get(params.id);
+      if (!post) return reply.code(404).send(NOT_FOUND);
+      if (admin.level !== 'admin' && audienceOf(post).type !== 'all') return reply.code(403).send(MODERATOR_TARGETED);
+      const done = await doneWith(post);
+      return { opened: done.size, channels: await channelsOf(audienceOf(post), admin.session.uuid, { done }) };
     }),
   );
 

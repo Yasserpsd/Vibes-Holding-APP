@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { api, type Post, type PostAudience, type PostKind, type PostFollow, type PostFollowRow, type PostSchedule, type PostWhatsapp, type PostWhatsappRow } from '../api';
+import { api, type Post, type PostAudience, type PostChannels, type PostKind, type PostFollow, type PostFollowRow, type PostSchedule, type PostWhatsapp, type PostWhatsappRow } from '../api';
 import { formatDateTime, formatEventDate, formatNumber } from '../format';
 import { paidLabel, personaLabel, PostEditor, unverifiedConfirm } from '../PostEditor';
-import { Async, messageOf, Pill, SectionHead, sessionOver, useLoad, useShell } from '../ui';
+import { Async, messageOf, Pill, SectionHead, sessionOver, Sheet, useLoad, useShell } from '../ui';
+import { ChannelReach, composeTaken, composeWaiting, refusalText } from './Reach';
 import { Visitors } from './Visitors';
 
 const audienceOf = (post: Post): PostAudience => post.audience ?? { type: 'all' };
@@ -350,14 +351,22 @@ function WhatsappDelivery({ post }: { post: Post }) {
     row.name || (row.contactId !== null && names.get(row.contactId)) || (row.contactId !== null ? `حساب رقم ${row.contactId}` : `+${row.to}`);
   const reached = data?.reached ?? [];
   const total = data ? data.delivered + data.sent + data.retrying + data.failed : 0;
-  const stateText = (row: PostWhatsappRow) =>
+  // M342 (owner: «يظهرلي ايه السبب اللي مش بيخلي ناس كتير تستلم»): whoever did not get it, grouped by the reason —
+  // each reason with its count, its members behind it. Meta's own answer never reaches this screen.
+  const groupOf = (row: PostWhatsappRow) =>
     row.state === 'sent'
       ? 'في الطريق، لم يؤكد واتساب وصولها بعد'
       : row.state === 'retrying'
         ? 'حجبها واتساب مؤقتًا عن هذا الرقم، وتُعاد المحاولة تلقائيًا'
-        : row.mailed
-          ? 'لم تصل على واتساب، فأُرسلت إلى بريده الإلكتروني'
-          : 'لم تصل على واتساب';
+        : refusalText(row.reason);
+  type Line = { key: string; contactId: number | null; label: string; note: string };
+  const groups = new Map<string, Line[]>();
+  const put = (group: string, line: Line) => groups.set(group, [...(groups.get(group) ?? []), line]);
+  for (const row of data?.rows ?? []) put(groupOf(row), { key: `${row.to}-${row.at}`, contactId: row.contactId, label: labelOf(row), note: row.mailed ? `أُرسلت إلى بريده الإلكتروني بدلًا منها · ${formatDateTime(row.at)}` : formatDateTime(row.at) });
+  for (const row of data?.missed ?? []) put(refusalText(row.reason), { key: `missed-${row.contactId}`, contactId: row.contactId, label: row.name || `حساب رقم ${row.contactId}`, note: 'لم تُرسل إليه رسالة واتساب' });
+  // «أسباب أخرى» closes the list, whatever its size.
+  const reasons = [...groups].sort((a, b) => Number(a[0] === refusalText('other')) - Number(b[0] === refusalText('other')) || b[1].length - a[1].length);
+  const missedCount = data?.missed?.length ?? 0;
   // M278: a number tile next to «فتحوا»; its list unfolds under the tiles.
   return (
     <>
@@ -380,24 +389,36 @@ function WhatsappDelivery({ post }: { post: Post }) {
               data.sent ? `في الطريق: ${formatNumber(data.sent)}` : '',
               data.retrying ? `تُعاد المحاولة: ${formatNumber(data.retrying)}` : '',
               data.failed ? `لم تصل: ${formatNumber(data.failed)}` : '',
+              missedCount ? `لم تُرسل إليهم: ${formatNumber(missedCount)}` : '',
             ]
               .filter(Boolean)
               .join(' · ')}
           </p>
-          <ul className="list">
-            {data.rows.map((row) => (
-              <li key={`${row.to}-${row.at}`}>
-                <button type="button" className="list-row" disabled={row.contactId === null} onClick={() => (row.contactId === null ? undefined : openMember(row.contactId))}>
-                  <span className="list-main">
-                    <strong dir="auto">{labelOf(row)}</strong>
-                    <span className="muted">
-                      {`${stateText(row)} · ${formatDateTime(row.at)}`}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {reasons.length > 0 ? (
+            <div className="reason-list">
+              <p className="muted">لماذا لم تصل؟ اضغط على السبب لعرض أصحابه.</p>
+              {reasons.map(([reason, lines]) => (
+                <details key={reason} className="reason-fold">
+                  <summary>
+                    <span>{reason}</span>
+                    <b className="num">{formatNumber(lines.length)}</b>
+                  </summary>
+                  <ul className="list">
+                    {lines.map((line) => (
+                      <li key={line.key}>
+                        <button type="button" className="list-row" disabled={line.contactId === null} onClick={() => (line.contactId === null ? undefined : openMember(line.contactId))}>
+                          <span className="list-main">
+                            <strong dir="auto">{line.label}</strong>
+                            <span className="muted">{line.note}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          ) : null}
           {reached.length > 0 ? (
             <>
               <button type="button" className="link" onClick={() => setShowReached(!showReached)} aria-expanded={showReached}>
@@ -431,7 +452,12 @@ function WhatsappDelivery({ post }: { post: Post }) {
 export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) => void; isAdmin: boolean }) {
   const { signOut, notify } = useShell();
   const state = useLoad(() => api.posts(), []);
-  const [editing, setEditing] = useState<Post | 'new' | null>(null);
+  // M342: «راسل هذا الاختيار» on the members page opens a new message with that selection's audience.
+  const [startAudience] = useState<PostAudience | null>(() => (isAdmin ? composeWaiting() : null));
+  const [editing, setEditing] = useState<Post | 'new' | null>(() => (isAdmin && composeWaiting() ? 'new' : null));
+  useEffect(() => composeTaken(), []);
+  // M342: «إرسال تذكير» first shows whom it reaches now on every channel, and why it leaves the others.
+  const [reminding, setReminding] = useState<{ post: Post; target: string; channels: PostChannels | null; error: string | null } | null>(null);
   // The saved post replaces its row at once: a second edit must never start from the older copy,
   // because saving that copy would make the server remove the files uploaded in between.
   const [saved, setSaved] = useState<Post[]>([]);
@@ -532,13 +558,20 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
     // M296: a second press for the unproven numbers shows the same figures as the first, and asks.
     if (audience.type === 'unverified') return void remindUnverified(post);
     const target = audience.type === 'all' ? 'جميع الأعضاء' : audience.type === 'persona' ? `فئة ${personaLabel(audience.persona)}${audience.paid ? ` (${paidLabel(audience.paid)})` : ''}` : audience.type === 'groups' ? `فئات ${audience.groups.map(personaLabel).join('، ')}${audience.paid ? ` (${paidLabel(audience.paid)})` : ''}` : audience.type === 'paid' ? `كل من حالته «${paidLabel(audience.paid)}»` : audience.type === 'partners' ? 'شركاء النجاح' : audience.type === 'member' ? `العضو ${audience.name || `#${audience.contactId}`}` : `الأعضاء المحددين (${audience.members.length})`;
-    const who = post.kind === 'poll' ? 'لمن لم يصوّت بعد' : 'لمن لم يفتح الرسالة بعد';
-    const lines = [
-      `إرسال تذكير بهذا المنشور إلى ${target}؟`,
-      `يذهب التذكير ${who} فقط: إشعار على التطبيق، ورسالة واتساب.`,
-      'واتساب: رسالة واحدة في اليوم لكل رقم، ولا يُرسل ليلًا (من 10 مساءً إلى 8 صباحًا).',
-    ];
-    if (!window.confirm(lines.join('\n'))) return;
+    // M342: the figures of this very reminder, read from the server before anything leaves; the owner confirms on them.
+    setReminding({ post, target, channels: null, error: null });
+    try {
+      const { channels } = await api.postRemindReach(post.id);
+      setReminding((now) => (now?.post.id === post.id ? { ...now, channels } : now));
+    } catch (failure) {
+      if (sessionOver(failure)) return signOut();
+      setReminding((now) => (now?.post.id === post.id ? { ...now, error: messageOf(failure) } : now));
+    }
+  }
+
+  /** The reminder itself, after the owner read its figures and said yes. */
+  async function sendReminder(post: Post) {
+    setReminding(null);
     setBusyId(post.id);
     try {
       const result = await api.notifyPost(post.id);
@@ -556,6 +589,7 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
   if (editing) {
     return (
       <PostEditor
+        startAudience={editing === 'new' ? startAudience : null}
         isAdmin={isAdmin}
         post={editing === 'new' ? null : editing}
         onClose={(post) => {
@@ -571,6 +605,21 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
 
   return (
     <>
+      {reminding ? (
+        <Sheet title={reminding.post.kind === 'poll' ? 'تذكير من لم يصوّت' : 'تذكير من لم يفتح'} onClose={() => setReminding(null)} wide>
+          <div className="stack">
+            <p>{`تذكير بهذا المنشور إلى ${reminding.target}: إشعار على التطبيق ورسالة واتساب، ${reminding.post.kind === 'poll' ? 'لمن لم يصوّت بعد' : 'لمن لم يفتح الرسالة بعد'} فقط.`}</p>
+            {reminding.error ? <p className="error" role="alert">{reminding.error}</p> : null}
+            {!reminding.channels && !reminding.error ? <p className="muted" aria-live="polite">جارٍ حساب من يصله التذكير الآن…</p> : null}
+            {reminding.channels ? <ChannelReach channels={reminding.channels} remind /> : null}
+            <p className="muted">واتساب: رسالة واحدة في اليوم لكل رقم، ولا يُرسل ليلًا (من 10 مساءً إلى 8 صباحًا). الرسائل تُحتسب على حساب واتساب، ولا يمكن التراجع بعد الإرسال.</p>
+            <div className="sheet-actions">
+              <button type="button" onClick={() => setReminding(null)}>إلغاء</button>
+              <button className="primary" type="button" disabled={!reminding.channels} onClick={() => void sendReminder(reminding.post)}>إرسال التذكير الآن</button>
+            </div>
+          </div>
+        </Sheet>
+      ) : null}
       <SectionHead title="أدوات التواصل" hint={state.data ? `الأجهزة المسجلة للإشعارات: ${formatNumber(devices)}` : undefined} onReload={state.reload} busy={state.loading}>
         <button className="primary" type="button" onClick={() => setEditing('new')}>أداة جديدة</button>
       </SectionHead>

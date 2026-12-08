@@ -128,7 +128,9 @@ const press = (id: string) => send('POST', `/api/admin/posts/${id}/notify`, unde
 const count = async () => {
   const reach = await send('POST', '/api/admin/posts/reach', { audience: { type: 'unverified' } }, adminToken);
   assert.equal(reach.statusCode, 200, reach.body);
-  return reach.json() as { members: number | null; devices: number; unverified: { accounts: number; ready: number; held: number; unreachable: number; days: number; night: boolean; whatsapp: boolean } | null };
+  // M342: the answer also carries each channel's reach (m342.membersLive.test.ts); these are the reminder's own figures.
+  const { channels: _channels, ...figures } = reach.json() as { channels: unknown; members: number | null; devices: number; unverified: { accounts: number; ready: number; held: number; unreachable: number; days: number; night: boolean; whatsapp: boolean } | null };
+  return figures;
 };
 /** The reminder notices (never the sign-in codes) that left for a number. */
 const noticesTo = (to: string) => whatsapp.filter((entry) => entry.to === to && entry.template !== 'club_login_code');

@@ -94,6 +94,18 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
     }),
   );
 
+  // M342: every chip's number for the selection the owner holds now — one call for the four rows.
+  app.get(
+    '/api/admin/accounts/facets',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const query = parse(accountsSchema, request.query, reply);
+      if (!query) return;
+      return service.facets(admin, { q: query.q, state: query.state, persona: query.persona, ends: query.ends, wa: query.wa });
+    }),
+  );
+
   // M86: «كام مستثمر وكام رائد أعمال وكام محايد» — the counts behind the members screen's category buttons.
   app.get(
     '/api/admin/personas',

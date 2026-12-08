@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api, ApiError, uploadFile, type Post, type PostAudience, type PostEvent, type PostInput, type PostKind, type PostNotice, MAX_AUDIENCE_MEMBERS, type PostLink, type PostMember, type PostGroup, type PostPaid, type PostPersona, type PostPollInput, type PostUnverifiedCount, type PostReach, type PostVideo, type UploadConfig, type Uploaded, type UploadKind } from './api';
 import { formatNumber } from './format';
+import { ChannelReach } from './sections/Reach';
 import { capturePoster, DEFAULT_UPLOAD_CONFIG, fileProblem, megabytes, typedFile, typeNames } from './media';
 
-type Props = { post: Post | null; isAdmin: boolean; onClose: (saved: Post | null) => void };
+type Props = { post: Post | null; isAdmin: boolean; onClose: (saved: Post | null) => void; /** M342: a new message opened from the members page starts with that selection's audience. */ startAudience?: PostAudience | null };
 
 /** The club's three categories, in the owner's order and wording. */
 export const PERSONA_LABELS: { key: PostPersona; label: string }[] = [
@@ -113,6 +114,8 @@ function AudienceReach({ audience }: { audience: PostAudience }) {
   if (!reach) return null;
   const devices = `الأجهزة التي يصلها الإشعار: ${formatNumber(reach.devices)}`;
   if (reach.members === 0) return <p className="reach warn" aria-live="polite">لا يوجد أحد في هذا الاختيار الآن.</p>;
+  // M342: each channel's real reach, with the reason for whoever it leaves out — the send's own plan, counted now.
+  if (reach.channels) return <div aria-live="polite"><ChannelReach channels={reach.channels} /></div>;
   return <p className="reach" aria-live="polite">{reach.members === null ? devices : `الحسابات التي تصلها الرسالة: ${formatNumber(reach.members)} · ${devices}`}</p>;
 }
 /** One row of the progress list. A failed row stays, with the reason, until the owner hides it. */
@@ -288,7 +291,7 @@ function MemberPicker({ chosen, onChange }: { chosen: PostMember[]; onChange: (m
 }
 
 /** New post or edit. Images and one video are picked from the device and uploaded; an image link and a YouTube link stay possible. */
-export function PostEditor({ post, isAdmin, onClose }: Props) {
+export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
   const [title, setTitle] = useState(post?.title ?? '');
   const [body, setBody] = useState(post?.body ?? '');
   // M43: the post's English — AI writes it at save; a hand edit here wins for good.
@@ -312,7 +315,7 @@ export function PostEditor({ post, isAdmin, onClose }: Props) {
   const [linkTo, setLinkTo] = useState<string>(post?.linkTo ?? '');
   // M29: who reads the message — everyone, one category, or one member. Only admins retarget.
   const [audience, setAudience] = useState<PostAudience>(() => {
-    const saved = post?.audience ?? { type: 'all' };
+    const saved = post?.audience ?? startAudience ?? { type: 'all' };
     // M238: a message saved for one member opens as a list of one, so more members can be added.
     return saved.type === 'member' ? { type: 'members', members: [{ contactId: saved.contactId, name: saved.name }] } : saved;
   });

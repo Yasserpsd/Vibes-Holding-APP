@@ -1,3 +1,4 @@
+import { ACCOUNT_WIDE, refusalOf, type Refusal } from './reasons.js';
 import { randomUUID } from 'node:crypto';
 
 import type { FastifyBaseLogger } from 'fastify';
@@ -61,7 +62,7 @@ const accountOfRef = (ref: string | null): number | null => {
   return Number.isInteger(last) && last > 0 ? last : null;
 };
 
-export type WaDeliveryRow = { to: string; contactId: number | null; state: 'delivered' | 'sent' | 'retrying' | 'failed'; error: string | null; attempt: number; mailed: boolean; at: string };
+export type WaDeliveryRow = { to: string; contactId: number | null; state: 'delivered' | 'sent' | 'retrying' | 'failed'; error: string | null; /** M342: why it did not arrive, as a name the dashboard words (null while it is on its way). */ reason: Refusal | null; attempt: number; mailed: boolean; at: string };
 /** M269: `reached` lists the numbers the notice was delivered to (the owner: «اعرف مين وصله علي واتس اب»); `rows` stays the ones it did not reach yet. */
 export type WaDelivery = { delivered: number; sent: number; retrying: number; failed: number; rows: WaDeliveryRow[]; reached: { to: string; contactId: number | null; at: string }[] };
 
@@ -534,9 +535,28 @@ export class WhatsappService {
           : RETRY_KINDS.has(kind) && refusedByMeta(record) && !record.closed && attempt < RETRY_DELAYS_MS.length ? 'retrying' : 'failed';
       out[state] += 1;
       if (state === 'delivered') out.reached.push({ to: record.to, contactId: accountOfRef(record.ref), at: record.updatedAt });
-      else out.rows.push({ to: record.to, contactId: accountOfRef(record.ref), state, error: record.error, attempt, mailed: record.mailed === true, at: record.updatedAt });
+      else out.rows.push({ to: record.to, contactId: accountOfRef(record.ref), state, error: record.error, reason: state === 'sent' ? null : refusalOf(record.error), attempt, mailed: record.mailed === true, at: record.updatedAt });
     }
     return out;
+  }
+
+  /**
+   * M342: what the message log says before a send — the numbers whose NEWEST message Meta refused (and why), and
+   * whether the newest message of the last day was refused for a reason that stops every message of the account
+   * (an unpaid balance, a restricted account). A count for the dashboard: the senders do not read it.
+   */
+  async standing(now = (this.deps.now ?? Date.now)()): Promise<{ refused: Map<string, Refusal>; hold: Refusal | null }> {
+    const newest = new Map<string, WaRecord>();
+    let last: WaRecord | null = null;
+    for (const record of await this.records()) {
+      if (record.kind === 'inbound') continue;
+      newest.set(record.to, record);
+      last = record;
+    }
+    const refused = new Map<string, Refusal>();
+    for (const [to, record] of newest) if (record.status === 'failed') refused.set(to, refusalOf(record.error));
+    const reason = last && last.status === 'failed' && now - Date.parse(last.updatedAt) < 24 * 3_600_000 ? refusalOf(last.error) : null;
+    return { refused, hold: reason && ACCOUNT_WIDE.has(reason) ? reason : null };
   }
 
   /**

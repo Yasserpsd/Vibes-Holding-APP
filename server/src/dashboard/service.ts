@@ -155,6 +155,55 @@ export function accountMatches(account: HubAccount, persona = 'all', ends = 'all
   return true;
 }
 
+/**
+ * M342 (owner, 2026-12-08: «لما اضغط محايد لم يدفع يظهرلي العدد الفعلي… الأرقام دي تتغير حسب الخانة اللي انا مختارها»):
+ * the members page as four rows of chips. `inState` is the rule of one chip of «حالة الحساب» — the same people the list
+ * shows under it (`accounts` below).
+ */
+export type AccountsView = { state: string; persona: string; wa: string; ends: string };
+export const VIEW_STATES = ['all', 'registered', 'member', 'honorary', 'unpaid', 'expired', 'publisher', 'admin', 'lead'] as const;
+export const VIEW_PERSONAS = ['all', 'neutral', 'entrepreneur', 'investor', 'partners'] as const;
+export const VIEW_ENDS = ['all', '7', '30'] as const;
+
+export function inState(account: HubAccount, state: string): boolean {
+  if (account.state === 'pending') return false;
+  if (state === 'all' || state === 'registered') return account.state !== 'lead';
+  if (state === 'member') return isPaidMember(account);
+  if (state === 'honorary') return account.state === 'member' && account.honorary === 1;
+  if (state === 'admin' || state === 'publisher') return account.role === state && account.state !== 'lead';
+  return account.state === state;
+}
+
+const inWa = (account: HubAccount, wa: string): boolean => wa === 'all' || (account.phone_verified === 1) === (wa === 'yes');
+
+export type AccountFacets = {
+  /** The size of the exact selection: every row's chip applied. */
+  total: number;
+  /** Per row, the number each chip would show if it were tapped now: the OTHER rows' choices applied, this row's own left open. */
+  state: Record<string, number>;
+  persona: Record<string, number>;
+  ends: Record<string, number>;
+  /** Null on a hub that does not say which numbers are proven on WhatsApp (before 2.28.4). */
+  wa: { yes: number; no: number } | null;
+};
+
+/** M342: every chip's number for the current selection, from one list of accounts. Pure: the same list, the same numbers. */
+export function facetCounts(accounts: readonly HubAccount[], view: AccountsView): AccountFacets {
+  const rows = accounts.filter((account) => account.state !== 'pending');
+  const fits = (account: HubAccount, part: Partial<AccountsView>): boolean => {
+    const at = { ...view, ...part };
+    return inState(account, at.state) && accountMatches(account, at.persona, at.ends) && inWa(account, at.wa);
+  };
+  const count = (part: Partial<AccountsView>): number => rows.reduce((sum, account) => sum + (fits(account, part) ? 1 : 0), 0);
+  return {
+    total: count({}),
+    state: Object.fromEntries(VIEW_STATES.map((state) => [state, count({ state })])),
+    persona: Object.fromEntries(VIEW_PERSONAS.map((persona) => [persona, count({ persona })])),
+    ends: Object.fromEntries(VIEW_ENDS.map((ends) => [ends, count({ ends })])),
+    wa: rows.some((account) => account.phone_verified !== undefined) ? { yes: count({ wa: 'yes' }), no: count({ wa: 'no' }) } : null,
+  };
+}
+
 export function toPbMember(account:Pick<HubAccount, 'id' | 'member_end' | 'member_days' | 'honorary' | 'honorary_since' | 'name' | 'email' | 'phone'>): PbMember {
   // M205: the honorary member's Projects Bank year (membership/honorary.ts).
   return { contact_id: account.id, ...pbPeriodOf(account), name: account.name, email: account.email, phone: account.phone };
@@ -364,14 +413,17 @@ export class DashboardService {
       // capped at 1000 like `personas()`), keeps the chosen category (and the memberships ending soon) and pages the match locally.
       const matched: HubAccount[] = [];
       let counts: Record<string, number> = {};
-      for (let page = 1; page <= 10; page += 1) {
+      // M342: the whole registry (it stopped at the first 1000 accounts, so a chip's number and its list could disagree).
+      for (let page = 1; page <= 200; page += 1) {
         const slice = await this.hub(admin, 'admin_accounts', { q: query.q, state: hubState, page, per_page: 100, ...wa });
         counts = slice.counts;
         matched.push(...slice.items.filter(kept));
-        if (page * 100 >= slice.total) break;
+        if (!slice.items.length || page * 100 >= slice.total) break;
       }
+      // M230: one row per account, whatever the sweep saw.
+      const unique = [...new Map(matched.map((account) => [account.id, account])).values()];
       const start = (query.page - 1) * query.perPage;
-      result = { ok: true, total: matched.length, page: query.page, per_page: query.perPage, items: matched.slice(start, start + query.perPage), counts };
+      result = { ok: true, total: unique.length, page: query.page, per_page: query.perPage, items: unique.slice(start, start + query.perPage), counts };
     } else {
       const page = await this.hub(admin, 'admin_accounts', { q: query.q, state: query.state, page: query.page, per_page: query.perPage, ...wa });
       const items = page.items.filter((account) => account.state !== 'pending');
@@ -476,6 +528,23 @@ export class DashboardService {
       if (!result.items.length || page * 100 >= result.total) break;
     }
     return counts;
+  }
+
+  /**
+   * M342: the numbers of the members page's chips for one selection — ONE answer for all four rows, from one sweep of
+   * the registry (the hub's pages are kept 45 seconds, so a second chip answers from memory). The leads are a list of
+   * their own at the hub, read beside the accounts.
+   */
+  async facets(admin: AdminActor, query: AccountsView & { q: string }): Promise<AccountFacets> {
+    const rows: HubAccount[] = [];
+    for (const state of ['all', 'lead']) {
+      for (let page = 1; page <= 200; page += 1) {
+        const slice = await this.hub(admin, 'admin_accounts', { q: query.q, state, page, per_page: 100 });
+        rows.push(...slice.items);
+        if (!slice.items.length || page * 100 >= slice.total) break;
+      }
+    }
+    return facetCounts([...new Map(rows.map((account) => [account.id, account])).values()], query);
   }
 
   /** M284: every registered account (sweep like the newest-first list, pending dropped, one row per id — M230). */

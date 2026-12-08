@@ -51,6 +51,9 @@ export type PushToken = {
  * service then holds it for his devices. Absent = read from `data.type`. It never travels to the phone.
  */
 export type PushMessage = { title: string; body: string; data?: Record<string, string>; kind?: PushKind };
+/** One registered device as a personal broadcast sees it. */
+export type PersonalDevice = { contactId: number; persona: string | null; lang: AppLang | null; name: string | null; nameEn: string | null; member: boolean | null; /** M310 */ honorary: boolean };
+
 /** M297: `held` = devices skipped because their account silenced the kind (absent when none). */
 export type PushOutcome = { sent: number; failed: number; dropped: number; held?: number };
 
@@ -367,16 +370,35 @@ export class PushService {
    * a hundred members with a hundred names are still one request. Honorary members' devices stay out.
    */
   async broadcastPersonal(
-    choose: (device: { contactId: number; persona: string | null; lang: AppLang | null; name: string | null; nameEn: string | null; member: boolean | null; /** M310 */ honorary: boolean }) => PushMessage | null,
+    choose: (device: PersonalDevice) => PushMessage | null,
     /** M310: the message names «العضوية الشرفية» — their devices are offered to `choose` too. */
     withHonorary = false,
   ): Promise<PushOutcome> {
-    const items: { to: string; message: PushMessage }[] = [];
+    const items = (await this.personalItems(choose, withHonorary)).map(({ to, message }) => ({ to, message }));
+    return this.deliverItems(items, { personal: true, devices: items.length });
+  }
+
+  /** The devices `choose` takes, each with its account — the first half of `broadcastPersonal`, and all of its preview. */
+  private async personalItems(choose: (device: PersonalDevice) => PushMessage | null, withHonorary: boolean): Promise<{ to: string; contactId: number; message: PushMessage }[]> {
+    const items: { to: string; contactId: number; message: PushMessage }[] = [];
     for (const entry of await this.reach(withHonorary)) {
       const message = choose({ contactId: entry.contactId, persona: entry.persona ?? null, lang: entry.lang ?? null, name: entry.name ?? null, nameEn: entry.nameEn ?? null, member: entry.member ?? null, honorary: entry.honorary === true });
-      if (message) items.push({ to: entry.token, message });
+      if (message) items.push({ to: entry.token, contactId: entry.contactId, message });
     }
-    return this.deliverItems(items, { personal: true, devices: items.length });
+    return items;
+  }
+
+  /**
+   * M342: whom `broadcastPersonal` would notify now, without sending — the same devices offered to the same `choose`,
+   * then the same reading of every account's own switch (M297). `accounts` hear it on at least one device; `silenced`
+   * hold a device but turned this kind of notification off.
+   */
+  async previewPersonal(choose: (device: PersonalDevice) => PushMessage | null, withHonorary = false): Promise<{ devices: number; accounts: Set<number>; silenced: Set<number> }> {
+    const items = await this.personalItems(choose, withHonorary);
+    const kept = new Set((await this.withoutSilenced(items, { preview: true })).items.map((item) => item.to));
+    const accounts = new Set(items.filter((item) => kept.has(item.to)).map((item) => item.contactId));
+    const silenced = new Set(items.filter((item) => !accounts.has(item.contactId)).map((item) => item.contactId));
+    return { devices: kept.size, accounts, silenced };
   }
 
   private deliver(tokens: string[], message: PushMessage, context: Record<string, unknown>, hold?: HoldSource): Promise<PushOutcome> {

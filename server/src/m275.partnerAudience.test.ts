@@ -87,7 +87,7 @@ after(async () => {
 
 test('a message for the Success Partners reaches them alone: the app, the notification, WhatsApp and the counts', async () => {
   const reach = await call('POST', '/api/admin/posts/reach', { audience: { type: 'partners' } }, adminToken);
-  assert.deepEqual(reach.json(), { members: 1, devices: 1 }, reach.body);
+  assert.deepEqual({ members: reach.json().members, devices: reach.json().devices }, { members: 1, devices: 1 }, reach.body);
 
   whatsappTo.length = 0;
   pushedTo.length = 0;

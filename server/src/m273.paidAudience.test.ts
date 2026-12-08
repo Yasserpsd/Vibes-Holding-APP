@@ -68,7 +68,9 @@ const publish = async (title: string, audience: Record<string, unknown>): Promis
 const reach = async (audience: Record<string, unknown>): Promise<{ members: number | null; devices: number }> => {
   const answer = await send('POST', '/api/admin/posts/reach', { audience }, adminToken);
   assert.equal(answer.statusCode, 200, answer.body);
-  return answer.json() as { members: number | null; devices: number };
+  // M342: the answer also carries each channel's reach (m342.membersLive.test.ts); these figures are the older two.
+  const { members, devices } = answer.json() as { members: number | null; devices: number };
+  return { members, devices };
 };
 
 const PAID = { type: 'paid', paid: 'paid' };

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 
-import { api } from '../api';
+import { api, type PostAudience, type PostReach } from '../api';
 import { daysText, formatDay, formatNumber, formatRelative } from '../format';
 import type { Account, AccountFilter, AccountRow, EndsFilter, MembersView, PersonaFilter, WaFilter } from '../types';
 import { AsyncPage, Chips, ErrorCard, Pill, SearchBox, SectionHead, useDebounced, useLoad, useShell, type Tone } from '../ui';
+import { ChannelReach, composeFor } from './Reach';
 import { SuccessPartnersBlock } from './SuccessPartners';
 
 // M86 (owner): «اعرف كام مستثمر وكام رائد أعمال وكام محايد — بوتون أدوس عليها ويتفلتر لوحده».
@@ -151,6 +152,71 @@ export function MemberRow({ account }: { account: AccountRow }) {
   );
 }
 
+/**
+ * M342: the management message whose audience is this selection — a category, «مدفوع» / «لم يدفع», both, the Success
+ * Partners, the honorary members, or the numbers not proven on WhatsApp. Null when no message audience says the same
+ * (a search, «انتهت عضويتهم», the staff, the leads, an ending date): nothing is offered then rather than a near miss.
+ * `note` says where the message's audience is not the list's, in the owner's words.
+ */
+export function audienceOfView(view: MembersView, q: string): { audience: PostAudience; note: string | null } | null {
+  if (q || view.ends !== 'all') return null;
+  const open = view.state === 'all' || view.state === 'registered';
+  if (view.wa === 'no' && open && view.persona === 'all') return { audience: { type: 'unverified' }, note: 'تذكير غير الموثّقين لا يشمل من وثّقت الإدارة رقمه ولا أصحاب العضوية الشرفية.' };
+  if (view.wa !== 'all') return null;
+  const honoraryOut = 'أصحاب العضوية الشرفية لا تصلهم رسائل الإدارة، فليسوا ضمن جمهور الرسالة.';
+  if (view.persona === 'partners') return open ? { audience: { type: 'partners' }, note: null } : null;
+  if (view.state === 'honorary') return view.persona === 'all' ? { audience: { type: 'groups', groups: ['honorary'] }, note: null } : null;
+  const paid = view.state === 'member' ? 'paid' : view.state === 'unpaid' ? 'unpaid' : null;
+  if (!paid && !open) return null;
+  // «لم يدفع» on this page is whoever never paid; in a message it is everyone without a running membership.
+  const note = paid === 'unpaid' ? 'جمهور «لم يدفع» في الرسائل يشمل أيضًا من انتهت عضويتهم.' : paid === 'paid' ? null : honoraryOut;
+  if (view.persona !== 'all') return { audience: { type: 'persona', persona: view.persona, ...(paid ? { paid } : {}) }, note };
+  return { audience: paid ? { type: 'paid', paid } : { type: 'all' }, note };
+}
+
+/**
+ * M342 (owner, 2026-12-08: «يكون في تحديد فعلي للرقم الحقيقي اللي هرسله»): under the chips, whom a message to this
+ * selection would really reach on every channel right now — the senders' own plan, counted — and the button that
+ * opens a new message with this audience. Asked again a moment after every change of the chips.
+ */
+function SelectionReach({ view, q, total }: { view: MembersView; q: string; total: number | null }) {
+  const target = audienceOfView(view, q);
+  const key = target ? JSON.stringify(target.audience) : '';
+  const [answer, setAnswer] = useState<{ key: string; reach: PostReach | null } | null>(null);
+  useEffect(() => {
+    if (!key) return undefined;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.postReach(JSON.parse(key) as PostAudience).then(
+        (reach) => live && setAnswer({ key, reach }),
+        () => live && setAnswer({ key, reach: null }),
+      );
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [key]);
+  if (!target) {
+    return <p className="reach-foot">الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «لم يدفع»، أو الاثنان معًا.</p>;
+  }
+  const channels = answer?.key === key ? (answer.reach?.channels ?? null) : undefined;
+  const differs = channels?.audience != null && total !== null && channels.audience !== total;
+  return (
+    <section className="reach-card" aria-live="polite">
+      <header>
+        <h3>الوصول الفعلي لرسالة إلى هذا الاختيار</h3>
+        {channels?.audience != null ? <span className="muted">{`جمهور الرسالة: ${formatNumber(channels.audience)} حسابًا`}</span> : null}
+        <button className="primary" type="button" onClick={() => composeFor(target.audience)}>راسل هذا الاختيار</button>
+      </header>
+      {channels === undefined ? <p className="reach-foot">جارٍ حساب من تصلهم الرسالة…</p> : null}
+      {channels === null ? <p className="reach-foot">تعذّر حساب الوصول الآن. أعد المحاولة بعد قليل.</p> : null}
+      {channels ? <ChannelReach channels={channels} /> : null}
+      {channels && differs && target.note ? <p className="reach-foot">{target.note}</p> : null}
+    </section>
+  );
+}
+
 /** Every account of the hub: search, the states with their counts, and beside each annual member what he has left. The shell remounts it to open on another state. */
 export function Members({ initial, stamp }: { initial: MembersView; stamp: number }) {
   const { setMembersView } = useShell();
@@ -162,31 +228,38 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
   const [page, setPage] = useState(1);
   const q = useDebounced(text.trim());
   const state = useLoad(() => api.accounts({ q, state: filter, persona, wa, ends, page, perPage: PER_PAGE }), [q, filter, persona, wa, ends, page, stamp]);
-  // M86: the category counts over ALL accounts — the buttons show them and a tap filters the list.
-  const personas = useLoad(() => api.personas('all'), [stamp]);
+  // M342 (owner: «الأرقام دي تتغير… حسب الخانة اللي انا مختارها»): every chip's number for the selection held now —
+  // one answer for the four rows, asked again when a chip or the search changes. Until it arrives the chips show the
+  // numbers of the selection before it, dimmed.
+  const facets = useLoad(() => api.accountFacets({ q, state: filter, persona, wa, ends }), [q, filter, persona, wa, ends, stamp]);
 
   useEffect(() => setPage(1), [q, filter, persona, wa, ends]);
   // The address follows the chips (a reload or Back lands on the same list); a card of the home arrives through the same address.
   useEffect(() => setMembersView({ state: filter, persona, wa, ends }), [filter, persona, wa, ends, setMembersView]);
 
-  const counts = state.data?.counts;
-  const personaCount = (value: PersonaFilter): number | null =>
-    personas.data ? (value === 'all' ? personas.data.total : (personas.data[value] ?? null)) : null;
+  const counted = facets.data;
+  const total = counted?.total ?? state.data?.total ?? null;
+  const chips = facets.loading ? 'filters counting' : 'filters';
+  const reload = () => {
+    state.reload();
+    facets.reload();
+  };
   return (
     <>
-      <SectionHead title="الأعضاء" hint={state.data ? `الحسابات في هذا العرض: ${formatNumber(state.data.total)}` : undefined} onReload={state.reload} busy={state.loading} />
+      <SectionHead title="الأعضاء" hint={total !== null ? `الحسابات في هذا العرض: ${formatNumber(total)}` : undefined} onReload={reload} busy={state.loading || facets.loading} />
       {/* M275: who holds which project. */}
       <SuccessPartnersBlock stamp={stamp} />
-      <div className="filters">
+      <div className={chips}>
         <SearchBox value={text} onChange={setText} placeholder="ابحث بالاسم أو البريد أو الجوال" />
-        <Chips label="حالة الحساب" options={FILTERS.map((entry) => ({ ...entry, count: entry.value === 'registered' ? (counts?.all !== undefined ? counts.all : null) : (counts?.[entry.value] ?? null) }))} value={filter} onChange={setFilter} />
-        <Chips label="الفئة" options={PERSONA_FILTERS.map((entry) => ({ ...entry, count: personaCount(entry.value) }))} value={persona} onChange={setPersona} />
-        <Chips label="انتهاء العضوية" options={ENDS_FILTERS} value={ends} onChange={setEnds} />
-        {/* M210: shown only when the hub answers the WhatsApp counts (2.28.4+). */}
-        {counts && counts.wa_yes !== undefined ? (
-          <Chips label="توثيق WhatsApp" options={WA_FILTERS.map((entry) => ({ ...entry, count: entry.value === 'all' ? null : (counts[entry.value === 'yes' ? 'wa_yes' : 'wa_no'] ?? null) }))} value={wa} onChange={setWa} />
+        <Chips label="حالة الحساب" options={FILTERS.map((entry) => ({ ...entry, count: counted?.state[entry.value] ?? null }))} value={filter} onChange={setFilter} />
+        <Chips label="الفئة" options={PERSONA_FILTERS.map((entry) => ({ ...entry, count: counted?.persona[entry.value] ?? null }))} value={persona} onChange={setPersona} />
+        <Chips label="انتهاء العضوية" options={ENDS_FILTERS.map((entry) => ({ ...entry, count: counted?.ends[entry.value] ?? null }))} value={ends} onChange={setEnds} />
+        {/* M210: shown only when the hub says which numbers are proven on WhatsApp (2.28.4+). */}
+        {counted?.wa ? (
+          <Chips label="توثيق WhatsApp" options={WA_FILTERS.map((entry) => ({ ...entry, count: entry.value === 'all' ? null : counted.wa?.[entry.value] ?? null }))} value={wa} onChange={setWa} />
         ) : null}
       </div>
+      <SelectionReach view={{ state: filter, persona, wa, ends }} q={q} total={total} />
       <AsyncPage state={state} onPage={setPage} rows={8} emptyText={q ? 'لا توجد حسابات تطابق البحث.' : 'لا توجد حسابات في هذه الحالة.'}>
         {(data) => (
           <>
