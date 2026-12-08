@@ -2,6 +2,9 @@
 // cached admin session (owner's order: sign in once, reuse). Measures the reply latency and records the replies.
 // Usage (from server/): node scripts/m150-scenarios.mjs [--only 1,5,9] [--api prod]
 // Output: scripts/m150-results.json + ../docs/M150_TEST_RESULTS.md (appended run).
+// 2026-12-08: the poll runs every second (it was every 3 s, which added up to 3.3 s to every number and hid where the
+// time goes) and each row keeps `sendMs` — the app server → hub → n8n hand-over alone — beside the full time. A run
+// that meets the hub's hourly message gate stops at once instead of walking the rest of the list into the gate.
 import { readFile, writeFile } from 'node:fs/promises';
 import { adminCall, API, API_PROD } from './admin-session.mjs';
 
@@ -23,23 +26,25 @@ for (const s of scenarios) {
     console.log(`#${s.id} SEND ERROR ${e.message}`);
     continue;
   }
+  const sendMs = Date.now() - t0;
   if (sent.gate) {
-    results.push({ ...s, gate: sent.gate, ms: Date.now() - t0 });
+    results.push({ ...s, gate: sent.gate, ms: sendMs });
     console.log(`#${s.id} GATED ${JSON.stringify(sent.gate).slice(0, 120)}`);
+    if (sent.gate.type === 'rate') { console.log('the hub hourly message gate is closed: stopping here, run the rest in an hour'); break; }
     continue;
   }
   const after = sent.messageId ?? 0;
   let reply = null, timeout = false;
   while (Date.now() - t0 < 170_000) {
-    await sleep(3000);
+    await sleep(1000);
     const p = await adminCall(q('/api/advisor/poll', { after: String(after) }), {}, api);
     const bot = (p.messages ?? []).find((m) => m.role === 'assistant' || m.role === 'bot');
     if (bot) { reply = bot; break; }
     if (p.timeout) { timeout = true; break; }
   }
   const ms = Date.now() - t0;
-  results.push({ ...s, ms, timeout, reply: reply ? { text: reply.text ?? reply.content ?? '', actions: reply.actions ?? [] } : null });
-  console.log(`#${s.id} ${s.tag} — ${(ms / 1000).toFixed(1)} s${timeout ? ' TIMEOUT' : ''}${reply ? '' : ' (no reply)'}`);
+  results.push({ ...s, ms, sendMs, timeout, reply: reply ? { text: reply.text ?? reply.content ?? '', actions: reply.actions ?? [] } : null });
+  console.log(`#${s.id} ${s.tag} — ${(ms / 1000).toFixed(1)} s (send ${(sendMs / 1000).toFixed(1)} s)${timeout ? ' TIMEOUT' : ''}${reply ? '' : ' (no reply)'}`);
   if (reply) console.log('   ' + String(reply.text ?? reply.content ?? '').replace(/\s+/g, ' ').slice(0, 220));
   await sleep(2500);
 }

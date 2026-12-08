@@ -44,7 +44,7 @@ export const APP_SCREENS = [
  * for a key, so a key it does not know must never reach it: the app names the extra keys it knows in the request
  * (`screens`), and only those are offered to the model.
  */
-export const EXTRA_SCREENS = ['partners', 'markets'] as const;
+export const EXTRA_SCREENS = ['partners', 'markets', 'directory'] as const;
 export type ExtraScreen = (typeof EXTRA_SCREENS)[number];
 export type AppScreen = (typeof APP_SCREENS)[number] | ExtraScreen;
 
@@ -75,6 +75,8 @@ export const SCREEN_LABELS: Record<AppScreen, { ar: string; en: string; hint: st
   about: { ar: 'عن النادي', en: 'About the club', hint: 'about, contact management' },
   partners: { ar: 'شركاؤنا', en: 'Our partners', hint: 'partner discounts, offers and the member promo code — NOT success partners' },
   markets: { ar: 'مؤشرات السوق', en: 'Markets', hint: 'gold price, currencies, market indicators' },
+  // M339: «دليل الأعضاء» — builds from 1.5.0 name this key; an older build never hears it.
+  directory: { ar: 'دليل الأعضاء', en: 'Members directory', hint: 'meet / reach / network with club members and investors, send a contact request, my own directory card and its QR — NOT «شخصية ومسيرة»' },
 };
 
 export type HqKind = 'visit' | HqSpace;

@@ -110,6 +110,8 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRoutesOptions> = async (ap
         break;
       case 'message.assistant':
         options.dashboard.bust('threads');
+        // The member's open chat is polling: hand it the reply now instead of at its next tick.
+        if (contactId) options.advisor.replyArrived(contactId);
         break;
       case 'payment.recorded':
         options.dashboard.bust('hub');

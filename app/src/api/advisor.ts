@@ -58,7 +58,7 @@ export type AppScreen =
  * M268: screens the advisor learned after builds were in the stores. This build names them in every intent request,
  * so the server offers them only to an app whose route table has them (an older build never hears these keys).
  */
-export const EXTRA_SCREENS = ['partners', 'markets'] as const;
+export const EXTRA_SCREENS = ['partners', 'markets', 'directory'] as const;
 export type ExtraScreen = (typeof EXTRA_SCREENS)[number];
 export type HqKind = 'visit' | 'office' | 'meeting';
 export type HqProposal = { kind: HqKind; hours: number; date: string | null; time: string | null; purpose: string | null; note: string };

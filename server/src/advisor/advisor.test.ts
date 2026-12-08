@@ -10,7 +10,9 @@ import { SNAPSHOT_KEY } from '../projectsBank/service.js';
 import type { FeedSnapshot, PublicProject } from '../projectsBank/types.js';
 import { EnglishCache } from '../englishCache.js';
 import { MemoryKV } from '../store.js';
+import type { SessionRecord } from '../auth/sessions.js';
 import { englishLabels } from './routes.js';
+import { AdvisorService } from './service.js';
 import { BlockList, isSystemNoise, stripUrls, toActions, type AdvisorAction, type AdvisorMessage } from './sanitize.js';
 
 const kv = new MemoryKV();
@@ -261,4 +263,52 @@ test('the English app gets the labels under a reply in English; the reply itself
   // The Arabic app, and a server without a translator cache, get the reply as it came.
   assert.deepEqual(await englishLabels([reply], cache, 'ar'), [reply]);
   assert.deepEqual(await englishLabels([reply], undefined, 'en'), [reply]);
+});
+
+test('a waiting poll hands the reply over the moment the hub says it is stored', async () => {
+  let stored = false;
+  let polls = 0;
+  const hub = {
+    call: async (op: string) => {
+      if (op === 'config') return { config: {} };
+      polls += 1;
+      return stored
+        ? { messages: [{ id: 9, role: 'assistant', content: 'تم الحجز', actions: [], by: '', at: '2026-12-08T10:00:00Z' }], waiting: false }
+        : { messages: [], waiting: true };
+    },
+  };
+  const log = { warn: () => undefined, info: () => undefined, error: () => undefined };
+  const service = new AdvisorService({ hub: hub as never, projects: null as never, news: null as never, kv: new MemoryKV(), log: log as never });
+  const session = { uuid: 'u-41', contactId: 41 } as SessionRecord;
+
+  // The webhook arrives while the poll is parked: the reply comes back at once, long before the wait runs out.
+  service.replyWaitMs = 5000;
+  const started = Date.now();
+  const parked = service.poll(session, 0);
+  await sleep(40);
+  stored = true;
+  service.replyArrived(41);
+  const handed = await parked;
+  assert.equal(handed.messages.length, 1);
+  assert.equal(handed.waiting, false);
+  assert.equal(polls, 2);
+  assert.ok(Date.now() - started < 2000, 'the poll did not wait for the timer');
+
+  // Another account's reply wakes nobody, and a webhook that never comes changes nothing: «still waiting», one hub call.
+  stored = false;
+  polls = 0;
+  service.replyWaitMs = 80;
+  const other = service.poll(session, 0);
+  service.replyArrived(42);
+  const quiet = await other;
+  assert.deepEqual(quiet.messages, []);
+  assert.equal(quiet.waiting, true);
+  assert.equal(polls, 1);
+
+  // Nothing is waited for when the reply is already there.
+  stored = true;
+  service.replyWaitMs = 5000;
+  const direct = Date.now();
+  assert.equal((await service.poll(session, 0)).messages.length, 1);
+  assert.ok(Date.now() - direct < 1000);
 });

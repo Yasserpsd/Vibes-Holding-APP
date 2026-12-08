@@ -29,4 +29,6 @@ export const SCREEN_ROUTES: Record<AppScreen, Href> = {
   // M268 (EXTRA_SCREENS): «شركاؤنا» — the partner discounts, not «شركاء النجاح» — and the market indicators.
   partners: '/partners' as Href,
   markets: '/markets' as Href,
+  // M339: «دليل الأعضاء» (the screen shows its own membership gate).
+  directory: '/directory' as Href,
 };

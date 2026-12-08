@@ -17,6 +17,7 @@ import type { FetchImpl } from '../news/rss.js';
 import type { ProjectAccessService } from '../projectsBank/access.js';
 import type { RequestsService } from '../requests/service.js';
 import { ContextResolver, CONTEXT_TEXT_MAX, type AdvisorContext } from './context.js';
+import { knowledgeFor } from './knowledge.js';
 import { MemberPresence, fetchDeck, NO_PRESENCE } from './presence.js';
 import { BlockList, blockListFromConfig, isSystemNoise, stripUrls, toGate, toMessage, type AdvisorGate, type AdvisorMessage } from './sanitize.js';
 
@@ -26,6 +27,17 @@ export type OutgoingFile = { name: string; base64: string };
 const SETTINGS_TTL_MS = 30 * 60_000;
 const SETTINGS_RETRY_MS = 60_000;
 const DEFAULT_BOT_NAME = 'المستشار';
+/**
+ * How long one poll may wait for the hub's «reply stored» webhook before it answers «still waiting». Kept under the
+ * app's 2 s tick, so a member never waits longer than before and usually sees the reply the moment the hub has it.
+ */
+export const REPLY_WAIT_MS = 1700;
+/**
+ * A message sent with no page behind it carries only the server's own blocks (the member's activity, the app guide).
+ * Together they stay under this length: the workflow's `Pick Model` sends a context longer than 1500 characters to
+ * the slow analysis model, and a plain question must not pay 40 seconds for facts the server added by itself.
+ */
+export const SERVER_BLOCKS_MAX = 1450;
 const DEFAULT_WELCOME = 'حياك الله في نادي المستثمرين. اسألني عن بنك المشاريع أو الشراكات أو العضوية أو خدمات النادي.';
 /** Quick-menu entries that invite a web payment are not offered in the app. */
 const PAYMENT_TALK = /ادفع|دفع|اشترك/;
@@ -53,6 +65,9 @@ export class AdvisorService {
   private readonly contexts: ContextResolver;
   private presence: MemberPresence | null = null;
   private fetchImpl: FetchImpl = fetch;
+  /** Polls parked until the hub says this account's reply is stored (`message.assistant`), by contact id. */
+  private readonly parked = new Map<number, Set<() => void>>();
+  replyWaitMs = REPLY_WAIT_MS;
 
   constructor(private readonly deps: Deps) {
     this.contexts = new ContextResolver(deps);
@@ -96,10 +111,13 @@ export class AdvisorService {
     const live = this.presence ? await this.presence.of(session, context, message) : NO_PRESENCE;
     let focus = page.focus;
     let outgoing = file;
-    if (live.block) {
+    // M339: the app guide for what he asks about (features newer than the brain's prompt), after his activity block.
+    const guide = knowledgeFor(message, focus?.text ? 1200 : SERVER_BLOCKS_MAX - live.block.length - 2);
+    const blocks = [live.block, guide].filter(Boolean).join('\n\n');
+    if (blocks) {
       focus = focus
-        ? { ...focus, text: focus.text ? `${focus.text.slice(0, CONTEXT_TEXT_MAX - live.block.length - 2)}\n\n${live.block}` : live.block }
-        : { type: 'screen', id: 'app', title: 'تطبيق نادي المستثمرين', text: live.block };
+        ? { ...focus, text: focus.text ? `${focus.text.slice(0, CONTEXT_TEXT_MAX - blocks.length - 2)}\n\n${blocks}` : blocks }
+        : { type: 'screen', id: 'app', title: 'تطبيق نادي المستثمرين', text: blocks };
     }
     if (!outgoing && live.deckUrl && live.deckName) {
       outgoing = await fetchDeck(live.deckUrl, live.deckName, this.fetchImpl, this.deps.log);
@@ -108,7 +126,7 @@ export class AdvisorService {
       uuid: session.uuid,
       message,
       page_url: page.url,
-      page_title: page.title || (live.block ? 'تطبيق نادي المستثمرين' : ''),
+      page_title: page.title || (blocks ? 'تطبيق نادي المستثمرين' : ''),
       ip,
       ...(focus ? { context: focus } : {}),
       ...(outgoing ? { file: `data:application/pdf;base64,${outgoing.base64}`, file_name: outgoing.name } : {}),
@@ -126,9 +144,59 @@ export class AdvisorService {
     };
   }
 
+  /** The hub's webhook says a reply was stored for this account: every poll parked on it asks the hub again now. */
+  replyArrived(contactId: number): void {
+    const waiting = this.parked.get(contactId);
+    if (!waiting) return;
+    this.parked.delete(contactId);
+    for (const wake of waiting) wake();
+  }
+
+  /** Resolves true when the reply webhook comes within the wait, false when the time runs out. Never rejects. */
+  private park(contactId: number): { arrived: Promise<boolean>; cancel: () => void } {
+    let settle: (value: boolean) => void = () => undefined;
+    const arrived = new Promise<boolean>((resolve) => (settle = resolve));
+    const wake = () => finish(true);
+    const timer = setTimeout(() => finish(false), this.replyWaitMs);
+    const finish = (value: boolean) => {
+      clearTimeout(timer);
+      const set = this.parked.get(contactId);
+      if (set) {
+        set.delete(wake);
+        if (!set.size) this.parked.delete(contactId);
+      }
+      settle(value);
+    };
+    const set = this.parked.get(contactId) ?? new Set<() => void>();
+    set.add(wake);
+    this.parked.set(contactId, set);
+    return { arrived, cancel: () => finish(false) };
+  }
+
+  /**
+   * While the brain is still writing, the poll waits (under two seconds) for the hub's webhook and then reads the
+   * reply at once, instead of answering «still waiting» and leaving the reply to the app's next tick. A webhook that
+   * never comes costs nothing: the answer is the same «still waiting» as before.
+   */
   async poll(session: SessionRecord, after: number): Promise<PollResult> {
     const settings = await this.settingsOf();
-    const result = await this.deps.hub.call('poll', { uuid: session.uuid, after });
+    // Parked before the hub is asked, so a reply stored during that call is not missed.
+    const slot = this.replyWaitMs > 0 ? this.park(session.contactId) : null;
+    const ask = () => this.deps.hub.call('poll', { uuid: session.uuid, after });
+    let result: Awaited<ReturnType<typeof ask>>;
+    try {
+      result = await ask();
+    } catch (error) {
+      slot?.cancel();
+      throw error;
+    }
+    if (slot) {
+      if (result.waiting === true && !(result.messages ?? []).length) {
+        if (await slot.arrived) result = await ask();
+      } else {
+        slot.cancel();
+      }
+    }
     return {
       messages: (result.messages ?? []).map((message) => toMessage(message, settings.block)).filter((message) => !isSystemNoise(message)),
       waiting: result.waiting === true,
