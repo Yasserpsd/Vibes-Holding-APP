@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Animated, Image, StyleSheet } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 
 import { launchStart } from '@/api/images';
 import { sized } from '@/lib/imageUrl';
+import { CachedImage, prefetchImage } from '@/components/CachedImage';
 
 const HOLD_MS = 6500;
 const FADE_OUT_MS = 260;
@@ -34,14 +35,14 @@ export function FadingPhotos({ urls, points }: { urls: string[]; points: number 
   // The rest of the set downloads behind the first picture, so a swap never shows a loading gap.
   const key = urls.join('|');
   useEffect(() => {
-    for (const entry of key.split('|')) if (entry) void Image.prefetch(sized(entry, points)).catch(() => undefined);
+    for (const entry of key.split('|')) prefetchImage(sized(entry, points));
   }, [key, points]);
 
   const url = usable[usable.length ? index % usable.length : 0];
   if (!url) return null;
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
-      <Image
+      <CachedImage
         source={{ uri: sized(url, points) }}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"

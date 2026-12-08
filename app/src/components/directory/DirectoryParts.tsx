@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Image, Linking, Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { directoryApi, useDirectoryRefresh, useMyDirectory, type CardView, type DirectoryCard, type MyDirectory, type ShareChoice, type SharedContact } from '@/api/directory';
@@ -17,6 +17,7 @@ import { chevronForward, textStart } from '@/i18n/direction';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const NOTE_MAX = 200;
 
@@ -30,7 +31,7 @@ export function FlagPin({ uri, size, style }: { uri: string | undefined; size: n
   if (!uri) return null;
   return (
     <View style={[styles.pin, { width: size, height: size }, style]}>
-      <Image source={{ uri }} style={{ width: size - 3, height: size - 3, borderRadius: radii.pill }} />
+      <CachedImage source={{ uri }} style={{ width: size - 3, height: size - 3, borderRadius: radii.pill }} />
     </View>
   );
 }
@@ -51,7 +52,7 @@ export function MemberFace({ card, size }: { card: Pick<DirectoryCard, 'name' | 
     <View style={{ width: size, height: size }}>
       <GoldGradient style={[styles.face, { width: size, height: size }]}>
         {card.photo ? (
-          <Image source={{ uri: card.photo }} style={{ width: size - 4, height: size - 4, borderRadius: radii.pill }} accessibilityLabel={card.name} />
+          <CachedImage source={{ uri: card.photo }} style={{ width: size - 4, height: size - 4, borderRadius: radii.pill }} accessibilityLabel={card.name} />
         ) : (
           <Text style={styles.initial}>{card.name.trim().charAt(0)}</Text>
         )}
@@ -72,7 +73,7 @@ export function MemberTile({ card, onPress }: { card: DirectoryCard; onPress: ()
       <GlassCard golden={card.vip === true} radius={radii.lg} style={styles.tile}>
         <View style={styles.tilePhotoBox}>
           {card.photo ? (
-            <Image source={{ uri: card.photo }} style={styles.tilePhoto} />
+            <CachedImage source={{ uri: card.photo }} style={styles.tilePhoto} />
           ) : (
             <GoldGradient style={[styles.tilePhoto, styles.tileFallback]}>
               <Text style={styles.tileInitial}>{card.name.trim().charAt(0)}</Text>

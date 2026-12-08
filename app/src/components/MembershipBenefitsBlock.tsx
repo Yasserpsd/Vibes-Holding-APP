@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { useMembershipContent, type MembershipGroup } from '@/api/auth';
 import { useHq } from '@/api/hq';
@@ -15,6 +15,7 @@ import { iconFor } from '@/lib/icons';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const CARD_WIDTH = 232;
 const LINES_SHOWN = 3;
@@ -72,7 +73,7 @@ function BenefitCard({ group, photo, onPress }: { group: MembershipGroup; photo?
             in place breaks Android's view mounting (addViewAt, seen on the emulator). */}
         {photo ? (
           <View key="photo" style={styles.photo}>
-            <Image source={{ uri: sized(photo, CARD_WIDTH) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
+            <CachedImage source={{ uri: sized(photo, CARD_WIDTH) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
             <View style={[styles.fill, styles.scrim]} />
             <View style={styles.photoHead}>
               <GoldGradient style={styles.photoIcon}>

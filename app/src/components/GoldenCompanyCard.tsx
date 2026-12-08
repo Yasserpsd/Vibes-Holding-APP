@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Image, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { GoldenCompany } from '@/api/types';
 import { AppButton } from '@/components/AppButton';
@@ -11,6 +11,7 @@ import { markParagraphs, textStart } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type Props = {
   company: GoldenCompany;
@@ -28,7 +29,7 @@ export function GoldenCompanyCard({ company }: Props) {
       <GoldSweep radius={radii.lg} />
       <View style={styles.header}>
         <View style={styles.logoBox}>
-          <Image source={{ uri: sized(company.logoUrl, LOGO_SIZE) }} style={styles.logo} resizeMode="contain" accessibilityLabel={company.name} />
+          <CachedImage source={{ uri: sized(company.logoUrl, LOGO_SIZE) }} style={styles.logo} resizeMode="contain" accessibilityLabel={company.name} />
           {/* A light band sweeps the logo box like brushed metal. */}
           <Sheen width={LOGO_SIZE} height={LOGO_SIZE} />
         </View>

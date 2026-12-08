@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Animated, Image, Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
 
 import { useProjectsList } from '@/api/queries';
 import type { PublicProject } from '@/api/types';
@@ -11,6 +11,7 @@ import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 import { PROJECT_COVER_POINTS, sized } from '@/lib/imageUrl';
+import { CachedImage } from '@/components/CachedImage';
 
 // Perf (owner, 2026-10-19): a calmer tempo — each flip decodes a fresh image, so fewer flips, less heat.
 const ROTATE_MS = 6000;
@@ -92,7 +93,7 @@ export function ProjectsBankCarousel() {
     <PressScale onPress={() => router.push({ pathname: '/project/[id]', params: { id: String(project.id) } })} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={project.title}>
       <GlassCard golden radius={radii.xl} style={styles.card}>
         <Animated.View style={{ opacity }}>
-          <Image source={{ uri: sized(project.image, PROJECT_COVER_POINTS) }} style={styles.image} resizeMode="cover" resizeMethod="resize" accessibilityLabel={project.title} />
+          <CachedImage source={{ uri: sized(project.image, PROJECT_COVER_POINTS) }} style={styles.image} resizeMode="cover" resizeMethod="resize" accessibilityLabel={project.title} />
           <View style={styles.overlay}>
             <Text style={[styles.title, ownDirection(project.title)]} numberOfLines={1}>
               {project.title}

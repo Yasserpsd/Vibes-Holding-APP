@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Animated, I18nManager, Image, PanResponder, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, I18nManager, Image, PanResponder, type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { PressScale } from '@/components/motion';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii } from '@/theme/tokens';
+import { CachedImage, prefetchImage } from '@/components/CachedImage';
 
 const ROTATE_MS = 5000;
 const FADE_OUT_MS = 240;
@@ -89,7 +90,7 @@ export function RotatingBanner({ urls, height = 190, style, accessibilityLabel, 
   // so every swap shows an already-cached image instead of a loading hitch. Never fatal.
   useEffect(() => {
     // The SIZED address: the slide draws `sized(url, 360)`, so prefetching the original warmed a different cache entry (and downloaded the full picture for nothing).
-    for (const entry of key.split('|').slice(1)) void Image.prefetch(sized(entry, 360)).catch(() => undefined);
+    for (const entry of key.split('|').slice(1)) prefetchImage(sized(entry, 360));
   }, [key]);
 
   // M130b (owner: «الصور تظهر كاملة، متبقاش مقصوصة»): each photo's natural shape sizes the box,
@@ -129,9 +130,9 @@ export function RotatingBanner({ urls, height = 190, style, accessibilityLabel, 
   const box = (
     <View style={[styles.box, { height: boxHeight }, style]} onLayout={(event) => setBoxWidth(event.nativeEvent.layout.width)} {...(usable.length > 1 ? swipe.panHandlers : null)}>
       <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
-        {whole ? <Image key="backdrop" source={{ uri: sized(url, 360) }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={24} accessibilityIgnoresInvertColors /> : null}
+        {whole ? <CachedImage key="backdrop" source={{ uri: sized(url, 360) }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={24} accessibilityIgnoresInvertColors /> : null}
         {whole ? <View key="dim" style={[StyleSheet.absoluteFill, styles.dim]} /> : null}
-        <Image
+        <CachedImage
           key="photo"
           source={{ uri: sized(url, 360) }}
           style={StyleSheet.absoluteFill}

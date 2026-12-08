@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image, View, type DimensionValue } from 'react-native';
+import { View, type DimensionValue } from 'react-native';
 
 import { withAlpha } from '@/components/AuthPhotos';
 import { LockedNotice } from '@/components/LockedNotice';
@@ -8,6 +8,7 @@ import { FadeInView } from '@/components/motion';
 import { t } from '@/i18n';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, spacing } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** One row of the grid above the notice — so the notice and its button are in sight when the page opens (seen on
  * the emulator: under two rows nobody was told why the page is blurred) — and two more rows under it, the last
@@ -82,7 +83,7 @@ function StandIn({ face }: { face: string | undefined }) {
     <GlassCard radius={radii.lg} style={styles.tile}>
       <View style={styles.photoBox}>
         {face ? (
-          <Image key="face" source={{ uri: face }} style={styles.photo} blurRadius={BLUR} resizeMode="cover" accessibilityIgnoresInvertColors />
+          <CachedImage key="face" source={{ uri: face }} style={styles.photo} blurRadius={BLUR} resizeMode="cover" accessibilityIgnoresInvertColors />
         ) : (
           <View key="none" style={[styles.photo, styles.silhouette]}>
             <Ionicons name="person" size={56} color={colors.textFaint} />

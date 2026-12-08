@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { searchable, useSearch, type SearchGroup, type SearchHit, type SearchKind } from '@/api/search';
 import { useAuth } from '@/auth/AuthProvider';
@@ -20,6 +20,7 @@ import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/lib/re
 import { useDebounced } from '@/lib/useDebounced';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -176,7 +177,7 @@ function HitRow({ hit, onPress }: { hit: SearchHit; onPress: () => void }) {
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={hit.title}>
       <GlassCard radius={radii.lg} style={styles.row}>
         {hit.image ? (
-          <Image source={{ uri: sized(hit.image, THUMB) }} style={styles.thumb} resizeMode="cover" />
+          <CachedImage source={{ uri: sized(hit.image, THUMB) }} style={styles.thumb} resizeMode="cover" />
         ) : (
           <View style={[styles.thumb, styles.thumbIcon]}>
             <Ionicons name={hit.locked ? 'lock-closed-outline' : HIT_ICON[hit.type]} size={22} color={colors.gold} />

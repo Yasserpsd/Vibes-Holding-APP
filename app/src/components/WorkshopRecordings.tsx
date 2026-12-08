@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { useAgendaRecordings } from '@/api/agenda';
 import { useAuth } from '@/auth/AuthProvider';
@@ -15,6 +15,7 @@ import { textStart } from '@/i18n/direction';
 import { playVideo } from '@/lib/player';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M191 (owner: «يتفرج علي الورشة لانه مقدرش يحضر … خاصة بالأعضاء فقط»): the workshop's full
@@ -77,7 +78,7 @@ export function WorkshopRecordings({ eventId, titles, files, past = false }: { e
               >
                 <View style={styles.banner}>
                   {banner ? (
-                    <Image source={{ uri: sized(banner, bannerWidth) }} style={[StyleSheet.absoluteFill, !member && styles.bannerLocked]} resizeMode="cover" accessibilityLabel={recording.title} />
+                    <CachedImage source={{ uri: sized(banner, bannerWidth) }} style={[StyleSheet.absoluteFill, !member && styles.bannerLocked]} resizeMode="cover" accessibilityLabel={recording.title} />
                   ) : (
                     <View style={[StyleSheet.absoluteFill, styles.bannerFallback]} />
                   )}

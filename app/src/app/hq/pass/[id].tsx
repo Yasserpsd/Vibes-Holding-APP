@@ -14,6 +14,7 @@ import { textStart } from '@/i18n/direction';
 import { formatArabicDate, formatArabicDateTime, weekdayOf } from '@/lib/format';
 import { lazyTokens, themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const STATE: Record<PassState, { text: StringKey; color: string; icon: 'time-outline' | 'checkmark-circle' | 'close-circle' }> = lazyTokens(() => ({
   upcoming: { text: 'hqPass.upcoming', color: colors.warning, icon: 'time-outline' },
@@ -84,7 +85,7 @@ export default function PassScreen() {
 
           <View style={styles.stub}>
             <View style={styles.qrBox}>
-              <Image source={{ uri: pass.qr }} style={styles.qr} resizeMode="contain" accessibilityLabel={t('hqPass.qr')} />
+              <CachedImage source={{ uri: pass.qr }} style={styles.qr} resizeMode="contain" accessibilityLabel={t('hqPass.qr')} />
             </View>
             <Text style={styles.code}>{pass.code.split(':').pop()}</Text>
             <PopIn delay={200}>

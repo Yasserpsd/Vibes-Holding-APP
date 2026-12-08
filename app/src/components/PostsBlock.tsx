@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
-import { Image, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { eventOf, useLatestPosts, type Post } from '@/api/posts';
 import { GlassCard } from '@/components/lux';
@@ -15,6 +15,7 @@ import { isPostUnread, markAllPostsRead, useReadPosts } from '@/lib/readPosts';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { firstImageLine, withoutMediaLines } from '@/components/StructuredText';
+import { CachedImage } from '@/components/CachedImage';
 
 export const HOME_POSTS_LIMIT = 3;
 
@@ -172,13 +173,13 @@ export function PostCard({ post }: { post: Post }) {
       {paper ? (
         // The golden pin head and the hair of tilt come from PaperCard itself.
         <PaperCard pinned style={styles.paperCard}>
-          {thumbnail ? <Image source={{ uri: sized(thumbnail, 360) }} style={styles.paperBanner} resizeMode="cover" accessibilityLabel={post.title} /> : null}
+          {thumbnail ? <CachedImage source={{ uri: sized(thumbnail, 360) }} style={styles.paperBanner} resizeMode="cover" accessibilityLabel={post.title} /> : null}
           {body}
         </PaperCard>
       ) : (
         // M76 (owner): a post WITH media leads with a big banner image — visual cards, not a wall of text.
         <GlassCard radius={radii.lg} style={[styles.card, thumbnail ? styles.cardMedia : null]}>
-          {thumbnail ? <Image source={{ uri: sized(thumbnail, 360) }} style={styles.banner} resizeMode="cover" accessibilityLabel={post.title} /> : null}
+          {thumbnail ? <CachedImage source={{ uri: sized(thumbnail, 360) }} style={styles.banner} resizeMode="cover" accessibilityLabel={post.title} /> : null}
           {body}
         </GlassCard>
       )}

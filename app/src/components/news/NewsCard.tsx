@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Animated, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
 
 import type { NewsItem } from '@/api/news';
 import { GlassCard } from '@/components/lux';
@@ -11,6 +11,7 @@ import { formatRelativeTime } from '@/lib/format';
 import { openLink } from '@/lib/openLink';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type Props = {
   item: NewsItem;
@@ -148,13 +149,15 @@ function FadingImage({ uri }: { uri: string }) {
   if (failed) return <ImageFallback />;
   return (
     <View style={styles.image}>
-      <Animated.Image
-        source={{ uri }}
-        resizeMode="cover"
-        style={[styles.imageFill, { opacity: reveal }]}
-        onLoad={() => Animated.timing(reveal, { toValue: 1, duration: 360, useNativeDriver: true }).start()}
-        onError={() => setFailed(true)}
-      />
+      <Animated.View style={[styles.imageFill, { opacity: reveal }]}>
+        <CachedImage
+          source={{ uri }}
+          resizeMode="cover"
+          style={StyleSheet.absoluteFill}
+          onLoad={() => Animated.timing(reveal, { toValue: 1, duration: 360, useNativeDriver: true }).start()}
+          onError={() => setFailed(true)}
+        />
+      </Animated.View>
     </View>
   );
 }

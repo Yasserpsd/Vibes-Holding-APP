@@ -7,6 +7,7 @@ import { RotatingBanner } from '@/components/RotatingBanner';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, shadows } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** The height until the picture is measured (the banner's old fixed height). */
 const DEFAULT_HEIGHT = 150;
@@ -44,7 +45,7 @@ export function SlotBanner({ slot }: { slot: string }) {
   const height = fitted ? Math.round(Math.min(Math.max(fitted, MIN_HEIGHT), MAX_HEIGHT)) : DEFAULT_HEIGHT;
   return (
     <FadeInView offset={8}>
-      <Image
+      <CachedImage
         source={{ uri }}
         style={[styles.banner, { height }]}
         resizeMode="cover"

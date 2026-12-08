@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState } from 'react';
-import { Animated, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 
 import type { Video } from '@/api/videos';
 import { GlassCard } from '@/components/lux';
@@ -13,6 +13,7 @@ import { sized } from '@/lib/imageUrl';
 import { loadWebView, youtubeIdOf } from '@/lib/player';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type Props = {
   video: Video;
@@ -44,14 +45,16 @@ export function VideoCard({ video, onPress, width, onAsk }: Props) {
         <View style={styles.thumbBox}>
           {player ?? (
             <>
-              <Animated.Image
-                resizeMethod="resize"
-                source={{ uri: sized(video.thumbnail, width ?? 340) }}
-                style={[styles.thumb, { opacity: thumbOpacity }]}
-                resizeMode="cover"
-                accessibilityLabel={video.title}
-                onLoad={() => Animated.timing(thumbOpacity, { toValue: 1, duration: 320, useNativeDriver: true }).start()}
-              />
+              <Animated.View style={[styles.thumb, { opacity: thumbOpacity }]}>
+                <CachedImage
+                  resizeMethod="resize"
+                  source={{ uri: sized(video.thumbnail, width ?? 340) }}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                  accessibilityLabel={video.title}
+                  onLoad={() => Animated.timing(thumbOpacity, { toValue: 1, duration: 320, useNativeDriver: true }).start()}
+                />
+              </Animated.View>
               {/* Static golden glow: a pulse loop per card is too many loops on strip screens. */}
               <View style={styles.play}>
                 <Ionicons name="play" size={22} color={colors.goldInk} />

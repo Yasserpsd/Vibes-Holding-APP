@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useCallback, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Image, RefreshControl, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { displayProfile, useAuthConfig, useMembershipContent, type Me } from '@/api/auth';
@@ -36,6 +36,7 @@ import { markSeen } from '@/lib/seen';
 
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -247,7 +248,7 @@ function ProfileHeader({ me }: { me: Me }) {
         <CompletionMeter percent={percent} size={78}>
           <GoldGradient style={styles.avatarRing}>
             {picture ? (
-              <Image source={{ uri: sized(picture, 70) }} style={styles.avatar} accessibilityLabel={me.name} />
+              <CachedImage source={{ uri: sized(picture, 70) }} style={styles.avatar} accessibilityLabel={me.name} />
             ) : (
               <View style={[styles.avatar, styles.avatarFallback]}>
                 <Text style={styles.avatarInitial}>{initial}</Text>

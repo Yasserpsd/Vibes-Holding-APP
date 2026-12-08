@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Animated, Image, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { goldenCodeForUrl, useGolden, useProject, useProjectBrief } from '@/api/queries';
 import { useAdvisorScreen, useAskAdvisor, useAskAdvisorClearance } from '@/components/advisor/AskAdvisor';
@@ -23,6 +23,7 @@ import { topicIcon, type IoniconName } from '@/lib/icons';
 import { openLink } from '@/lib/openLink';
 import { lazyTokens, themedStyles } from '@/theme/styles';
 import { colors, fonts, getThemeName, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 export default function ProjectScreen() {
   const { id, contact } = useLocalSearchParams<{ id: string; contact?: string }>();
@@ -390,14 +391,16 @@ function GalleryImage({ uri, width }: { uri: string; width: number }) {
   }
   return (
     <View style={[styles.galleryImage, { width }]}>
-      <Animated.Image
-        source={{ uri }}
-        style={[StyleSheet.absoluteFill, { opacity: reveal }]}
-        resizeMode="cover"
-        resizeMethod="resize"
-        onLoad={() => Animated.timing(reveal, { toValue: 1, duration: 320, useNativeDriver: true }).start()}
-        onError={() => setBroken(true)}
-      />
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: reveal }]}>
+        <CachedImage
+          source={{ uri }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          resizeMethod="resize"
+          onLoad={() => Animated.timing(reveal, { toValue: 1, duration: 320, useNativeDriver: true }).start()}
+          onError={() => setBroken(true)}
+        />
+      </Animated.View>
     </View>
   );
 }

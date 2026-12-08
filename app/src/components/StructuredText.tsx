@@ -12,6 +12,7 @@ import { sized } from '@/lib/imageUrl';
 import { playVideo, youtubeIdOf } from '@/lib/player';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M173 (owner: «أي كلام Bulk كده ليه ديزين محترم ومرتب»): owner-written prose (an event blurb, a service
@@ -177,13 +178,13 @@ function MediaBlock({ block }: { block: { kind: 'image' | 'video'; url: string }
     Image.getSize(imageUri, (w, h) => (w > 0 && h > 0 ? setRatio(Math.max(0.6, w / h)) : undefined), () => undefined);
   }, [imageUri]);
   if (imageUri) {
-    return <Image source={{ uri: imageUri }} style={[styles.media, { aspectRatio: ratio }]} resizeMode="cover" />;
+    return <CachedImage source={{ uri: imageUri }} style={[styles.media, { aspectRatio: ratio }]} resizeMode="cover" />;
   }
   const youtube = youtubeIdOf(block.url);
   return (
     <PressScale onPress={() => playVideo(router, { url: block.url, title: '', poster: youtube ? `https://img.youtube.com/vi/${youtube}/hqdefault.jpg` : null })} accessibilityRole="button" glow glowRadius={radii.lg}>
       <View style={[styles.media, styles.videoTile]}>
-        {youtube ? <Image source={{ uri: `https://img.youtube.com/vi/${youtube}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+        {youtube ? <CachedImage source={{ uri: `https://img.youtube.com/vi/${youtube}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
         <View style={styles.play}>
           <Ionicons name="play" size={26} color={colors.goldInk} />
         </View>

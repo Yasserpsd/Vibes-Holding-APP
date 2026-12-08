@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { meetupsFor, useMeetupsContent, type Meetup, type PortalKey } from '@/api/content';
 import { useAuth } from '@/auth/AuthProvider';
@@ -10,6 +10,7 @@ import { youtubeIdOf } from '@/lib/player';
 import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const CARD_WIDTH = 200;
 /** A floor, not a fixed height: a larger system font grows the card, and the strip's cards all take the tallest one's height. */
@@ -64,7 +65,7 @@ function MiniMeetup({ meetup, onPress }: { meetup: Meetup; onPress: () => void }
       <View style={styles.card}>
         {youtubeId ? (
           <>
-            <Image source={{ uri: `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <CachedImage source={{ uri: `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             <View style={styles.scrim} pointerEvents="none" />
           </>
         ) : (

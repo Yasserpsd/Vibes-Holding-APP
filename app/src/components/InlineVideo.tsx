@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EmbedError, useInlinePlayback, YouTubeEmbed } from '@/components/YouTubeEmbed';
 import { t } from '@/i18n';
@@ -8,6 +8,7 @@ import { sized } from '@/lib/imageUrl';
 import { loadVideo, youtubeIdOf } from '@/lib/player';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type VideoModule = NonNullable<ReturnType<typeof loadVideo>>;
 
@@ -38,7 +39,7 @@ function InlineFile({ url, poster, title }: { url: string; poster: string | null
   }
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} style={styles.box} onPress={() => (video ? start() : undefined)}>
-      {poster ? <Image source={{ uri: sized(poster, 720) }} style={StyleSheet.absoluteFill} resizeMode="contain" /> : null}
+      {poster ? <CachedImage source={{ uri: sized(poster, 720) }} style={StyleSheet.absoluteFill} resizeMode="contain" /> : null}
       <View style={styles.scrim} />
       {video ? (
         <View style={styles.playBadge}>

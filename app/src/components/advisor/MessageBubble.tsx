@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { ActivityIndicator, Alert, Image, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, View } from 'react-native';
 
 import type { ActButton, AdvisorAction, AdvisorFile, AdvisorMessage, AppScreen, HqProposal } from '@/api/advisor';
 import { formatFileSize } from '@/components/advisor/FileButton';
@@ -20,6 +20,7 @@ import { ActCard } from './ActCard';
 import { HqProposalCard } from './HqProposalCard';
 import { RichText, hasTable } from './RichText';
 import { speechAvailable, toggleSpeech, useSpeechState } from './speech';
+import { CachedImage } from '@/components/CachedImage';
 
 /** M145: what a chat card asks the screen to do (the screen owns navigation, booking and the pending proposal). */
 export type ChatAct =
@@ -64,7 +65,7 @@ export function MessageBubble({ message, showQuickReplies, onQuickReply, onAct, 
     <>
       {message.role === 'staff' ? <Text style={styles.by}>{message.by ? t('advisor.staffBy', { name: message.by }) : t('advisor.staff')}</Text> : null}
       {message.image ? (
-        <Image source={{ uri: sized(message.image, 220) }} style={styles.image} resizeMode="cover" accessibilityLabel={t('advisor.attachedImage')} />
+        <CachedImage source={{ uri: sized(message.image, 220) }} style={styles.image} resizeMode="cover" accessibilityLabel={t('advisor.attachedImage')} />
       ) : null}
       {message.file ? <FileChip file={message.file} mine={mine} /> : null}
       {message.text && !(message.file && message.text === t('advisor.file.sent', { name: message.file.name })) ? (

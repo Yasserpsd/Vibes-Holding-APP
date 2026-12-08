@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { useGolden } from '@/api/queries';
 import { ClampText } from '@/components/ClampText';
@@ -18,6 +18,7 @@ import { formatMillionsSar, formatNumber } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 export default function GoldenScreen() {
   const router = useRouter();
@@ -60,7 +61,7 @@ export default function GoldenScreen() {
             }}
           >
             <View style={styles.logoBox}>
-              <Image
+              <CachedImage
                 source={{ uri: sized(content.umbrella.logoUrl, 120) }}
                 style={styles.logo}
                 resizeMode="contain"

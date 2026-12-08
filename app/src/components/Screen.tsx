@@ -1,18 +1,6 @@
 import { HeaderHeightContext } from 'expo-router/react-navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
-import {
-  Image,
-  Keyboard,
-  KeyboardAvoidingView,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  type RefreshControlProps,
-} from 'react-native';
+import { Keyboard, KeyboardAvoidingView, ScrollView, Text, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type RefreshControlProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { pagePhotoOf, usePagePhotos } from '@/api/images';
@@ -24,6 +12,7 @@ import { textStart } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type Props = {
   title?: string;
@@ -203,7 +192,7 @@ export function Screen({ title, subtitle, children, refreshControl, edges = ['to
           {title && heroPhoto ? (
             <FadeInView key="photo-heading" offset={10} duration={360}>
               <View style={styles.hero}>
-                <Image source={{ uri: sized(heroPhoto, 400) }} style={styles.heroFill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
+                <CachedImage source={{ uri: sized(heroPhoto, 400) }} style={styles.heroFill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
                 <View style={[styles.heroFill, styles.heroScrim]} />
                 <View style={styles.heroTexts}>
                   <Text style={styles.heroTitle}>{title}</Text>

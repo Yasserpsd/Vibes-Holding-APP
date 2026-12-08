@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { meetupsFor, useMeetupsContent, type Meetup, type PortalKey } from '@/api/content';
 import { useAuth } from '@/auth/AuthProvider';
@@ -13,6 +13,7 @@ import { youtubeIdOf } from '@/lib/player';
 import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** M119: the five club meetups (vibesholding.com/mup) — ordered and introduced per persona. */
 export default function MeetupsScreen() {
@@ -64,7 +65,7 @@ function MeetupCard({ meetup, onPress }: { meetup: Meetup; onPress: () => void }
       <View style={styles.card}>
         {youtubeId ? (
           <>
-            <Image source={{ uri: `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <CachedImage source={{ uri: `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             <View style={styles.scrim} pointerEvents="none" />
           </>
         ) : (

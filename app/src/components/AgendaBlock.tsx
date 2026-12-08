@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cardImageOf, useAgenda, type AgendaEvent } from '@/api/agenda';
 import { CountdownPlate, EventDateBadge } from '@/app/agenda/index';
@@ -12,6 +12,7 @@ import { formatDayCount } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const CARD_WIDTH = 200;
 /** The least a card is tall. It is a floor, not a fixed height: a larger system font or a second line grows the card, and the strip's cards all take the tallest one's height. */
@@ -80,7 +81,7 @@ function MiniEvent({ event, nearest, countdownMs, onPress }: { event: AgendaEven
       <View style={[styles.card, nearest && styles.cardNearest]}>
         {photo ? (
           <>
-            <Image source={{ uri: sized(photo, 260) }} style={[StyleSheet.absoluteFill, past && styles.photoPast]} resizeMode="cover" accessibilityLabel={event.title} />
+            <CachedImage source={{ uri: sized(photo, 260) }} style={[StyleSheet.absoluteFill, past && styles.photoPast]} resizeMode="cover" accessibilityLabel={event.title} />
             {/* M167: a finished event is the switched-off lamp of the agenda page — dimmed photo under a shade. */}
             {past ? <View style={styles.pastShade} pointerEvents="none" /> : null}
             <View style={styles.scrim} pointerEvents="none" />

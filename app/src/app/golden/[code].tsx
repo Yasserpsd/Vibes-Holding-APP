@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, errorMessage } from '@/api/client';
@@ -20,6 +20,7 @@ import { textStart } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * A golden company's offer page, native in-app (PROJECT_BRIEF §5.1): the blocks the server pulled
@@ -62,7 +63,7 @@ export default function GoldenOfferScreen() {
               }}
             >
               <View style={styles.logoBox}>
-                <Image source={{ uri: sized(offer.company.logoUrl, 72) }} style={styles.logo} resizeMode="contain" accessibilityLabel={offer.company.name} />
+                <CachedImage source={{ uri: sized(offer.company.logoUrl, 72) }} style={styles.logo} resizeMode="contain" accessibilityLabel={offer.company.name} />
               </View>
               <View style={styles.heroTexts}>
                 <Text style={styles.heroName}>{offer.company.name}</Text>
@@ -105,7 +106,7 @@ function Block({ block }: { block: OfferBlock }) {
         </View>
       );
     case 'image':
-      return <Image source={{ uri: sized(block.url, 400) }} style={styles.image} resizeMode="cover" accessibilityIgnoresInvertColors />;
+      return <CachedImage source={{ uri: sized(block.url, 400) }} style={styles.image} resizeMode="cover" accessibilityIgnoresInvertColors />;
     case 'text':
     default:
       return <Text style={styles.paragraph}>{block.text}</Text>;

@@ -15,6 +15,7 @@ import { textStart } from '@/i18n/direction';
 import { formatArabicDate, formatEventDays, weekdayOf } from '@/lib/format';
 import { lazyTokens, themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const STATE: Record<AgendaTicket['state'], { text: StringKey; color: string; icon: 'time-outline' | 'checkmark-circle' | 'close-circle' }> = lazyTokens(() => ({
   upcoming: { text: 'ticket.upcoming', color: colors.warning, icon: 'time-outline' },
@@ -91,7 +92,7 @@ export default function AgendaTicketScreen() {
 
           <View style={styles.stub}>
             <View style={styles.qrBox}>
-              <Image source={{ uri: ticket.qr }} style={styles.qr} resizeMode="contain" accessibilityLabel={t('ticket.qr')} />
+              <CachedImage source={{ uri: ticket.qr }} style={styles.qr} resizeMode="contain" accessibilityLabel={t('ticket.qr')} />
             </View>
             <Text style={styles.code}>{ticket.code.split(':').pop()}</Text>
             <PopIn delay={200}>

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Image, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { directoryApi, useDirectoryRefresh, useMyDirectory, type MyDirectory, type ShareChoice } from '@/api/directory';
@@ -23,6 +23,7 @@ import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const HEADLINE_MAX = 160;
 const MAX_INTERESTS = 3;
@@ -202,7 +203,7 @@ function MyCard({ data }: { data: MyDirectory }) {
             <Text style={styles.qrJob}>{[data.account.personaLabel, data.account.jobTitle].filter(Boolean).join(' · ')}</Text>
             {/* The QR stays on white whatever the theme: the scanner's needs come first (same as the event ticket). */}
             <View style={styles.qrBox}>
-              <Image source={{ uri: data.card.qr }} style={styles.qr} resizeMode="contain" accessibilityLabel={t('directory.qr.label')} />
+              <CachedImage source={{ uri: data.card.qr }} style={styles.qr} resizeMode="contain" accessibilityLabel={t('directory.qr.label')} />
             </View>
             <Text style={styles.qrHint}>{t('directory.qr.hint')}</Text>
             <AppButton label={t('directory.qr.renew')} variant="outline" icon="refresh-outline" disabled={busy} onPress={confirmRenew} />

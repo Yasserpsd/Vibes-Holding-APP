@@ -27,6 +27,7 @@ import { isPostUnread, useReadPosts, useUnreadPosts } from '@/lib/readPosts';
 import { markSeen, useSeenMarks } from '@/lib/seen';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 // M214 (owner, 2026-11-07: «لازم كل خبر معاه صورة جنبه»): no row without a picture — the club emblem stands in.
 const clubEmblem = require('../../../assets/images/club-emblem.png');
@@ -241,7 +242,7 @@ function InboxThumb({ uri }: { uri: string | null }) {
       </View>
     );
   }
-  return <Image source={{ uri: sized(uri, 54) }} style={styles.thumb} resizeMode="cover" onError={() => setFailed(true)} />;
+  return <CachedImage source={{ uri: sized(uri, 54) }} style={styles.thumb} resizeMode="cover" onError={() => setFailed(true)} />;
 }
 
 const styles = themedStyles(() => ({

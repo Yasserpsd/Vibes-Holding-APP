@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useProjectReviews } from '@/api/queries';
 import type { ProjectReview } from '@/api/types';
@@ -15,6 +15,7 @@ import { formatRelativeTime } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M116 «تقييمات المشاريع»: the project's stars and comments. Anyone signed in rates — member or
@@ -58,7 +59,7 @@ function ReviewRow({ review }: { review: ProjectReview }) {
     <View style={styles.review}>
       <View style={styles.avatar}>
         {review.photoUrl && !photoBroken ? (
-          <Image source={{ uri: sized(review.photoUrl, 38) }} style={styles.avatarImage} onError={() => setPhotoBroken(true)} />
+          <CachedImage source={{ uri: sized(review.photoUrl, 38) }} style={styles.avatarImage} onError={() => setPhotoBroken(true)} />
         ) : (
           <Ionicons name="person" size={18} color={colors.goldDark} />
         )}

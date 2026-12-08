@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
-import { Animated, AppState, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { AppButton } from '@/components/AppButton';
@@ -9,6 +9,7 @@ import { t } from '@/i18n';
 import { loadWebView, youtubeIdOf } from '@/lib/player';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** The embed's page is always black, in both themes: video letterboxing never takes the light-mode paper colour. */
 export const STAGE_BLACK = '#000000';
@@ -95,7 +96,7 @@ export function YouTubeEmbed({ url, title }: { url: string; title: string }) {
         style={styles.box}
         onPress={() => (webview ? start() : undefined)}
       >
-        <Image source={{ uri: `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <CachedImage source={{ uri: `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         <View style={styles.scrim} />
         {webview ? (
           <View style={styles.playBadge}>

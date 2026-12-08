@@ -1,6 +1,6 @@
 import { usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Modal, ScrollView, Text, View } from 'react-native';
+import { Modal, ScrollView, Text, View } from 'react-native';
 
 import { usePopups, type AdminPopupItem } from '@/api/posts';
 import { useAuth } from '@/auth/AuthProvider';
@@ -16,6 +16,7 @@ import { openLink } from '@/lib/openLink';
 import { claimAutoPopup, useAutoPopupFree, usePopupHold } from '@/lib/popupGate';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const SEEN_KEY = 'investorsclub.adminPopups.seen';
 const SEEN_MAX = 60;
@@ -95,7 +96,7 @@ function AdminPopupCard() {
         <PopIn style={styles.wrap}>
           <GlassCard golden radius={radii.xxl} style={styles.card}>
             <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-              {open.image ? <Image source={{ uri: sized(open.image, 340) }} style={styles.image} resizeMode="cover" /> : null}
+              {open.image ? <CachedImage source={{ uri: sized(open.image, 340) }} style={styles.image} resizeMode="cover" /> : null}
               <Text style={styles.title}>{markParagraphs(open.title)}</Text>
               {open.body ? <Text style={styles.text}>{markParagraphs(open.body)}</Text> : null}
             </ScrollView>

@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { usePeople, type Person } from '@/api/people';
 import { AppButton } from '@/components/AppButton';
@@ -10,6 +10,7 @@ import { t } from '@/i18n';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M11 «شخصية ومسيرة»: the approved club figures as a strip on the home.
@@ -53,7 +54,7 @@ export function PersonAvatar({ person, size }: { person: Person; size: number })
   return (
     <View style={[styles.avatarRing, { width: size, height: size, borderRadius: size / 2 }]}>
       {person.photo ? (
-        <Image source={{ uri: sized(person.photo, size) }} style={styles.avatarPhoto} resizeMode="cover" />
+        <CachedImage source={{ uri: sized(person.photo, size) }} style={styles.avatarPhoto} resizeMode="cover" />
       ) : (
         <Text style={[styles.initial, { fontSize: size * 0.38 }]}>{person.name.trim().charAt(0) || '•'}</Text>
       )}

@@ -14,6 +14,7 @@ import { chevronForward, textStart } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 // M99c (owner): ONE golden opportunity per APP OPEN — the seed lives for the JS session, so the pick
 // changes when the app is closed and reopened, not on every screen focus.
@@ -84,7 +85,7 @@ export function GoldenOpportunity({ block }: { block: NonNullable<HomeContent['o
             <Image source={require('../../assets/images/club-emblem.png')} style={styles.fallbackEmblem} resizeMode="contain" />
           </View>
           {showImage ? (
-            <Image
+            <CachedImage
               // A Projects Bank photo passes through sized() untouched by design; an uploaded one gets its small variant.
               source={{ uri: sized(project.image, 400) }}
               style={StyleSheet.absoluteFill}

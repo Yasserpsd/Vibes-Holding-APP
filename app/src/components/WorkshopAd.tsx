@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Modal, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import { apiGet } from '@/api/client';
 import { useHq } from '@/api/hq';
@@ -18,6 +18,7 @@ import { sized } from '@/lib/imageUrl';
 import { useAutoPopupFree, usePopupHold } from '@/lib/popupGate';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** Mirrors server/src/agenda/ad.ts. */
 type WorkshopAd = {
@@ -97,7 +98,7 @@ export function WorkshopAdPopup() {
             <ScrollView showsVerticalScrollIndicator={false} bounces={false} contentContainerStyle={styles.cardContent}>
             <PressScale onPress={open} accessibilityRole="button" accessibilityLabel={ad.title}>
               <View style={styles.photoBox}>
-                {photo ? <Image source={{ uri: sized(photo, 600) }} style={styles.photo} resizeMode="cover" /> : <View style={styles.photo} />}
+                {photo ? <CachedImage source={{ uri: sized(photo, 600) }} style={styles.photo} resizeMode="cover" /> : <View style={styles.photo} />}
                 <View style={styles.badge}>
                   <Ionicons name="school" size={13} color={colors.goldInk} />
                   <Text style={styles.badgeText}>{t('workshopAd.badge')}</Text>

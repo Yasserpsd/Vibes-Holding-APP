@@ -20,6 +20,7 @@ import { openLink } from '@/lib/openLink';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** «عنّا»: the club, its operator, Vibes Ventures and the ecosystem. All copy comes from the server. */
 export default function AboutScreen() {
@@ -106,7 +107,7 @@ function Section({ section }: { section: AboutSection }) {
       <View style={styles.sectionHeader}>
         {section.logoUrl ? (
           <View style={styles.sectionLogoBox}>
-            <Image source={{ uri: sized(section.logoUrl, 44) }} style={styles.sectionLogo} resizeMode="contain" accessibilityLabel={section.title} />
+            <CachedImage source={{ uri: sized(section.logoUrl, 44) }} style={styles.sectionLogo} resizeMode="contain" accessibilityLabel={section.title} />
           </View>
         ) : null}
         <Text style={styles.sectionTitle}>{section.title}</Text>

@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { requireOptionalNativeModule } from 'expo';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { PHOTO_MAX_BYTES, pictureApi, useMyPicture, usePictureRefresh, type MyPicture } from '@/api/picture';
@@ -19,6 +19,7 @@ import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M315 (owner, 2026-12-01: «لازم كل اكونت ليه صورة… يقدر يغيرها او يرفع صورته… والأفضل تنصحه يرفع صورته عشان تظهر
@@ -124,7 +125,7 @@ function Picture({ data }: { data: MyPicture }) {
 
       <GlassCard golden radius={radii.xl} style={styles.current}>
         <View>
-          <GoldGradient style={styles.ring}>{data.url ? <Image source={{ uri: data.url }} style={styles.photo} /> : <Ionicons name="person" size={64} color={colors.goldInk} />}</GoldGradient>
+          <GoldGradient style={styles.ring}>{data.url ? <CachedImage source={{ uri: data.url }} style={styles.photo} /> : <Ionicons name="person" size={64} color={colors.goldInk} />}</GoldGradient>
           <FlagPin uri={data.flag} size={38} style={styles.pin} />
         </View>
         <Text style={styles.state}>{t(data.source === 'photo' ? 'account.picture.sourcePhoto' : data.source === 'library' ? 'account.picture.sourceLibrary' : 'account.picture.sourceAuto')}</Text>
@@ -151,7 +152,7 @@ function Picture({ data }: { data: MyPicture }) {
             <View key={face.id} style={styles.cell}>
               <PressScale disabled={Boolean(busy)} onPress={() => void act(face.id, () => pictureApi.choose(face.id))} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={t('account.picture.face')}>
               <View style={[styles.faceBox, selected && styles.faceSelected]}>
-                <Image source={{ uri: face.thumb }} style={styles.face} />
+                <CachedImage source={{ uri: face.thumb }} style={styles.face} />
                 {busy === face.id ? (
                   <View style={styles.faceBusy}>
                     <ActivityIndicator color={colors.gold} />

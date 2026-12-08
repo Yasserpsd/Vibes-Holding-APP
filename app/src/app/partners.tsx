@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useRouter } from 'expo-router';
-import { Image, Share, Text, View } from 'react-native';
+import { Share, Text, View } from 'react-native';
 
 import { usePartners, type Partner } from '@/api/partners';
 import { useAuth } from '@/auth/AuthProvider';
@@ -20,6 +20,7 @@ import { openLink } from '@/lib/openLink';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M68 «شركاؤنا»: the partners program. Every partner card is server content the owner manages from
@@ -112,7 +113,7 @@ function PartnerCard({ partner }: { partner: Partner }) {
       <View style={styles.partnerHead}>
         <View style={styles.logoBox}>
           {partner.logoUrl ? (
-            <Image source={{ uri: sized(partner.logoUrl, 56) }} style={styles.logo} resizeMode="contain" accessibilityLabel={partner.name} />
+            <CachedImage source={{ uri: sized(partner.logoUrl, 56) }} style={styles.logo} resizeMode="contain" accessibilityLabel={partner.name} />
           ) : (
             <Ionicons name="business-outline" size={28} color={colors.gold} />
           )}

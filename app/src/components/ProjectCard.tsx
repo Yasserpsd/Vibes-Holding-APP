@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Animated, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 
 import type { PublicProject } from '@/api/types';
 import { GlassCard } from '@/components/lux';
@@ -12,6 +12,7 @@ import { formatNumber } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { PROJECT_COVER_POINTS, sized } from '@/lib/imageUrl';
+import { CachedImage } from '@/components/CachedImage';
 
 type Props = {
   project: PublicProject;
@@ -55,15 +56,17 @@ export function ProjectCard({ project, onPress, onContact, onAskAdvisor }: Props
       <GlassCard golden={golden} radius={radii.xl} style={golden ? styles.cardGolden : null}>
         <View style={styles.imageBox} onLayout={(event) => setImageWidth(event.nativeEvent.layout.width)}>
           {hasPhoto && project.image ? (
-            <Animated.Image
-              source={{ uri: sized(project.image, PROJECT_COVER_POINTS) }}
-              style={[styles.image, { opacity: imageOpacity }]}
-              resizeMode="cover"
-              // Android decodes at the card's size instead of the photo's (perf, owner 2026-10-20).
-              resizeMethod="resize"
-              onLoad={() => Animated.timing(imageOpacity, { toValue: 1, duration: 320, useNativeDriver: true }).start()}
-              onError={() => setImageBroken(true)}
-            />
+            <Animated.View style={[styles.image, { opacity: imageOpacity }]}>
+              <CachedImage
+                source={{ uri: sized(project.image, PROJECT_COVER_POINTS) }}
+                style={StyleSheet.absoluteFill}
+                resizeMode="cover"
+                // Android decodes at the card's size instead of the photo's (perf, owner 2026-10-20).
+                resizeMethod="resize"
+                onLoad={() => Animated.timing(imageOpacity, { toValue: 1, duration: 320, useNativeDriver: true }).start()}
+                onError={() => setImageBroken(true)}
+              />
+            </Animated.View>
           ) : (
             <View style={[styles.image, styles.imageFallback]}>
               <Ionicons name="briefcase-outline" size={40} color={colors.goldDark} />

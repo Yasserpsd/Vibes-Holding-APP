@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsFocused, useRouter, type Href } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { useHomeNews, useNumberOfDay, type NewsItem } from '@/api/news';
 import { GlassCard } from '@/components/lux';
@@ -15,6 +15,7 @@ import { formatRelativeTime } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 // Members (2026-11-16, «الكلام بيختفي لوحده»): 4.5 s was less than a headline and its snippet take to read.
 const ROTATE_MS = 8000;
@@ -222,7 +223,7 @@ function NumberOfDayCard() {
       {/* Owner (2026-11-08, «الرقم نفسه يكون مميز أكتر ومعاه صورة شيك»): the story's own photo fills the card
           under a dark shade, the figure glows in gold on top of it, the headline and source sit beneath. */}
       <View style={styles.numberCard}>
-        {number.item.image ? <Image source={{ uri: sized(number.item.image, 640) }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+        {number.item.image ? <CachedImage source={{ uri: sized(number.item.image, 640) }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
         <View style={[StyleSheet.absoluteFill, number.item.image ? styles.numberShade : styles.numberPlain]} />
         <View style={styles.numberPill}>
           <Ionicons name="sparkles" size={12} color={colors.goldInk} />
@@ -251,7 +252,7 @@ function NewsSlide({ item, cardWidth, onPress }: { item: NewsItem; cardWidth: nu
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={item.title}>
       <GlassCard style={styles.card}>
         {item.image && !imageFailed ? (
-          <Image source={{ uri: sized(item.image, 480) }} style={styles.image} resizeMode="cover" onError={() => setImageFailed(true)} />
+          <CachedImage source={{ uri: sized(item.image, 480) }} style={styles.image} resizeMode="cover" onError={() => setImageFailed(true)} />
         ) : (
           <View style={[styles.image, styles.imageFallback]}>
             <Ionicons name="newspaper-outline" size={36} color={colors.gold} />

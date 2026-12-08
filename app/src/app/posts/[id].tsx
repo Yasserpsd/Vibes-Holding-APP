@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { eventOf, pollsApi, usePost, type Poll, type PostEvent } from '@/api/posts';
@@ -25,6 +25,7 @@ import { openLink } from '@/lib/openLink';
 import { markPostRead } from '@/lib/readPosts';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** One «رسائل الإدارة» post or event: text, the event's date and place, images, a YouTube or uploaded video and link buttons, all opened in-app. */
 export default function PostScreen() {
@@ -73,7 +74,7 @@ export default function PostScreen() {
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
           {post.cover ? (
             <FadeInView delay={entranceDelay(0)}>
-              <Image source={{ uri: sized(post.cover, 720) }} style={styles.cover} resizeMode="cover" accessibilityLabel={post.title} />
+              <CachedImage source={{ uri: sized(post.cover, 720) }} style={styles.cover} resizeMode="cover" accessibilityLabel={post.title} />
             </FadeInView>
           ) : null}
           {/* M311 (owner, 2026-12-01: «اول حاجه تظهر الصورة فوق… الصورة او الفيديو اول شئ»): the message's pictures and
@@ -91,7 +92,7 @@ export default function PostScreen() {
           ) : null}
           {(post.cover ? post.images.slice(1) : post.images).map((uri, index) => (
             <FadeInView key={`${index}:${uri}`} delay={entranceDelay(1 + index)}>
-              <Image source={{ uri: sized(uri, 400) }} style={styles.image} resizeMode="contain" accessibilityLabel={post.title} />
+              <CachedImage source={{ uri: sized(uri, 400) }} style={styles.image} resizeMode="contain" accessibilityLabel={post.title} />
             </FadeInView>
           ))}
           <View style={styles.meta}>

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 
 import { useProjectBrief } from '@/api/queries';
 import type { ProjectBrief as Brief } from '@/api/types';
@@ -15,6 +15,7 @@ import { topicIcon, type IoniconName } from '@/lib/icons';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { sized } from '@/lib/imageUrl';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * «ملخص المستشار» on a project page: the summary, an elegant facts table, where the project stands, strengths and
@@ -230,7 +231,7 @@ function CompetitorThumb({ uri, title }: { uri: string | null; title: string }) 
   return (
     <View style={styles.thumb}>
       {uri && !broken ? (
-        <Image source={{ uri: sized(uri, 72) }} style={styles.thumbImage} resizeMode="cover" resizeMethod="resize" accessibilityLabel={title} onError={() => setBroken(true)} />
+        <CachedImage source={{ uri: sized(uri, 72) }} style={styles.thumbImage} resizeMode="cover" resizeMethod="resize" accessibilityLabel={title} onError={() => setBroken(true)} />
       ) : (
         <Ionicons name="briefcase-outline" size={24} color={colors.goldDark} />
       )}

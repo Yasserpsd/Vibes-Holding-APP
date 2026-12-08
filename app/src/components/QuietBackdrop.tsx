@@ -1,11 +1,12 @@
 import { usePathname } from 'expo-router';
-import { Image, View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 
 import { pagePhotoOf, usePagePhotos } from '@/api/images';
 import { withAlpha } from '@/components/AuthPhotos';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M277 (owner, 2026-11-25, on the account page: «في الخلفية يكون في صور… هادية خالص مش مزعجة»; «راجع لو في اي مكان او
@@ -23,7 +24,7 @@ export function QuietBackdrop({ pageKey }: { pageKey?: string }) {
   const fade = `linear-gradient(180deg, ${withAlpha(colors.black, 0.74)} 0%, ${withAlpha(colors.black, 0.82)} 45%, ${withAlpha(colors.black, 0.95)} 78%, ${colors.black} 100%)`;
   return (
     <View style={[styles.wrap, { height: Math.round(height * 0.5) }]} pointerEvents="none">
-      <Image source={{ uri: sized(photo, 400) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
+      <CachedImage source={{ uri: sized(photo, 400) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
       <View style={[styles.fill, { experimental_backgroundImage: fade }]} />
     </View>
   );

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { cardImageOf, useAgenda, type AgendaEvent } from '@/api/agenda';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
@@ -17,6 +17,7 @@ import { formatEventDays, formatNumber } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const LRM = '‎';
 /** The dark ground that on-photo colours need: the same in both themes, used only over a photo or as a plate of its own. */
@@ -115,7 +116,7 @@ function EventCard({ event, highlight, countdownMs, onPress }: { event: AgendaEv
       <View style={[styles.card, highlight && styles.cardGlow]}>
         {photo ? (
           <>
-            <Image source={{ uri: sized(photo, 360) }} style={[StyleSheet.absoluteFill, past && styles.photoPast]} resizeMode="cover" accessibilityLabel={event.title} />
+            <CachedImage source={{ uri: sized(photo, 360) }} style={[StyleSheet.absoluteFill, past && styles.photoPast]} resizeMode="cover" accessibilityLabel={event.title} />
             {past ? <View style={styles.pastShade} pointerEvents="none" /> : null}
             <View style={styles.scrim} pointerEvents="none" />
           </>

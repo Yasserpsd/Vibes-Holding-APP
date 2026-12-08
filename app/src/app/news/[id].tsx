@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { useNewsItem } from '@/api/news';
 import { useAdvisorScreen, useAskAdvisor, useAskAdvisorClearance } from '@/components/advisor/AskAdvisor';
@@ -15,6 +15,7 @@ import { formatRelativeTime } from '@/lib/format';
 import { openLink } from '@/lib/openLink';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /** The item as the source published it, with the link to the original page and the advisor shortcut. */
 export default function NewsItemScreen() {
@@ -122,7 +123,7 @@ function TierChip({ label }: { label: string }) {
 function HeroImage({ uri }: { uri: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
-  return <Image source={{ uri }} style={styles.image} resizeMode="cover" onError={() => setFailed(true)} />;
+  return <CachedImage source={{ uri }} style={styles.image} resizeMode="cover" onError={() => setFailed(true)} />;
 }
 
 const styles = themedStyles(() => ({

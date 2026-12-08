@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Alert, Image, ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { useAgendaEvent, useAgendaSeat, useRegisterAgenda, type AgendaAttendance, type AgendaEvent } from '@/api/agenda';
 import { markHappyMoment } from '@/components/RateUsPrompt';
@@ -32,6 +32,7 @@ import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const LRM = '‎';
 const MODE_KEY: Record<AgendaEvent['mode'], StringKey> = { hq: 'agenda.modeHq', online: 'agenda.modeOnline', both: 'agenda.modeBoth' };
@@ -151,7 +152,7 @@ export default function AgendaEventScreen() {
           {/* M77 (owner): the BIG image leads the page — all details below it. */}
           {event.imageUrl ? (
             <FadeInView offset={8}>
-              <Image source={{ uri: sized(event.imageUrl, 400) }} style={styles.heroImage} resizeMode="cover" accessibilityLabel={event.title} />
+              <CachedImage source={{ uri: sized(event.imageUrl, 400) }} style={styles.heroImage} resizeMode="cover" accessibilityLabel={event.title} />
             </FadeInView>
           ) : null}
           <FadeInView style={styles.head} offset={10}>

@@ -56,6 +56,7 @@ import { takeInterestsDue } from '@/lib/introGate';
 import { markSeen } from '@/lib/seen';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 // V2: the hero carries the official emblem (mark only) — the full logo lives on the auth screens.
 const clubEmblem = require('../../../assets/images/club-emblem.png');
@@ -534,7 +535,7 @@ function HqBanner() {
   return (
     <FadeInView delay={140}>
       <PressScale onPress={() => router.push('/hq')} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={t('nav.hq')}>
-        <Image source={{ uri: sized(photo, 360) }} style={styles.hqBanner} resizeMode="cover" resizeMethod="resize" accessibilityLabel={t('nav.hq')} />
+        <CachedImage source={{ uri: sized(photo, 360) }} style={styles.hqBanner} resizeMode="cover" resizeMethod="resize" accessibilityLabel={t('nav.hq')} />
       </PressScale>
     </FadeInView>
   );
@@ -730,7 +731,7 @@ function PartnerMini({ partner, onPress }: { partner: Partner; onPress: () => vo
       <GlassCard radius={radii.lg} style={styles.mini}>
         <View style={styles.miniLogoBox}>
           {partner.logoUrl ? (
-            <Image source={{ uri: sized(partner.logoUrl, MINI_LOGO) }} style={styles.miniLogo} resizeMode="contain" accessibilityLabel={partner.name} />
+            <CachedImage source={{ uri: sized(partner.logoUrl, MINI_LOGO) }} style={styles.miniLogo} resizeMode="contain" accessibilityLabel={partner.name} />
           ) : (
             <View style={styles.miniLogoFallback}>
               <Ionicons name="business-outline" size={28} color={colors.gold} />

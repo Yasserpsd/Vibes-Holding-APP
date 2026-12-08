@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Modal, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import { useHq } from '@/api/hq';
 import { useAuth } from '@/auth/AuthProvider';
@@ -16,6 +16,7 @@ import { playVideo } from '@/lib/player';
 import { autoPopupsBlocked, markAutoPopupUsed, usePopupHold } from '@/lib/popupGate';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 /**
  * M84 (owner): the one-time «تعرف علينا أكتر» popup.
@@ -48,7 +49,7 @@ export function IntroFilmCard() {
     <GlassCard golden radius={radii.xxl} style={styles.card}>
       <PressScale onPress={play} accessibilityRole="button" accessibilityLabel={t('home.intro.play')}>
         <View style={styles.thumbBox}>
-          <Image source={{ uri: film.poster }} style={styles.thumb} resizeMode="cover" accessibilityLabel={t('home.intro.title')} />
+          <CachedImage source={{ uri: film.poster }} style={styles.thumb} resizeMode="cover" accessibilityLabel={t('home.intro.title')} />
           <View style={styles.playRing}>
             <Ionicons name="play" size={26} color={colors.goldInk} />
           </View>
@@ -114,7 +115,7 @@ export function IntroVideoPopup() {
             <ScrollView style={styles.popScroll} contentContainerStyle={styles.popScrollContent} bounces={false}>
               <PressScale onPress={play} accessibilityRole="button" accessibilityLabel={t('home.intro.play')}>
                 <View style={styles.thumbBox}>
-                  <Image source={{ uri: film.poster }} style={styles.thumb} resizeMode="cover" accessibilityLabel={t('home.intro.title')} />
+                  <CachedImage source={{ uri: film.poster }} style={styles.thumb} resizeMode="cover" accessibilityLabel={t('home.intro.title')} />
                   <View style={styles.playRing}>
                     <Ionicons name="play" size={26} color={colors.goldInk} />
                   </View>

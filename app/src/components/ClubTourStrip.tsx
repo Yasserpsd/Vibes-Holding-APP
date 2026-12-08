@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { Image, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { useHq } from '@/api/hq';
 import { HqHoursCard } from '@/components/HqHoursCard';
@@ -9,6 +9,7 @@ import { t } from '@/i18n';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const PHOTO_WIDTH = 240;
 const PHOTO_HEIGHT = 140;
@@ -41,7 +42,7 @@ export function ClubTourStrip() {
         {photos.map((url, index) => (
           <FadeInView key={url} delay={entranceDelay(index)}>
             <PressScale onPress={open} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={t('home.tourTitle')}>
-              <Image source={{ uri: sized(url, PHOTO_WIDTH) }} style={styles.photo} resizeMode="cover" resizeMethod="resize" />
+              <CachedImage source={{ uri: sized(url, PHOTO_WIDTH) }} style={styles.photo} resizeMode="cover" resizeMethod="resize" />
             </PressScale>
           </FadeInView>
         ))}

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useAppImages } from '@/api/images';
 import { EmblemWatermark, GlassCard, GoldGradient } from '@/components/lux';
@@ -11,6 +11,7 @@ import { chevronForward } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, spacing } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 type Door = { title: string; photo?: string; icon: IoniconName; route: Href };
@@ -56,7 +57,7 @@ function Picture({ door, iconSize }: { door: Door; iconSize: number }) {
   // Keyed apart: the picture can arrive after the first draw (see MembershipBenefitsBlock).
   return door.photo ? (
     <View key="photo" style={styles.fill}>
-      <Image source={{ uri: sized(door.photo, PHOTO_WIDTH) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
+      <CachedImage source={{ uri: sized(door.photo, PHOTO_WIDTH) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
       <View style={[styles.fill, styles.scrim]} />
     </View>
   ) : (

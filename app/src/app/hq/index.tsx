@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Image, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { hqApi, useHq, useHqWaitlist, useMyVisits, type HqWaiting, type Visit, type VisitStatus } from '@/api/hq';
@@ -27,6 +27,7 @@ import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { lazyTokens, themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { CachedImage } from '@/components/CachedImage';
 
 const STATUS_COLOR: Record<VisitStatus, string> = lazyTokens(() => ({ pending: colors.warning, confirmed: colors.success, rejected: colors.danger, cancelled: colors.textMuted }));
 
@@ -107,11 +108,11 @@ export default function HqScreen() {
       {/* M81: the owner's real HQ photos, employed where they belong — the first photo leads wide. */}
       {photos.length ? (
         <FadeInView delay={entranceDelay(0)}>
-          <Image source={{ uri: sized(photos[0], 360) }} style={styles.heroPhoto} resizeMode="cover" accessibilityLabel={content.title} />
+          <CachedImage source={{ uri: sized(photos[0], 360) }} style={styles.heroPhoto} resizeMode="cover" accessibilityLabel={content.title} />
           {photos.length > 1 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoStrip}>
               {photos.slice(1).map((photo) => (
-                <Image key={photo} source={{ uri: sized(photo, 240) }} style={styles.photo} resizeMode="cover" accessibilityLabel={content.title} />
+                <CachedImage key={photo} source={{ uri: sized(photo, 240) }} style={styles.photo} resizeMode="cover" accessibilityLabel={content.title} />
               ))}
             </ScrollView>
           ) : null}
