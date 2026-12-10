@@ -6,7 +6,6 @@ import { Image, Text, View } from 'react-native';
 import { eventOf, useLatestPosts, type Post } from '@/api/posts';
 import { GlassCard } from '@/components/lux';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
-import { PaperCard } from '@/components/paper';
 import { SectionHeader } from '@/components/SectionHeader';
 import { t } from '@/i18n';
 import { markParagraphs, textStart } from '@/i18n/direction';
@@ -138,7 +137,7 @@ const kindLabel = (kind: TileKind): string => (kind === 'event' ? t('posts.event
 
 /**
  * M349: one post as a square tile — its picture filling a square, the title in two lines at most, the time line.
- * No body text. A PINNED message stays a paper sheet under its golden pin (M85f); the rest keep the dark glass.
+ * No body text. Every tile wears the same dark glass, so a row reads as one piece; a PINNED message carries a small gold pin over its picture.
  * A post with no picture at all wears the club's own face: gold on dark, the emblem and what the message is.
  */
 export function PostTile({ post }: { post: Post }) {
@@ -153,7 +152,6 @@ export function PostTile({ post }: { post: Post }) {
   // One small mark over the picture: what it is (an event, a poll), else whom it is for. The designed face already says what it is.
   const mark = kind !== 'post' && shown ? { icon: kind === 'event' ? ('calendar' as const) : ('stats-chart' as const), label: kindLabel(kind) } : targeted ? { icon: 'person' as const, label: targeted } : null;
   const video = Boolean(post.youtubeId || post.video?.url);
-  const paper = post.pinned;
   // M242: unread until the member opens it — a gold dot and a heavier title.
   const read = useReadPosts();
   const unread = isPostUnread(post, read);
@@ -182,6 +180,11 @@ export function PostTile({ post }: { post: Post }) {
             </View>
           </View>
         ) : null}
+        {post.pinned ? (
+          <View style={styles.tilePin} pointerEvents="none">
+            <Ionicons name="pin" size={13} color={colors.goldInk} />
+          </View>
+        ) : null}
         {mark ? (
           <View style={styles.tileMark} pointerEvents="none">
             <Ionicons name={mark.icon} size={11} color={colors.goldInk} />
@@ -193,21 +196,21 @@ export function PostTile({ post }: { post: Post }) {
       </View>
       <View style={styles.tileTexts}>
         <View style={styles.titleRow}>
-          {unread ? <View style={[styles.unreadDot, paper && styles.unreadDotPaper]} /> : null}
-          <Text style={[styles.tileTitle, paper && styles.titlePaper, unread && styles.titleUnread]} numberOfLines={2}>
+          {unread ? <View style={styles.unreadDot} /> : null}
+          <Text style={[styles.tileTitle, unread && styles.titleUnread]} numberOfLines={2}>
             {markParagraphs(post.title)}
           </Text>
         </View>
         <View style={styles.metaRow}>
           {event ? (
             <>
-              <Ionicons name="calendar-outline" size={13} color={paper ? colors.paperGold : colors.goldLightText} />
-              <Text style={[styles.tileWhen, paper && styles.eventWhenPaper]} numberOfLines={1}>
+              <Ionicons name="calendar-outline" size={13} color={colors.goldLightText} />
+              <Text style={styles.tileWhen} numberOfLines={1}>
                 {formatEventDate(event.date)}
               </Text>
             </>
           ) : post.publishedAt ? (
-            <Text style={[styles.time, paper && styles.timePaper]} numberOfLines={1}>
+            <Text style={styles.time} numberOfLines={1}>
               {formatRelativeTime(post.publishedAt)}
             </Text>
           ) : null}
@@ -218,16 +221,9 @@ export function PostTile({ post }: { post: Post }) {
 
   return (
     <PressScale onPress={() => router.push(`/posts/${post.id}` as Href)} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={label}>
-      {paper ? (
-        // The golden pin head comes from PaperCard; the sheet lies straight here, so a row's two tiles stay level.
-        <PaperCard pinned style={[styles.tile, styles.tilePaper]}>
-          {inside}
-        </PaperCard>
-      ) : (
-        <GlassCard radius={radii.xl} style={styles.tile}>
-          {inside}
-        </GlassCard>
-      )}
+      <GlassCard radius={radii.xl} style={styles.tile}>
+        {inside}
+      </GlassCard>
     </PressScale>
   );
 }
@@ -236,13 +232,11 @@ const TITLE_LINE = 22;
 
 const styles = themedStyles(() => ({
   block: { gap: spacing.sm },
-  // M349: the grid. The top margin leaves room for the golden pin of a pinned tile in the first row.
-  grid: { gap: spacing.md, marginTop: spacing.xs },
+  // M349: the grid.
+  grid: { gap: spacing.md },
   gridRow: { flexDirection: 'row', gap: spacing.md },
   gridCell: { flex: 1, minWidth: 0 },
-  // One geometry for the paper tile and the glass tile: the same padding, the same picture, the same text block.
   tile: { padding: spacing.sm, paddingTop: spacing.sm, gap: spacing.sm },
-  tilePaper: { transform: [] },
   tilePicture: { width: '100%', aspectRatio: 1, borderRadius: radii.md, overflow: 'hidden', backgroundColor: colors.stage },
   tileImage: { width: '100%', height: '100%' },
   // The designed face of a post with no picture — dark in both themes, like the club's own banners.
@@ -258,25 +252,23 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGold,
   },
-  tileEmblem: { width: '46%', aspectRatio: 1 },
+  // A fixed size: a percentage width left the emblem at its file size, which filled the tile with flat gold (seen on the emulator).
+  tileEmblem: { width: 56, height: 56 },
   tileFaceKind: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
   tileFaceText: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 18, color: colors.onPhotoGold, flexShrink: 1 },
   tilePlayLayer: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
   tilePlay: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.overlay, borderWidth: 1, borderColor: colors.onPhotoGold },
   tileMark: { position: 'absolute', top: 6, start: 6, maxWidth: '88%', flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2, paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.gold },
+  tilePin: { position: 'absolute', top: 6, end: 6, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gold },
   tileMarkText: { fontFamily: fonts.semiBold, fontSize: 11, lineHeight: 16, color: colors.goldInk, flexShrink: 1 },
   tileTexts: { gap: spacing.xs },
   // Two lines are always reserved, so a one-line title and a two-line title make tiles of the same height.
   tileTitle: { fontFamily: fonts.medium, fontSize: 14, lineHeight: TITLE_LINE, minHeight: TITLE_LINE * 2, flex: 1, color: colors.textPrimary, textAlign: textStart },
   tileWhen: { ...typography.caption, fontFamily: fonts.medium, color: colors.goldLightText, flexShrink: 1 },
-  titlePaper: { color: colors.paperInk },
-  timePaper: { color: colors.paperMuted },
-  eventWhenPaper: { color: colors.paperGold },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs },
-  // M242: the unread mark — a lit gold dot before a heavier title (ink-gold on the paper sheet).
+  // M242: the unread mark — a lit gold dot before a heavier title.
   titleUnread: { fontFamily: fonts.bold },
   unreadDot: { width: 8, height: 8, borderRadius: 4, marginTop: (TITLE_LINE - 8) / 2, backgroundColor: colors.goldNeon, boxShadow: shadows.glowGoldFaint },
-  unreadDotPaper: { backgroundColor: colors.paperGold, boxShadow: undefined },
   markAllWrap: { alignSelf: 'flex-end' },
   markAll: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
   markAllText: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 19, color: colors.goldText },
