@@ -177,7 +177,8 @@ test('fallback: pending template, missing phone, disabled or Meta error all go t
   const refused = build(fakeGraph({ templates: [template()], sendStatus: 400 }));
   const failed = await refused.service.sendReceipt({ phone: '0503844438', lang: 'ar', amount: 5, service: 's', invoiceNo: 7, email: 'a@b.sa' });
   assert.equal(failed.channel, 'email');
-  assert.match(failed.error ?? '', /^meta_error: Recipient not allowed/);
+  // M347: the number Meta sent with its refusal leads the text, whatever the wording.
+  assert.match(failed.error ?? '', /^meta_error: \(#\d+\) Recipient not allowed/);
   assert.equal((await refused.service.recent())[0]?.status, 'failed');
 });
 

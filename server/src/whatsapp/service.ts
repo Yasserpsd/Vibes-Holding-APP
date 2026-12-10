@@ -1,5 +1,5 @@
 import { COUNTRIES } from '../hub/phone.js';
-import { ACCOUNT_WIDE, refusalOf, type Refusal } from './reasons.js';
+import { ACCOUNT_WIDE, metaCode, refusalOf, type Refusal } from './reasons.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { FastifyBaseLogger } from 'fastify';
@@ -7,7 +7,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Mailer } from '../mail/mailer.js';
 import { riyadhDay, riyadhHour } from '../riyadh.js';
 import type { KV } from '../store.js';
-import type { NewTemplate, WaTemplate, WhatsappClient } from './client.js';
+import { WhatsappError, type NewTemplate, type WaTemplate, type WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
 import { appLink } from '../legal/deeplink.js';
 import { amountText, defaultScreen, firstName, LINKED_SUFFIX, UNLINKED_KINDS, nameFor, NOTICE_KINDS, NOTICE_TEMPLATES, pickTemplate, UTILITY_ONLY, VERIFY_TEMPLATE, planDelivery, PREFERRED_TEMPLATES, TEMPLATE_NAMES, toLang, urlButtonValue, WA_KINDS, type DeliveryPlan, type NoticeKind, type TemplateVars, type WaKind, type WaLang } from './templates.js';
@@ -455,7 +455,11 @@ export class WhatsappService {
       this.deps.log.info({ kind: meta.kind, to: maskPhone(meta.phone), template: plan.template }, 'whatsapp template accepted by Meta');
       return { messageId, error: '' };
     } catch (error) {
-      const text = error instanceof Error ? error.message : 'error';
+      const said = error instanceof Error ? error.message : 'error';
+      // Meta's wording does not always carry its number («Business eligibility payment issue»): the number the client
+      // read from the answer goes in front, so the reason (and the unpaid-balance alert) never depends on the wording.
+      const code = error instanceof WhatsappError && error.code ? String(error.code) : null;
+      const text = code && metaCode(said) !== code ? `(#${code}) ${said}`.slice(0, 300) : said;
       this.deps.log.warn({ kind: meta.kind, to: maskPhone(meta.phone), err: text }, 'whatsapp send failed');
       await this.addRecord({ to: meta.phone, kind: meta.kind, template: plan.template, lang: plan.language, waMessageId: null, status: 'failed', error: text, ref: meta.ref, ...again }).catch(() => undefined);
       await this.noteRefusal(refusalOf(text), meta.phone);

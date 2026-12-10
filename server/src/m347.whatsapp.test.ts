@@ -19,7 +19,7 @@ const NOON = Date.parse('2026-12-10T09:00:00Z');
 function build(kv = new MemoryKV()) {
   const clock = { now: NOON };
   /** What Meta answers: `balance` refuses every message (131042); a number in `gone` is not on WhatsApp (131026). */
-  const meta = { balance: false, gone: new Set<string>() };
+  const meta = { balance: false, plain: false, gone: new Set<string>() };
   const sent: { to: string; template: string }[] = [];
   const mails: BalanceAlert[] = [];
   const pushes: BalanceAlert[] = [];
@@ -33,7 +33,7 @@ function build(kv = new MemoryKV()) {
     }
     const body = JSON.parse(String(init?.body ?? '{}')) as { to: string; template: { name: string } };
     sent.push({ to: body.to, template: body.template.name });
-    if (meta.balance) return new Response(JSON.stringify({ error: { message: '(#131042) Business eligibility payment issue', code: 131042 } }), { status: 400 });
+    if (meta.balance) return new Response(JSON.stringify({ error: { message: `${meta.plain ? '' : '(#131042) '}Business eligibility payment issue`, code: 131042 } }), { status: 400 });
     if (meta.gone.has(body.to)) return new Response(JSON.stringify({ error: { message: '(#131026) Message undeliverable', code: 131026 } }), { status: 400 });
     return new Response(JSON.stringify({ messages: [{ id: `wamid.m347-${sent.length}` }] }), { status: 200 });
   }) as typeof fetch;
@@ -79,6 +79,16 @@ test('M347: an unpaid-balance refusal tells the management at once, then at most
   assert.deepEqual([mails.length, pushes.length], [2, 2], 'still refused six hours later: one more alert');
   assert.equal(mails[1]?.refused, 7);
   assert.equal(mails[1]?.since, new Date(NOON).toISOString(), 'the same incident since its first refusal');
+});
+
+test('M347: a refusal whose wording carries no number is still read by the code Meta sent with it', async () => {
+  const { service, meta, mails } = build();
+  meta.balance = true;
+  meta.plain = true;
+  await service.sendCode({ phone: '0558347001', lang: 'ar', code: '48215937' });
+  await settle();
+  assert.equal(mails.length, 1);
+  assert.equal((await service.balanceState()).state, 'refused');
 });
 
 test('M347: «عاد الإرسال» only when a message sent AFTER the last refusal is delivered; the state survives a restart', async () => {

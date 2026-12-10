@@ -60,6 +60,8 @@ const fetchStub: typeof fetch = async (input, init) => {
 };
 
 const kv = new CountingKV();
+// The seeded club dates its sign-ins from the clock it is built under: the test's fixed clock, not the hour the suite runs.
+mock.timers.enable({ apis: ['Date'], now: NOON });
 const hub = new MockHubClient({ seed: true });
 const mailer = new LogMailer();
 let built: BuiltApp;
@@ -106,7 +108,6 @@ const list = async (query: string): Promise<{ items: Row[]; total: number }> => 
 };
 
 before(async () => {
-  mock.timers.enable({ apis: ['Date'], now: NOON });
   built = await buildApp({ config, kv, hub, mailer, fetchImpl: fetchStub });
   app = built.app;
   admin = await signUp('ناصر العلي', 'm347list.admin@gmail.com', '0558347401');
