@@ -69,6 +69,18 @@ export const directoryRoutes: FastifyPluginAsync<DirectoryRoutesOptions> = async
     }),
   );
 
+  // M344 «أعضاء يستحقون التعارف»: a few cards of the directory for the week. The same door as the list itself — a
+  // guest and an account without the annual (or honorary) membership get the locked answer, with no member in it.
+  app.get(
+    '/api/directory/suggestions',
+    guard(async (request, reply) => {
+      const me = await reader(request, reply);
+      if (me === false) return;
+      if (!service.canBrowse(me)) return { ...locked(me), members: [] };
+      return { locked: false, ...(await service.suggestions(me, langOf(request))) };
+    }),
+  );
+
   app.get(
     '/api/directory/me',
     guard(async (request, reply) => {

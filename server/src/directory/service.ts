@@ -58,6 +58,14 @@ import type { KV } from '../store.js';
 export const DIRECTORY_KEY = 'directory:state';
 /** How many contact requests one member may send in a Riyadh day. */
 export const DIRECTORY_DAILY_REQUESTS = 5;
+/** M344: how many members «أعضاء يستحقون التعارف» offers one member in a week. */
+export const DIRECTORY_SUGGESTIONS = 4;
+/** M344: the Riyadh week (it turns on Sunday) an instant falls in, named by its first day `YYYY-MM-DD`. */
+export function suggestionWeek(now: number): string {
+  const day = Math.floor((now + 3 * 3_600_000) / DAY_MS);
+  // 1970-01-01 was a Thursday: day 3 was the first Sunday.
+  return new Date((day - ((day + 4) % 7)) * DAY_MS).toISOString().slice(0, 10);
+}
 export const HEADLINE_MAX = 160;
 export const NOTE_MAX = 200;
 const MAX_REQUESTS = 5000;
@@ -729,6 +737,46 @@ export class DirectoryService {
       if (profile.persona === 'investor' || profile.persona === 'entrepreneur' || profile.persona === 'neutral') counts[profile.persona] += 1;
     }
     return counts;
+  }
+
+  /**
+   * M344 «أعضاء يستحقون التعارف» (owner's approved 1.5.0 queue, 2026-12-08): a few members of the directory offered
+   * to this member for the Riyadh week — the same few all week, others the week after.
+   *  - ONLY from the directory as he may read it: the cards `browse` lists (shown, never himself). A hidden card, a
+   *    card its member switched off and a lapsed one are never offered, and the answer is a list of the same public
+   *    cards — name, category, picture, flag, VIP. No reason is given with a card.
+   *  - Never a member he already asked (whatever came of it), nor one whose request reached him (waiting, accepted
+   *    or declined): the two already know where they stand.
+   *  - The draw weighs what the directory shows: the category that complements his own (an investor is offered
+   *    entrepreneurs first, and the other way round) and the annual membership the VIP mark already tells.
+   *    NOTHING else: no activity, attendance, last visit or registration date is read (owner,
+   *    2026-12-08: «الخصوصية عندنا مهمة جدا»), and no hidden field — a card's interests and its line's words stay
+   *    out of the draw (even whether he wrote one), because being offered would then tell what the card does not show (M308).
+   *  - No storage: the draw is a hash of (week, reader, card), so it costs one read and repeats itself all week.
+   */
+  async suggestions(viewer: Me, lang: AppLang, now = Date.now()): Promise<{ week: string; members: PublicCard[] }> {
+    const { state, registry } = await this.read();
+    const week = suggestionWeek(now);
+    const known = new Set<number>();
+    for (const entry of state.requests) {
+      if (entry.fromId === viewer.id) known.add(entry.toId);
+      else if (entry.toId === viewer.id && reached(entry)) known.add(entry.fromId);
+    }
+    const complement = viewer.persona === 'investor' ? 'entrepreneur' : viewer.persona === 'entrepreneur' ? 'investor' : '';
+    const drawn = this.everyone(state, registry)
+      .filter((profile) => profile.contactId !== viewer.id && !known.has(profile.contactId) && this.shown(state, profile, now))
+      .map((profile) => {
+        const weight = (complement && profile.persona === complement ? 3 : 1) * (profile.paid === true ? 2 : 1);
+        // Weighted draw without replacement: the largest u^(1/weight) win, u drawn from the week, the reader and the card.
+        const digest = createHash('sha1').update(`m344:${week}:${viewer.id}:${profile.contactId}`).digest();
+        const u = (digest.readUInt32BE(0) + 1) / 0x1_0000_0001;
+        return { profile, key: u ** (1 / weight) };
+      })
+      .sort((a, b) => b.key - a.key || a.profile.contactId - b.profile.contactId)
+      .slice(0, DIRECTORY_SUGGESTIONS)
+      .map((entry) => entry.profile);
+    const photos = await this.photos(drawn);
+    return { week, members: drawn.map((profile) => this.card(profile, lang, photos)) };
   }
 
   private sentToday(state: State, contactId: number, now: number): number {

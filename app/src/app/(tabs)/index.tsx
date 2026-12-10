@@ -35,6 +35,7 @@ import { ProjectsBankCarousel } from '@/components/ProjectsBankCarousel';
 import { HOME_POSTS_LIMIT, PostsBlock } from '@/components/PostsBlock';
 import { RotatingBanner } from '@/components/RotatingBanner';
 import { SatisfactionCard } from '@/components/SatisfactionCard';
+import { UnlockFollowUp } from '@/components/project/UnlockFollowUp';
 import { Screen } from '@/components/Screen';
 import { NewsCarousel } from '@/components/NewsCarousel';
 import { JourneyChecklist } from '@/components/JourneyChecklist';
@@ -466,6 +467,8 @@ export default function HomeScreen() {
           or a request that just ended, then the paid member's short steps card. Each shows only when the server
           has something for this member. */}
       <SatisfactionCard />
+      {/* M344: a week after an unlock in the Projects Bank — «هل تواصلت مع صاحب المشروع؟», once per project. */}
+      <UnlockFollowUp />
       <JourneyChecklist />
 
       {/* The HQ booking-hours card left this spot (owner's TestFlight pass, 2026-11-22: «مش اول حاجه كده خالص…

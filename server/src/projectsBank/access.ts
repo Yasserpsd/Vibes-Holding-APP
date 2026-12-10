@@ -42,8 +42,14 @@ type Deps = { pb: PbBridge; projects: ProjectsService; auth: AuthService; log: F
 
 export class ProjectAccessService {
   private readonly limiter = new RateLimiter();
+  /** M344: told of every NEW unlock made from the app (who, which project) — never of the contact data it opened. */
+  private readonly unlockListeners: ((unlock: { contactId: number; projectId: number }) => void)[] = [];
 
   constructor(private readonly deps: Deps) {}
+
+  onUnlocked(listener: (unlock: { contactId: number; projectId: number }) => void): void {
+    this.unlockListeners.push(listener);
+  }
 
   private project(id: number) {
     const project = this.deps.projects.get(id);
@@ -96,7 +102,16 @@ export class ProjectAccessService {
     if (contact.is_member !== 1) throw new RequestError('not_member', NOT_MEMBER, 403);
     if (!this.limiter.hit(`unlock:${contact.id}`, UNLOCKS_PER_HOUR, 3_600_000)) throw new RequestError('rate', 'محاولات كثيرة في وقت قصير، حاول بعد قليل', 429);
     const opened = await this.deps.pb.unlock(pbMemberOf(contact), id);
-    if (!opened.already) this.deps.onUnlock?.();
+    if (!opened.already) {
+      this.deps.onUnlock?.();
+      for (const listener of this.unlockListeners) {
+        try {
+          listener({ contactId: contact.id, projectId: id });
+        } catch (error) {
+          this.deps.log.warn({ err: error }, 'unlock listener failed');
+        }
+      }
+    }
     return { ok: true, already: opened.already, left: opened.left, contact: toContact(opened.contact) };
   }
 }

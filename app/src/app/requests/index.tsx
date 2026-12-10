@@ -3,7 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import { useMyRequests, type MemberRequest, type RequestKind, type RequestStatus } from '@/api/requests';
+import { receiptHref, useMyRequests, type MemberRequest, type RequestKind, type RequestStatus } from '@/api/requests';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { LockedNotice } from '@/components/LockedNotice';
@@ -41,6 +41,9 @@ const KIND_ICON: Record<RequestKind, keyof typeof Ionicons.glyphMap> = {
   payment: 'receipt-outline',
 };
 
+/** The private link of a form attachment (server/src/forms/files.ts). */
+const FILE_LINK = /\/forms\/files\//;
+
 /** M138 «متابعة طلباتي»: every operation the member started, newest first, with its status and details. */
 export default function RequestsScreen() {
   const router = useRouter();
@@ -55,6 +58,14 @@ export default function RequestsScreen() {
     } finally {
       setRefreshing(false);
     }
+  };
+
+  // M345: a registration form and «شخصية ومسيرة» open their full receipt (number, what was sent, the line, the reply).
+  const hasReceipt = (request: MemberRequest): request is MemberRequest & { kind: 'form' | 'profile' } => request.kind === 'form' || request.kind === 'profile';
+  const openOf = (request: MemberRequest): (() => void) | null => {
+    if (hasReceipt(request)) return () => router.push(receiptHref(request.kind, request.id, { from: 'list' }) as Href);
+    const screen = request.screen;
+    return screen ? () => router.push(screen as Href) : null;
   };
 
   // The account is still being restored: no sign-in prompt flashes at a member who is signed in.
@@ -86,7 +97,7 @@ export default function RequestsScreen() {
         data.requests.length ? (
           data.requests.map((request, index) => (
             <FadeInView key={`${request.kind}-${request.id}`} delay={entranceDelay(Math.min(index, 8))}>
-              <RequestRow request={request} onOpen={request.screen ? () => router.push(request.screen as Href) : null} />
+              <RequestRow request={request} onOpen={openOf(request)} openLabel={hasReceipt(request) ? t('journey.openReceipt') : t('requests.open')} />
             </FadeInView>
           ))
         ) : (
@@ -101,7 +112,7 @@ export default function RequestsScreen() {
   );
 }
 
-function RequestRow({ request, onOpen }: { request: MemberRequest; onOpen: (() => void) | null }) {
+function RequestRow({ request, onOpen, openLabel }: { request: MemberRequest; onOpen: (() => void) | null; openLabel: string }) {
   const [open, setOpen] = useState(false);
   const en = getLang() === 'en';
   // A status or kind the app does not know yet (a newer server) keeps a neutral colour, icon and its own words.
@@ -139,7 +150,8 @@ function RequestRow({ request, onOpen }: { request: MemberRequest; onOpen: (() =
           {request.rows.map((row, index) => (
             <View key={`${row.label}-${index}`} style={styles.detailRow}>
               <Text style={styles.detailLabel}>{en ? row.labelEn : row.label}</Text>
-              <Text style={styles.detailValue}>{row.value}</Text>
+              {/* M345: an attachment's answer is its private link — the member reads «ملف مرفق», never the link. */}
+              <Text style={styles.detailValue}>{FILE_LINK.test(row.value) ? t('journey.attached') : row.value}</Text>
             </View>
           ))}
           {request.updatedAt ? (
@@ -157,7 +169,7 @@ function RequestRow({ request, onOpen }: { request: MemberRequest; onOpen: (() =
           {onOpen ? (
             <PressScale onPress={onOpen} accessibilityRole="button">
               <View style={styles.openLink}>
-                <Text style={styles.openText}>{t('requests.open')}</Text>
+                <Text style={styles.openText}>{openLabel}</Text>
                 <Ionicons name={chevronForward()} size={16} color={colors.goldText} />
               </View>
             </PressScale>

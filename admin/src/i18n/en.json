@@ -2431,5 +2431,16 @@
  "الرموز حسب الدولة": "Codes by country",
  "الدولة": "Country",
  "وصلت": "Delivered",
- "نسبة الوصول": "Delivery rate"
+ "نسبة الوصول": "Delivery rate",
+ "التواصل بعد فتح المشاريع": "Contact after unlocking projects",
+ "بعد أسبوع من فتح العضو مشروعًا من التطبيق يصله سؤال واحد: «هل تواصلت مع صاحب المشروع؟». الإجابات تراها الإدارة فقط.": "A week after a member unlocks a project from the app, he gets one question: \"Did you reach the project owner?\". Only the management sees the answers.",
+ "العدّ يبدأ من {0}، والمشاريع المفتوحة قبل هذا التاريخ لا يُسأل عنها.": "Counting starts on {0}; projects unlocked before that date are not asked about.",
+ "مشاريع فُتحت من التطبيق": "Projects unlocked from the app",
+ "وصلهم السؤال": "Were asked",
+ "نعم، تواصلوا": "Yes, they reached out",
+ "ليس بعد": "Not yet",
+ "لم يتواصلوا": "Did not reach out",
+ "بانتظار الإجابة": "Awaiting an answer",
+ "لم يجيبوا": "Did not answer",
+ "الإجابات حسب المشروع": "Answers by project"
 }

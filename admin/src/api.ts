@@ -780,6 +780,9 @@ export const session = {
 /** M170: the daily project push as the server keeps it (`projectsBank/daily.ts`); `project` = today's pick title. */
 export type DailyProjectState = { day: string | null; projectId: number | null; project?: string | null; pushedAt: string | null; reason: string | null; recentIds: number[]; enabled: boolean };
 
+/** M344: what members answered a week after unlocking a project from the app (`projectsBank/unlockFollowUp.ts`); no member is named. */
+export type ProjectFollowUpReport = { liveAt: string | null; unlocks: number; asked: number; yes: number; notYet: number; no: number; waiting: number; unanswered: number; projects: { projectId: number; title: string; asked: number; yes: number; notYet: number; no: number }[] };
+
 async function call<T>(method: string, path: string, body?: unknown, token: string | null = session.get()): Promise<T> {
   let response: Response;
   try {
@@ -950,6 +953,7 @@ export const api = {
   // M170 «مشروع اليوم»: the day's AI-picked project push — state, the switch, send now.
   dailyProject: () => call<DailyProjectState>('GET', '/api/admin/projects/daily'),
   setDailyProject: (enabled: boolean) => call<DailyProjectState>('PUT', '/api/admin/projects/daily', { enabled }),
+  projectsFollowUp: () => call<ProjectFollowUpReport>('GET', '/api/admin/projects/followup'),
   pushDailyProject: () => call<{ ok: true; projectId: number; title: string; reason: string | null; sent: number; failed: number }>('POST', '/api/admin/projects/push', {}),
   contentValues: () => call<ContentValues>('GET', '/api/admin/content/values'),
   /** `value: null` goes back to the seed's own value. */

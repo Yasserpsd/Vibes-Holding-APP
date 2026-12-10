@@ -205,6 +205,15 @@ const TIPS: TipDef[] = [
     ar: { guest: { title: '{name}، كل هذا ضمن عضوية واحدة', body: 'قاعة اجتماعات بدون رسوم، خصم 50% على خدمات النادي وخدمات مومنتوم، ورصيد في بنك المشاريع — كلها بعضوية واحدة من داخل التطبيق. اسألني عن أي تفصيلة قبل أن تقرر.' }, member: { title: '', body: '' } },
     en: { guest: { title: '{name}, all of this in one membership', body: 'A meeting room at no charge, 50% off club and Momentum services, and Projects Bank credit — all in one membership, inside the app. Ask me anything before you decide.' }, member: { title: '', body: '' } },
   },
+  {
+    // M344 «أعضاء يستحقون التعارف»: the way to the week's few cards of the members directory (directory/service.ts
+    // `suggestions`). It names nobody and says nothing of any member: the cards are read in the directory itself.
+    key: 'directory',
+    route: '/directory',
+    only: 'member',
+    ar: { member: { title: '{name}، أعضاء يستحقون التعارف هذا الأسبوع', body: 'اخترت لك هذا الأسبوع من دليل الأعضاء أسماءً قد يهمّك التعرّف إليها. افتح الدليل وأرسل «طلب تواصل» لمن تشاء — ولا يصل رقمك إلى أحد قبل قبول الطلب.' } },
+    en: { member: { title: '{name}, members worth meeting this week', body: 'This week I picked a few names from the members directory that you may want to meet. Open the directory and send a contact request to whoever you choose — your number reaches no one before the request is accepted.' } },
+  },
 ];
 
 export type Tip = { key: string; title: string; body: string; route: string };

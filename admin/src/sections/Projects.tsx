@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type AdminBrief, type AdminBriefInput, type AdminBriefLang, type AdminProject, type AdminProjectInput, type AdminProjectRow, type AdminProjectState, type AdminProjectsPage, type ProjectTerm, type ProjectTermOption } from '../api';
 import { formatDateTime, formatNumber, formatProjects } from '../format';
 import { tx } from '../i18n';
+import { ProjectsFollowUp } from './ProjectsFollowUp';
 import { Chips, DataTable, ErrorCard, messageOf, Pager, Pill, SearchBox, SectionHead, sessionOver, Sheet, Skeleton, useDebounced, useLoad, useShell } from '../ui';
 
 /**
@@ -103,6 +104,9 @@ export function Projects() {
   return (
     <section className="stack">
       <SectionHead title="بنك المشاريع" hint="كل مشاريع الموقع. ما تحفظه هنا يتغيّر في الموقع نفسه ويظهر في التطبيق فورًا." onReload={list.reload} busy={list.loading} />
+
+      {/* M344: what members answered a week after an unlock — «هل تواصلت مع صاحب المشروع؟». */}
+      <ProjectsFollowUp />
 
       <div className="filters">
         <Chips<AdminProjectState>

@@ -119,6 +119,8 @@ import { BriefService } from './projectsBank/brief.js';
 import { LivePbBridge, MockPbBridge, OffPbBridge, type PbBridge } from './projectsBank/bridge.js';
 import { DailyProjectService } from './projectsBank/daily.js';
 import { ProjectFollowService } from './projectsBank/follow.js';
+import { UnlockFollowUpService } from './projectsBank/unlockFollowUp.js';
+import { unlockFollowUpRoutes } from './projectsBank/unlockFollowUpRoutes.js';
 import { WorkshopNudgeService } from './agenda/nudges.js';
 import { ProjectsAdminService } from './projectsBank/admin.js';
 import { projectsAdminRoutes } from './projectsBank/adminRoutes.js';
@@ -220,7 +222,7 @@ function routedPath(url: string): string {
   }
 }
 
-export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; attention: AttentionService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> }; /** M326: the visitors' devices and their reminders. */ visitors: VisitorPush };
+export type BuiltApp = { app: FastifyInstance; projects: ProjectsService; golden: GoldenOffersService; news: NewsService; videos: VideosService; payments: PaymentsService; notifier: Notifier; membership: MembershipService; push: PushService; media: MediaService; sync: SyncService; dashboard: DashboardService; feed: FeedService; analytics: AnalyticsService; funnel: FunnelService; attention: AttentionService; companion: CompanionService; marketAlerts: MarketAlertsService; goldAlerts: GoldAlertService; englishSweep: EnglishSweep; postsEnglish: PostsEnglish; postsSchedule: PostsSchedule; dailyProject: DailyProjectService; projectFollow: ProjectFollowService; /** M344: the after-unlock question (the tests drive its tick with their own `now`). */ unlockFollowUp: UnlockFollowUpService; projectsEnglish: ProjectsEnglish; renewal: RenewalService; /** M294: the waiting-list sweep (the tests drive it with their own `now`). */ waitlist: { sweep: (now?: number) => Promise<{ agenda: WaitlistSweep; hq: WaitlistSweep }> }; /** M301: the question after attending an event (the tests drive it with their own `now`). */ meetup: { sweepFeedback: (now?: number) => Promise<{ asked: number; events: string[] }> }; /** M326: the visitors' devices and their reminders. */ visitors: VisitorPush };
 
 const MEGABYTE = 1024 * 1024;
 
@@ -713,6 +715,13 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const projectFollowTimer = setInterval(() => void projectFollow.run(), 5 * 60_000);
   projectFollowTimer.unref();
   app.addHook('onClose', async () => clearInterval(projectFollowTimer));
+  // M344 «هل تواصلت مع صاحب المشروع؟»: a week after a NEW unlock made from the app the member is asked once (a card + one
+  // notification, one per member per day, none at night); only unlocks from this deploy on are noted.
+  const unlockFollowUp = new UnlockFollowUpService({ kv, log: app.log, projects, push });
+  access.onUnlocked(({ contactId, projectId }) => void unlockFollowUp.noteUnlock(contactId, projectId));
+  const unlockFollowUpTimer = setInterval(() => void unlockFollowUp.run(), 10 * 60_000);
+  unlockFollowUpTimer.unref();
+  app.addHook('onClose', async () => clearInterval(unlockFollowUpTimer));
   const feed = new FeedService({ hub: hubClient, log: app.log });
   const postsHub = new PostsHubSync({
     hub: hubClient,
@@ -820,6 +829,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(projectsRoutes, { service: projects, auth, access, brief, interests, ratings, publicUrl: config.PUBLIC_URL, fetchImpl, daily: dailyProject, follow: projectFollow });
   // M340: the dashboard's «بنك المشاريع» — every project of the site, edited and deleted ON the site through the bridge.
   await app.register(projectsAdminRoutes, { service: new ProjectsAdminService({ pb: pbBridge, projects, brief, publicUrl: config.PUBLIC_URL }), auth });
+  // M344: the member's open follow-up questions and his tap; the dashboard's totals.
+  await app.register(unlockFollowUpRoutes, { service: unlockFollowUp, auth });
   // English-only sweep (2026-12-08): reviewers' names in Latin letters and their comments in English for the English app.
   await app.register(ratingsRoutes, { service: ratings, auth, projects, english: { names: (list, lang) => names.names(list, lang), texts: (list, lang) => englishCache.textsSoon(list, lang) } });
   await app.register(interestsRoutes, { service: interests, auth });
@@ -983,7 +994,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(avatarRoutes, { service: avatars, auth });
   const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }), pictures: avatars });
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
-  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); } });
+  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); await unlockFollowUp.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });
   // M302: one search over the projects, the meetups and events, the services and the management messages — each through its own viewer function.
   await app.register(searchRoutes, { service: new SearchService({ kv, projects, agenda, posts, postViewer: (me) => postViewerFor(me, unverified), publicUrl: config.PUBLIC_URL, assist: config.OPENAI_API_KEY && config.SEARCH_ASSIST === '1' ? new SearchAssist({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, kv, log: app.log, fetchImpl }) : null }), auth });
@@ -1062,5 +1073,5 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     });
   });
 
-  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, attention, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, projectsEnglish, renewal, waitlist, meetup, visitors };
+  return { app, projects, golden, news, videos, payments, notifier, membership, push, media, sync, dashboard, feed, analytics, funnel, attention, companion, marketAlerts, goldAlerts, englishSweep, postsEnglish, postsSchedule, dailyProject, projectFollow, unlockFollowUp, projectsEnglish, renewal, waitlist, meetup, visitors };
 }

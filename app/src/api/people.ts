@@ -12,7 +12,8 @@ export type PeopleAnswer = { intro: string; people: Person[] };
 
 export type ProfileStatus = 'pending' | 'approved' | 'rejected';
 export type MyProfileFields = SpotlightFields & { name: string; title: string; company: string; bio: string; milestones: string[]; links: PersonLink[]; photo: string | null };
-export type MyProfile = { id: string; status: ProfileStatus; fields: MyProfileFields; draft: MyProfileFields | null; note: string };
+/** `appliedAt` (M345): when the member last sent his words; null on an older row, absent on an older server. */
+export type MyProfile = { id: string; status: ProfileStatus; fields: MyProfileFields; draft: MyProfileFields | null; note: string; appliedAt?: string | null };
 export type ApplyInput = {
   title: string;
   company: string;
@@ -60,6 +61,8 @@ export function useApplyProfile() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['profile', 'mine'] });
       void queryClient.invalidateQueries({ queryKey: ['people'] });
+      // M345: the receipt reads the request's number and state from the member's timeline.
+      void queryClient.invalidateQueries({ queryKey: ['requests', 'mine'] });
     },
   });
 }

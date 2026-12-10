@@ -160,3 +160,14 @@ export function useDirectoryRefresh() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: ['directory'] });
 }
+
+/**
+ * M344 «أعضاء يستحقون التعارف»: a few cards of the directory the server offers this member for the week — the same
+ * public cards as the list (name, category, picture), never a reason, never anything about what a member does.
+ * Locked exactly like the directory itself. An older server has no such route: the row then stays away.
+ */
+export type DirectorySuggestions = (DirectoryLock & { members: [] }) | { locked: false; week: string; members: DirectoryCard[] };
+
+export function useDirectorySuggestions(enabled: boolean) {
+  return useQuery({ queryKey: ['directory', 'suggestions'], queryFn: () => apiGet<DirectorySuggestions>('/api/directory/suggestions'), enabled, staleTime: 5 * 60_000, retry: false });
+}

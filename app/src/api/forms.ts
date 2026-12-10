@@ -35,6 +35,8 @@ export type FormDef = {
   nonMemberNotice?: string;
   /** M291: a YouTube video id the form's own page plays (the founder's page). */
   video?: string;
+  /** M291/M338: with `once`, the form opens again once the management closed the earlier request. */
+  reopen?: boolean;
   fields: FormField[];
 };
 /** `open` (M291): the management has not closed it yet; an older server sends none. */
@@ -64,7 +66,11 @@ export function useSubmitForm(key: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (answers: Record<string, string>) => apiRequest<{ submission: MyFormSubmission }>('POST', `/api/forms/${encodeURIComponent(key)}`, { body: { answers } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['forms', 'mine'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['forms', 'mine'] });
+      // M345: the receipt reads the request's number and state from the member's timeline.
+      void queryClient.invalidateQueries({ queryKey: ['requests', 'mine'] });
+    },
   });
 }
 

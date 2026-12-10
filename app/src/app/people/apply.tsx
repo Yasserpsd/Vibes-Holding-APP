@@ -3,6 +3,7 @@ import { useRef, useState, type RefObject } from 'react';
 import type { ScrollView } from 'react-native';
 
 import { useApplyProfile, useMyProfile, type MyProfile } from '@/api/people';
+import { receiptHref } from '@/api/requests';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { FormFailure, failureOf, type Failure } from '@/components/form/FormFailure';
@@ -12,6 +13,7 @@ import { FormField } from '@/components/FormField';
 import { entranceDelay, FadeInView } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { PaperCard } from '@/components/paper';
+import { RequestStateCard } from '@/components/request/RequestJourney';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { VoiceFill } from '@/components/VoiceFill';
@@ -101,6 +103,9 @@ export default function ApplyProfileScreen() {
 
   const active = me?.membership.status === 'active';
   const profile = mine.data?.profile ?? null;
+  // M345 (the server refuses a second sending, M338): while the management has not answered — a first application,
+  // or an edit of an approved profile — the request's state stands where the form was.
+  const waiting = profile && (profile.status === 'pending' || (profile.status === 'approved' && profile.draft)) ? profile : null;
 
   return (
     <Screen scrollRef={scrollRef} title={t('people.title')} subtitle={mine.data?.intro ?? ''}>
@@ -112,6 +117,13 @@ export default function ApplyProfileScreen() {
           <Notice tone="warning" text={t('people.membership')} />
           <AppButton label={t('people.activate')} icon="ribbon-outline" onPress={() => router.push('/membership')} />
         </>
+      ) : waiting ? (
+        <>
+          <RequestStateCard kind="profile" id={waiting.id} pendingEdit={waiting.status === 'approved'} canReapply />
+          {waiting.status === 'approved' ? (
+            <AppButton label={t('people.view')} variant="outline" icon="person-circle-outline" onPress={() => router.push(`/people/${waiting.id}` as Href)} />
+          ) : null}
+        </>
       ) : (
         // Mounted only once the saved words are known, so the fields start from them without an effect.
         <ApplyForm
@@ -120,8 +132,11 @@ export default function ApplyProfileScreen() {
           me={me}
           scrollRef={scrollRef}
           onOpenProfile={(id) => router.push(`/people/${id}` as Href)}
-          // The «تم الإرسال» notice sits at the head of the long form: bring it into view.
-          onSent={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+          // M345: the send opens its full receipt; behind it the form gives its place to the request's state.
+          onSent={(id) => {
+            scrollRef.current?.scrollTo({ y: 0, animated: false });
+            router.push(receiptHref('profile', id, { fresh: true }) as Href);
+          }}
         />
       )}
     </Screen>
@@ -133,7 +148,7 @@ type ApplyFormProps = {
   me: ReturnType<typeof useAuth>['me'];
   scrollRef: RefObject<ScrollView | null>;
   onOpenProfile: (id: string) => void;
-  onSent: () => void;
+  onSent: (profileId: string) => void;
 };
 
 function ApplyForm({ profile, me, scrollRef, onOpenProfile, onSent }: ApplyFormProps) {
@@ -217,9 +232,9 @@ function ApplyForm({ profile, me, scrollRef, onOpenProfile, onSent }: ApplyFormP
         links: linksFromText(values.links),
       },
       {
-        onSuccess: () => {
+        onSuccess: (answer) => {
           setSent(true);
-          onSent();
+          onSent(answer.profile.id);
         },
         // M253: the server's refusal goes under the field it names; only a refusal about no field sits by the button.
         onError: (cause) => {
@@ -246,17 +261,8 @@ function ApplyForm({ profile, me, scrollRef, onOpenProfile, onSent }: ApplyFormP
           <Notice tone="success" text={t('people.applied')} />
         </FadeInView>
       ) : null}
-      {profile?.status === 'pending' ? (
-        <FadeInView offset={10}>
-          <Notice tone="info" text={t('people.pending')} />
-        </FadeInView>
-      ) : null}
-      {profile?.status === 'approved' && profile.draft ? (
-        <FadeInView offset={10}>
-          <Notice tone="info" text={t('people.pendingEdit')} />
-        </FadeInView>
-      ) : null}
-      {profile?.status === 'approved' && !profile.draft && !sent ? (
+      {/* M345: a waiting application never reaches this form — its state card stands in its place (the screen above). */}
+      {profile?.status === 'approved' && !sent ? (
         <FadeInView offset={10}>
           <Notice tone="success" text={t('people.approved')} />
         </FadeInView>

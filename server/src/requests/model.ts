@@ -18,7 +18,8 @@ import type { WorkshopRegistration } from '../workshops/service.js';
  */
 export type RequestKind = 'card' | 'hq' | 'service' | 'workshop' | 'form' | 'golden' | 'agenda' | 'persona' | 'profile' | 'deletion' | 'payment';
 export type RequestStatus = 'pending' | 'in_progress' | 'done' | 'rejected' | 'cancelled';
-export type RequestRow = { label: string; labelEn: string; value: string };
+/** `key` (M345): a form answer's own field key, so the app's receipt names it in its language and knows an attachment from a line of text. */
+export type RequestRow = { label: string; labelEn: string; value: string; key?: string };
 
 export type MemberRequest = {
   kind: RequestKind;
@@ -193,7 +194,7 @@ export function fromForm(submission: FormSubmission): MemberRequest {
     status: formStatus(submission),
     createdAt: submission.createdAt,
     updatedAt: submission.handledAt,
-    rows: submission.answers.filter((answer) => answer.value.trim()).map((answer) => ({ label: answer.label, labelEn: answer.label, value: answer.value.trim() })),
+    rows: submission.answers.filter((answer) => answer.value.trim()).map((answer) => ({ label: answer.label, labelEn: answer.label, value: answer.value.trim(), key: answer.key })),
     note: submission.adminNote ?? null,
     screen: `/form/${submission.formKey}`,
   });

@@ -286,6 +286,8 @@ export default function RootLayout() {
                 <Stack.Screen name="people/index" options={{ ...detailHeader(), title: t('nav.people') }} />
                 <Stack.Screen name="people/[id]" options={{ ...detailHeader(), title: t('nav.person') }} />
                 <Stack.Screen name="people/apply" options={{ ...detailHeader(), title: t('nav.peopleApply') }} />
+                {/* M345 «رحلة الطلب»: the full receipt of one request (a registration form, «شخصية ومسيرة»). */}
+                <Stack.Screen name="requests/receipt" options={{ ...detailHeader(), title: t('nav.receipt') }} />
                 <Stack.Screen name="picture" options={{ ...detailHeader(), title: t('account.picture.title') }} />
                 <Stack.Screen name="directory/index" options={{ ...detailHeader(), title: t('nav.directory') }} />
                 <Stack.Screen name="directory/me" options={{ ...detailHeader(), title: t('nav.directoryMe') }} />

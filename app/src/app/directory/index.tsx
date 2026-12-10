@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { DirectoryNotice, MemberTile } from '@/components/directory/DirectoryParts';
 import { LockedDirectory } from '@/components/directory/LockedDirectory';
+import { DirectorySuggestions } from '@/components/directory/Suggestions';
 import { FormField } from '@/components/FormField';
 import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
@@ -90,6 +91,9 @@ export default function DirectoryScreen() {
       ) : null}
 
       <DirectoryNotice />
+
+      {/* M344: the week's few members worth meeting — only while the whole list is shown, never over a search. */}
+      {searching ? null : <DirectorySuggestions />}
 
       <FormField
         label={t('directory.search')}

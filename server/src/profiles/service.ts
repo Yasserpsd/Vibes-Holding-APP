@@ -72,6 +72,8 @@ export type Profile = {
   updatedAt: string;
   decidedAt: string | null;
   decidedBy: string | null;
+  /** M345: when the member last sent his words (the receipt's date); a row applied before M345 has none. */
+  appliedAt?: string;
   /** M138: where the member's decision mail goes and in which language (set on apply). */
   email?: string;
   lang?: AppLang;
@@ -100,11 +102,11 @@ export function publicPersonFull(profile: Profile): PublicPersonFull {
 }
 
 /** What the applying member sees about his own file. */
-export type MyProfile = { id: string; status: ProfileStatus; fields: ProfileFields; draft: ProfileFields | null; note: string };
+export type MyProfile = { id: string; status: ProfileStatus; fields: ProfileFields; draft: ProfileFields | null; note: string; /** M345: null on a row applied before it. */ appliedAt: string | null };
 
 export function myProfile(profile: Profile): MyProfile {
   const { id, status, fields, draft, note } = profile;
-  return { id, status, fields: withFieldDefaults(fields), draft: draft ? withFieldDefaults(draft) : null, note };
+  return { id, status, fields: withFieldDefaults(fields), draft: draft ? withFieldDefaults(draft) : null, note, appliedAt: profile.appliedAt ?? null };
 }
 
 export type ProfileInput = Omit<ProfileFields, 'photo' | 'name'> & { name?: string };
@@ -215,6 +217,7 @@ export class ProfilesService {
           order: 100,
           createdAt: at,
           updatedAt: at,
+          appliedAt: at,
           decidedAt: null,
           decidedBy: null,
           email: me.contactEmail || me.email,
@@ -233,6 +236,7 @@ export class ProfilesService {
       }
       existing.note = '';
       existing.updatedAt = at;
+      existing.appliedAt = at;
       existing.email = me.contactEmail || me.email;
       existing.lang = lang;
       return existing;

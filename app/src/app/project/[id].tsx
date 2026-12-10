@@ -12,6 +12,7 @@ import { EMPTY_VALUE, ProjectBrief } from '@/components/project/ProjectBrief';
 import { ProjectFollow } from '@/components/project/ProjectFollow';
 import { ProjectReviews } from '@/components/project/ProjectReviews';
 import { ProjectUnlock } from '@/components/project/ProjectUnlock';
+import { UnlockFollowUp } from '@/components/project/UnlockFollowUp';
 import { RateProjectModal } from '@/components/project/RateProjectModal';
 import { StarsRow } from '@/components/Stars';
 import { StateView } from '@/components/StateView';
@@ -193,6 +194,9 @@ export default function ProjectScreen() {
           <FadeInView delay={140}>
             <ProjectUnlock projectId={String(project.id)} projectTitle={project.title} hasPitchDeck={project.hasPitchDeck} autoStart={contact === '1'} />
           </FadeInView>
+
+          {/* M344: a week after he unlocked this project — «هل تواصلت مع صاحب المشروع؟», once, right under the contact block. */}
+          <UnlockFollowUp projectId={project.id} />
 
           {/* M80 (owner): the original text hides behind «اقرأ المزيد», collapsed by default. */}
           {project.details ?? project.detailsEn ? (
