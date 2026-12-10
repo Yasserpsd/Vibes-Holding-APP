@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { facetCounts, VIEW_PERSONAS, VIEW_STATES } from './dashboard/service.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
 import type { HubAccount } from './hub/types.js';
+import { riyadhDay } from './riyadh.js';
 import { MemoryKV } from './store.js';
 import { countSkips, planNotices } from './whatsapp/audience.js';
 import { WhatsappClient } from './whatsapp/client.js';
@@ -95,6 +96,8 @@ const reach = async (audience: Record<string, unknown>): Promise<Channels> => {
 };
 
 before(async () => {
+  // M347: a first publish at night keeps its WhatsApp notice for 08:00. This file is about the day, whenever it runs.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(`${riyadhDay(Date.now())}T12:00:00+03:00`) });
   const built = await buildApp({ config, kv: new MemoryKV(), hub, fetchImpl: fetchStub });
   app = built.app;
   adminToken = (await signUp('m342.admin@gmail.com', 'ناصر العلي', 'investor', true)).token;
@@ -118,6 +121,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  mock.timers.reset();
 });
 
 // ---------- 1. the chips ----------
@@ -264,8 +268,11 @@ test('M342: the figures shown before a send are the send — every channel, with
   assert.equal(pushedTo.length, shown.push.devices);
   assert.deepEqual(pushedTo, [`ExponentPushToken[m342-device-of-${users.neutral.id}]`]);
 
-  // The next count knows what Meta answered: one of the numbers it would try is not on WhatsApp.
-  assert.equal((await reach(NEUTRAL_UNPAID)).whatsapp.doubtful, 1);
+  // M347: the next count knows what Meta answered — the number that is not on WhatsApp is left out and named, not tried again.
+  const next = await reach(NEUTRAL_UNPAID);
+  assert.equal(next.whatsapp.send, 1);
+  assert.deepEqual(next.whatsapp.skipped, [{ reason: 'no_phone', count: 1 }, { reason: 'not_on_whatsapp', count: 1 }, { reason: 'same_phone', count: 1 }]);
+  assert.equal(next.whatsapp.doubtful, 0);
 });
 
 test('M342: the reminder shows its own figures first, and they are what it sends', async () => {
@@ -276,7 +283,8 @@ test('M342: the reminder shows its own figures first, and they are what it sends
   assert.equal(channels.audience, 4);
   // Today's one management notice per number is spent — a refused try counts too (M269): nobody is told again today.
   assert.equal(channels.whatsapp.send, 0);
-  assert.deepEqual(channels.whatsapp.skipped, [{ reason: 'no_phone', count: 1 }, { reason: 'told_today', count: 3 }]);
+  // M347: the number Meta answered «not on WhatsApp» is named as such before the daily limit is looked at.
+  assert.deepEqual(channels.whatsapp.skipped, [{ reason: 'no_phone', count: 1 }, { reason: 'not_on_whatsapp', count: 1 }, { reason: 'told_today', count: 2 }]);
   assert.deepEqual(channels.push, { accounts: 1, devices: 1, skipped: [{ reason: 'silenced', count: 1 }, { reason: 'no_device', count: 2 }] });
 
   attempts.length = 0;

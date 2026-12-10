@@ -109,6 +109,9 @@
   "account.picture.tooBig": "حجم الصورة أكبر من 8 ميجابايت. اختر صورة أصغر.",
   "account.picture.failed": "تعذّر تحديث الصورة. حاول مرة أخرى.",
   "account.picture.unavailable": "رفع الصورة الشخصية يتطلب أحدث إصدار من التطبيق. حدّث التطبيق من المتجر، ويمكنك الآن اختيار صورة رمزية.",
+  "account.picture.step.title": "أضف صورتك ليتعرّف عليك الأعضاء",
+  "account.picture.step.upload": "رفع صورتي الآن",
+  "account.picture.step.later": "لاحقًا",
   "account.about": "عنّا",
   "account.loadFailed": "تعذّر تحميل بياناتك الآن. اسحب للأسفل لإعادة المحاولة.",
   "account.noSecureStorage": "هذه النسخة لا تحفظ الجلسة بعد إغلاق التطبيق؛ النسخة القادمة تحفظها.",
@@ -692,6 +695,8 @@
   "posts.onlineLink": "رابط الحضور عن بُعد",
   "posts.forYou": "لك خصيصًا",
   "posts.forYourCategory": "لفئتك",
+  "posts.tile.message": "رسالة من الإدارة",
+  "posts.tile.video": "يتضمّن فيديو",
   "posts.compose": "إرسال رسالة للأعضاء",
   "videos.askAbout": "اسأل المستشار عن: {title}",
   "videos.all": "كل الفيديوهات",
@@ -2079,5 +2084,7 @@
   "form.steps.back": "السابق",
   "form.draft.restored": "استعدنا ما كتبته سابقًا.",
   "form.draft.reset": "البدء من جديد",
-  "form.draft.saved": "حُفظت إجاباتك تلقائيًا على جوالك."
+  "form.draft.saved": "حُفظت إجاباتك تلقائيًا على جوالك.",
+  "form.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته قبل التسجيل.",
+  "affiliate.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته عن برنامج ممثلي نادي المستثمرين."
 }

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
 import { SNAPSHOT_KEY } from './projectsBank/service.js';
+import { riyadhDay } from './riyadh.js';
 import { MemoryKV } from './store.js';
 import { remindAudience, type RemindDeps } from './whatsapp/tell.js';
 
@@ -66,6 +67,8 @@ async function signUp(email: string, name: string, admin = false): Promise<User>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 before(async () => {
+  // M347: a first publish at night keeps its WhatsApp notice for 08:00. This file is about the day, whenever it runs.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(`${riyadhDay(Date.now())}T12:00:00+03:00`) });
   const kv = new MemoryKV();
   const project = { id: 1, number: 'P-1', slug: 'one', title: 'مشروع أول', sector: null, stage: null, gallery: [] };
   await kv.set(SNAPSHOT_KEY, { projects: [project], fetchedAt: new Date().toISOString(), pageUrls: { '1': PAGE } });
@@ -83,6 +86,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  mock.timers.reset();
 });
 
 test('a message for the Success Partners reaches them alone: the app, the notification, WhatsApp and the counts', async () => {

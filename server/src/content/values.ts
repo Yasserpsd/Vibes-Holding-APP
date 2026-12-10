@@ -1,6 +1,7 @@
 import type { KV } from '../store.js';
 import { CONTENT_BLOCKS, ContentError, type ContentBlock } from './admin.js';
 import type { ContentBlockKey } from './edits.js';
+import { parseYoutubeId } from '../posts/service.js';
 
 /**
  * M33 («تحكم كامل»): the values the text editor leaves out — prices and amounts, links, phone numbers,
@@ -9,7 +10,8 @@ import type { ContentBlockKey } from './edits.js';
  * item names (`key`/`code`/`id`), kind/enum fields, icon names, and adding or removing rows — each of
  * those can break how the app draws or routes.
  */
-export type ValueKind = 'number' | 'url' | 'phone' | 'switch';
+/** M348: `youtube` is a form's guide video — the owner pastes any YouTube link (or the bare id), the block keeps the id. */
+export type ValueKind = 'number' | 'url' | 'phone' | 'switch' | 'youtube';
 export type ContentValue = {
   block: ContentBlockKey;
   path: string;
@@ -49,6 +51,8 @@ function kindOf(lastSegment: string, value: unknown): ValueKind | null {
     if (NAME_KEYS.has(lastSegment) || lastSegment === 'updatedAt') return null;
     // M130: a film field is a url even while empty, so the owner can fill it (empty = no film).
     if (lastSegment === 'videoUrl') return 'url';
+    // M348: a form's `video` holds a YouTube id (forms/content.ts); listed even while empty, so a removed video can come back.
+    if (lastSegment === 'video') return 'youtube';
     if (isUrl(value)) return 'url';
     if (isPhone(value)) return 'phone';
   }
@@ -128,8 +132,14 @@ async function save(kv: KV, input: ValueInput): Promise<{ value: number | string
   const kind = kindOf(lastSegment, current);
   if (!kind || current === undefined) throw new ContentError('هذه القيمة غير موجودة في المحتوى');
   const seed = at(block.seed, input.path);
-  const next = input.value === null ? seed : input.value;
+  let next = input.value === null ? seed : input.value;
   if (typeof next !== typeof current) throw new ContentError('نوع القيمة غير مطابق');
+  // M348: a full YouTube link is stored as its id; an empty field removes the video (the page shows its picture again).
+  if (kind === 'youtube' && typeof next === 'string' && next.trim()) {
+    const id = parseYoutubeId(next);
+    if (!id) throw new ContentError('الصق رابط الفيديو من يوتيوب، أو اترك الحقل فارغًا لإزالة الفيديو');
+    next = id;
+  } else if (kind === 'youtube' && typeof next === 'string') next = '';
   const problem = valueProblem(kind, next as number | string | boolean, lastSegment);
   if (problem) throw new ContentError(problem);
   const doc = withValue(base, input.path, next as number | string | boolean);
@@ -156,6 +166,8 @@ function valueProblem(kind: ValueKind, value: number | string | boolean, lastSeg
   if (kind === 'url' && typeof value === 'string' && lastSegment === 'videoUrl' && value.trim() === '') return null;
   if (kind === 'url' && typeof value === 'string') return isUrl(value) && value.length <= 500 ? null : 'اكتب رابطًا يبدأ بـ https://';
   if (kind === 'phone' && typeof value === 'string') return isPhone(value) ? null : 'اكتب الرقم بصيغة دولية مثل +966500000000';
+  // Already reduced to an id (or emptied) by the save itself.
+  if (kind === 'youtube' && typeof value === 'string') return null;
   if (kind === 'switch' && typeof value === 'boolean') return null;
   return 'نوع القيمة غير مطابق';
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, session, type Me } from './api';
 import { LangSwitch } from './LangSwitch';
+import { WhatsappAlert } from './WhatsappAlert';
 import { Login } from './Login';
 import { Affiliates } from './sections/Affiliates';
 import { Agenda } from './sections/Agenda';
@@ -318,6 +319,7 @@ export function App() {
         </header>
 
         <main className="main">
+          {me.isAdmin ? <WhatsappAlert /> : null}
           {notice ? (
             <p className={`toast ${notice.kind}`} role="status">
               <span>{notice.text}</span>

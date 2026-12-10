@@ -15,12 +15,18 @@ export type PersonaFilter = 'all' | 'neutral' | 'entrepreneur' | 'investor' | 'p
 /** Memberships ending within 7 / 30 days (paid, dated ones only — the same count as the home cards). */
 export type EndsFilter = 'all' | '7' | '30';
 /** Everything the members list is filtered by; it lives in the address (`#members?persona=investor`) so a reload and Back keep it. */
-export type MembersView = { state: AccountFilter; persona: PersonaFilter; wa: WaFilter; ends: EndsFilter };
+export type MembersView = { state: AccountFilter; persona: PersonaFilter; wa: WaFilter; ends: EndsFilter; /** M350: absent = «الكل». */ photo?: PhotoFilter };
+/** M350 (owner, 2026-12-10): `own` = «رفعوا صورتهم» — the accounts whose own photo is up (never the club's default face). */
+export type PhotoFilter = 'all' | 'own';
+/** M350: a member's own uploaded photo. `at` = the upload time when it is known for sure; an older upload may only say «not after `notAfter`». */
+export type OwnPhoto = { url: string; at: string | null; notAfter: string | null };
 /** M210: WhatsApp-proven number or not (hub 2.28.4+). */
 export type WaFilter = 'all' | 'yes' | 'no';
 
 export type Account = {
   id: number;
+  /** M350: sent beside every row of the members list — his own uploaded photo, null = none. Absent on an older server and outside that list. */
+  ownPhoto?: OwnPhoto | null;
   name: string;
   email: string;
   phone: string;
@@ -221,7 +227,8 @@ export type Home = {
 };
 
 /** M116: `interests` = the member's saved interests as ready Arabic labels (the «أخرى» text inlined). */
-export type AccountRow = Account & { pb: PbBeside | null; interests?: string[] };
+// M347: `lastActiveAt` = the app's real last activity (the member sheet's source), sent with every row of the list.
+export type AccountRow = Account & { pb: PbBeside | null; interests?: string[]; lastActiveAt?: string | null };
 export type AccountsResult = Listed<AccountRow> & { counts: Record<string, number>; pbError: SectionError | null };
 export type MemberDetail = {
   ok: true;
@@ -239,6 +246,8 @@ export type MemberDetail = {
   deletionRequest?: { requestedAt: string; dueAt: string; reason: string } | null;
   /** M116: the member's interests as ready Arabic labels. */
   interests?: string[];
+  /** M350: the picture the account wears — `own` = his uploaded photo with its date, else the club's face (`library` = he picked it, `auto` = by his country). Absent on an older server. */
+  picture?: { url: string; source: 'photo' | 'library' | 'auto'; own: OwnPhoto | null } | null;
   /** M204: an admin vouched for this account's number (it signs in without the WhatsApp code). Absent on an older server. */
   phoneWaiver?: { by: string; at: string } | null;
   /** M336: the latest request of the member's live sessions (noted at most hourly). Absent on an older server. */
@@ -329,7 +338,7 @@ export type AnalyticsResult = {
 };
 
 /** M33 «القيم والأسعار» (mirrors server/src/content/values.ts). */
-export type ValueKind = 'number' | 'url' | 'phone' | 'switch';
+export type ValueKind = 'number' | 'url' | 'phone' | 'switch' | 'youtube';
 export type ContentValue = { block: string; path: string; kind: ValueKind; value: number | string | boolean; seedValue: number | string | boolean | null; edit: { by: string; at: string } | null };
 export type ContentValues = { blocks: { key: string; label: string; count: number }[]; items: ContentValue[]; edited: number };
 

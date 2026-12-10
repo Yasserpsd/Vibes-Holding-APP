@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import { buildApp, type BuiltApp } from './app.js';
 import { loadConfig } from './config.js';
@@ -105,6 +105,8 @@ async function waitWhatsapp(to: string, count: number) {
 }
 
 before(async () => {
+  // M347: a first publish at night keeps its WhatsApp notice for 08:00. This file is about the day, whenever it runs.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(`${riyadhDay(Date.now())}T12:00:00+03:00`) });
   built = await buildApp({ config, kv, hub, fetchImpl: fetchStub });
   app = built.app;
   adminToken = (await signUp('ناصر العلي', 'm293.admin@gmail.com', '0558329301')).token;
@@ -115,6 +117,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  mock.timers.reset();
 });
 
 test('m293: a scheduled message is invisible, then published once and announced once; a second tick does nothing', async () => {

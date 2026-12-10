@@ -109,6 +109,9 @@
   "account.picture.tooBig": "The picture is larger than 8 MB. Choose a smaller one.",
   "account.picture.failed": "The picture could not be updated. Please try again.",
   "account.picture.unavailable": "Uploading your own photo needs the latest version of the app. Update it from the store; meanwhile you can choose an avatar.",
+  "account.picture.step.title": "Add your photo so members recognise you",
+  "account.picture.step.upload": "Upload my photo now",
+  "account.picture.step.later": "Later",
   "account.about": "About us",
   "account.loadFailed": "We couldn't load your details right now. Pull down to try again.",
   "account.noSecureStorage": "This version does not keep you signed in after the app closes; the next version will.",
@@ -692,6 +695,8 @@
   "posts.onlineLink": "Link to attend online",
   "posts.forYou": "For you",
   "posts.forYourCategory": "For your category",
+  "posts.tile.message": "Club message",
+  "posts.tile.video": "Includes a video",
   "posts.compose": "Message the members",
   "videos.askAbout": "Ask the advisor about: {title}",
   "videos.all": "All videos",
@@ -2079,5 +2084,7 @@
   "form.steps.back": "Back",
   "form.draft.restored": "We restored what you wrote earlier.",
   "form.draft.reset": "Start over",
-  "form.draft.saved": "Your answers are saved automatically on your phone."
+  "form.draft.saved": "Your answers are saved automatically on your phone.",
+  "form.guideVideo": "A guide video that explains everything you need to know before you register.",
+  "affiliate.guideVideo": "A guide video that explains everything you need to know about the Investors Club Affiliates Program."
 }

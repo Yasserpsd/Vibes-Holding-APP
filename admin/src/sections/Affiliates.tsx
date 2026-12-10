@@ -38,7 +38,11 @@ export function Affiliates() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [config, setConfig] = useState<AffiliateConfig | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => setConfig(state.data?.config ?? null), [state.data]);
+  // M348: the guide video arrives as a YouTube id; the field shows it as the link the owner would paste.
+  useEffect(() => {
+    const loaded = state.data?.config ?? null;
+    setConfig(loaded ? { ...loaded, guideVideo: loaded.guideVideo ? `https://youtu.be/${loaded.guideVideo}` : '' } : null);
+  }, [state.data]);
 
   const waiting = state.data?.affiliates.filter((row) => row.status === 'pending').length ?? 0;
   const openPayouts = state.data?.payouts.filter((row) => row.status === 'requested').length ?? 0;
@@ -369,6 +373,10 @@ export function Affiliates() {
                 <label>
                   تعريف البرنامج بالإنجليزية (للتطبيق بالوضع الإنجليزي؛ نفس الرموز)
                   <textarea rows={6} maxLength={2000} dir="ltr" value={config.introTextEn} onChange={(event) => setConfig({ ...config, introTextEn: event.target.value })} />
+                </label>
+                <label>
+                  رابط فيديو يوتيوب (الفيديو الاسترشادي أعلى صفحة البرنامج في التطبيق مكان الصورة، يراه العضو والزائر؛ امسح الحقل لإزالة الفيديو وإعادة الصورة)
+                  <input type="text" inputMode="url" dir="ltr" maxLength={300} placeholder="https://youtu.be/…" value={config.guideVideo ?? ''} onChange={(event) => setConfig({ ...config, guideVideo: event.target.value })} />
                 </label>
                 <label>
                   نص المشاركة الذي يرسله الممثل ({'{link}'} رابطه و{'{code}'} رمزه)

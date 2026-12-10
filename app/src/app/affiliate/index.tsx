@@ -4,11 +4,12 @@ import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, Share, Text, View } from 'react-native';
 
-import { useAffiliate, affiliateApi, type AffiliateCycle, type AffiliatePayout, type AffiliateReferral } from '@/api/affiliate';
+import { useAffiliate, useAffiliateGuide, affiliateApi, type AffiliateCycle, type AffiliatePayout, type AffiliateReferral } from '@/api/affiliate';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { GlassCard } from '@/components/lux';
+import { GuideVideo } from '@/components/GuideVideo';
 import { entranceDelay, FadeInView } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { SarText } from '@/components/SarText';
@@ -28,12 +29,24 @@ const LRM = '‎';
  * arrives by e-mail and is accepted here, and ONLY the administration's dashboard approval
  * activates the affiliate. Approved: the panel shows the personal link, every referral with its
  * paid state («عضو غير دافع» until the server confirms the payment), the balance and «سحب الأرباح».
+ *
+ * M348 (owner, 2026-12-10: «اللي يدخل علي ممثلي نادي المستثمرين خليه يشوف الفيديو ده… بدل الصورة… للكل سواء عضو او غير
+ * عضو»): the programme's guide video (server-driven, `/api/affiliate/guide`, readable without an account) leads the
+ * page in its photograph's place for the visitor, before applying, at the agreement and while pending. The approved
+ * representative's page is his working panel, so there the photograph and his numbers stay on top and the video
+ * follows his link and buttons.
  */
 export default function AffiliateScreen() {
   const { me, status } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
   const overview = useAffiliate(status === 'signedIn');
+  const guide = useAffiliateGuide();
+  const video = guide.data?.video?.trim() || null;
+  // While the video's id is still on its way the page keeps the plain heading, so the photograph never flashes
+  // and then gives its place to the video. No video (removed by the owner, or an older server): the photograph.
+  const noVideo = !guide.isPending && !video;
+  const guideVideo = video ? <GuideVideo video={video} title={t('affiliate.title')} note={t('affiliate.guideVideo')} /> : null;
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,8 +73,9 @@ export default function AffiliateScreen() {
 
   if (status !== 'signedIn' || !me) {
     return (
-      <Screen title={t('affiliate.title')}>
+      <Screen title={t('affiliate.title')} photo={noVideo}>
         <Stack.Screen options={{ title: t('nav.affiliate') }} />
+        {guideVideo ? <FadeInView delay={entranceDelay(0)}>{guideVideo}</FadeInView> : null}
         <Notice tone="warning" text={t('affiliate.guest')} />
         <AppButton label={t('affiliate.signIn')} icon="log-in-outline" onPress={() => router.push('/auth/login')} />
       </Screen>
@@ -69,6 +83,8 @@ export default function AffiliateScreen() {
   }
 
   const data = overview.data;
+  // The approved representative's working panel keeps its photograph; every other state opens on the video.
+  const panel = data?.status === 'approved' && Boolean(data.balance);
 
   const acceptAgreement = async () => {
     setBusy(true);
@@ -98,9 +114,12 @@ export default function AffiliateScreen() {
     <Screen
       title={t('affiliate.title')}
       subtitle={t('affiliate.subtitle')}
+      photo={panel || noVideo}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.gold} colors={[colors.gold]} progressBackgroundColor={colors.surfaceElevated} />}
     >
       <Stack.Screen options={{ title: t('nav.affiliate') }} />
+
+      {data && !panel && guideVideo ? <FadeInView delay={entranceDelay(0)}>{guideVideo}</FadeInView> : null}
 
       {!data ? (
         <StateView loading={overview.isLoading} error={overview.error} onRetry={() => void overview.refetch()} />
@@ -175,6 +194,9 @@ export default function AffiliateScreen() {
             // Owner (2026-11-02): «حد أدنى للسحب 5 أعضاء» — the member sees why the door is shut.
             <Notice tone="info" text={t('affiliate.payoutMin', { count: formatNumber(data.balance.minPaid ?? 0) })} />
           ) : null}
+
+          {/* M348: the guide video stays within reach, under his numbers, his link and his two buttons. */}
+          {guideVideo ? <FadeInView delay={entranceDelay(4)}>{guideVideo}</FadeInView> : null}
 
           {(data.payouts ?? []).length > 0 ? (
             <FadeInView delay={entranceDelay(4)}>

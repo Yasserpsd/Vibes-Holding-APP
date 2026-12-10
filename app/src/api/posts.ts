@@ -14,6 +14,8 @@ export type Post = {
   images: string[];
   /** M278: the cover chosen in the dashboard. When set, it is also `images[0]` (older binaries read it there), so the content skips it. */
   cover?: string | null;
+  /** M349: the 1:1 picture of the post's list tile. Older servers send no key, and most posts have none: the tile then crops the cover. Never part of `images`. */
+  square?: string | null;
   youtubeId: string | null;
   /** A video uploaded from the dashboard. Older servers and posts send no `video` key: treat it as null. */
   video?: { url: string; poster: string | null } | null;

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
+import { riyadhDay } from './riyadh.js';
 import { MemoryKV } from './store.js';
 import { tellAudience } from './whatsapp/tell.js';
 import { buildBodyParams, TEMPLATE_NAMES } from './whatsapp/templates.js';
@@ -63,12 +64,15 @@ async function waitFor(template: string, to: string) {
 }
 
 before(async () => {
+  // M347: a first publish at night keeps its WhatsApp notice for 08:00. This file is about the day, whenever it runs.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(`${riyadhDay(Date.now())}T12:00:00+03:00`) });
   app = (await buildApp({ config, kv, hub, fetchImpl: graph })).app;
   adminToken = (await signUp('m235.admin@gmail.com', '0558323501')).token;
 });
 
 after(async () => {
   await app.close();
+  mock.timers.reset();
 });
 
 test('a reply and a message from the management to one member are announced on WhatsApp', async () => {

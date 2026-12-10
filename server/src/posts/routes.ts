@@ -15,7 +15,7 @@ import { countSkips } from '../whatsapp/audience.js';
 import type { Refusal } from '../whatsapp/reasons.js';
 import type { WaDelivery, WhatsappService } from '../whatsapp/service.js';
 import { VERIFY_TEMPLATE, noticeTemplate } from '../whatsapp/templates.js';
-import { accountInAudience, planAudience, quietHour, sweepRegistry, type AudienceAccount, type AudienceSpec } from '../whatsapp/tell.js';
+import { accountInAudience, nextMorning, planAudience, quietHour, sweepRegistry, type AudienceAccount, type AudienceSpec } from '../whatsapp/tell.js';
 import { namesHonorary, type GroupSpec } from './groups.js';
 import type { UnverifiedReminder } from '../whatsapp/unverified.js';
 import type { PostsEnglish } from './english.js';
@@ -24,7 +24,7 @@ import type { PostOpens } from './opens.js';
 import type { PostsSchedule } from './schedule.js';
 import { AlreadyPublishedError, audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, reachesHonorary, InvalidVideoError, pollClosed, postInputSchema, postMediaUrls, schedulable, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
 
-export type PostsRoutesOptions = { /** M296: the accounts whose number is unproven on WhatsApp, and the notice that reminds them. */ unverified?: UnverifiedReminder; /** M293: publishes a scheduled message at its time; the sending itself is handed to it from here. */ schedule?: PostsSchedule; /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, /** M310: or several groups */ persona: GroupSpec, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M342: what the dashboard's count before a send reads of WhatsApp — never a send. */ whatsappInfo?: Pick<WhatsappService, 'enabled' | 'toldToday' | 'standing'>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: GroupSpec; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
+export type PostsRoutesOptions = { /** M296: the accounts whose number is unproven on WhatsApp, and the notice that reminds them. */ unverified?: UnverifiedReminder; /** M293: publishes a scheduled message at its time; the sending itself is handed to it from here. */ schedule?: PostsSchedule; /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, /** M310: or several groups */ persona: GroupSpec, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M342: what the dashboard's count before a send reads of WhatsApp — never a send. */ whatsappInfo?: Pick<WhatsappService, 'enabled' | 'toldToday' | 'standing'> & Partial<Pick<WhatsappService, 'notOnWhatsapp'>>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: GroupSpec; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
 
 const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
@@ -81,6 +81,8 @@ function publicPost(post: Post, lang: AppLang = 'ar') {
     // and skip it inside the content (`images` still starts with it).
     images: post.cover ? [post.cover, ...images] : images,
     cover: post.cover ?? null,
+    // M349: the list tile's own 1:1 picture. A key of its own — never inside `images`, so older bundles see no change.
+    square: post.square ?? null,
     youtubeId,
     video: post.video ?? null,
     pinned,
@@ -195,6 +197,26 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
   };
 
   /**
+   * M347 (owner, 2026-12-10): a first publish between 22:00 and 08:00 Riyadh does not announce on WhatsApp at night.
+   * The notice waits on the post for the coming 08:00 (kept in the store, so a restart loses nothing) and the
+   * scheduler releases it once (`schedule.useHeld` below). The message itself and its app notification are untouched.
+   * The unproven numbers never get here at night: their publish is refused (M296).
+   */
+  const announceByDay = async (post: Post, uuid: string): Promise<void> => {
+    const now = Date.now();
+    if (!schedule || whatsappInfo?.enabled !== true || !quietHour(now) || audienceOf(post).type === 'unverified') return announce(post, uuid);
+    await service.holdWhatsapp(post.id, new Date(nextMorning(now)).toISOString());
+    await service.setScheduleAdmin(post.id, uuid);
+  };
+  schedule?.useHeld(async (post, uuid) => {
+    if (uuid || audienceMemberIds(audienceOf(post)).length > 0) return announce(post, uuid ?? '');
+    // No admin id the hub accepts: the registry cannot be read, so the notice is marked instead of failing in silence.
+    await service.holdWhatsapp(post.id, null);
+    await service.markWhatsappSkipped(post.id, true);
+    app.log.warn({ post: post.id }, 'whatsapp notice held for the morning did not leave: no admin id the hub accepts');
+  });
+
+  /**
    * M269: the name of every account, by id, for the WhatsApp status list. The names are the hub's (rule 2) and are
    * kept five minutes; a hub that cannot answer leaves the list with account numbers, as before.
    */
@@ -276,7 +298,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
     const enabled = whatsappInfo?.enabled === true;
     const standing = enabled && whatsappInfo ? await whatsappInfo.standing(now) : { refused: new Map<string, Refusal>(), hold: null };
     let people: { id: number }[] | null = null;
-    let whatsapp: { state: 'ready' | 'off' | 'night'; send: number | null; skipped: { reason: string; count: number }[]; doubtful: number; hold: Refusal | null };
+    let whatsapp: { state: 'ready' | 'off' | 'night' | 'morning'; send: number | null; skipped: { reason: string; count: number }[]; doubtful: number; hold: Refusal | null };
     let email: { fallback: number; none: number } | null = null;
     let unprovenIds: Set<number> | null | undefined;
     if (audience.type === 'unverified') {
@@ -299,7 +321,8 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       const missing = plan.seen - plan.audience.length;
       people = plan.complete ? plan.audience : null;
       whatsapp = {
-        state: !enabled ? 'off' : reminder && quietHour(now) ? 'night' : 'ready',
+        // M347: a first send at night keeps its WhatsApp notice for 08:00 (`morning`); a reminder at night sends none (`night`).
+        state: !enabled ? 'off' : quietHour(now) ? (reminder ? 'night' : 'morning') : 'ready',
         send: plan.complete ? plan.send.length : null,
         // A named member the registry no longer holds is said too.
         skipped: plan.complete ? [...countSkips(plan.skipped), ...(audienceMemberIds(audience).length && missing > 0 ? [{ reason: 'gone', count: missing }] : [])] : [],
@@ -332,14 +355,15 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
    * M342: the accounts of a message's audience WhatsApp was never asked to reach, each with its reason — only the
    * reasons that stay true whatever the message log still holds (no number, a number that cannot be dialled, a number
    * another account of the same send holds). Empty for the unproven numbers (their own sender counts them).
+   * M347: and a number remembered as not on WhatsApp — left out of the send, never hidden from the list.
    */
   const missedOf = async (post: Post, uuid: string, told: ReadonlySet<number>) => {
     const audience = audienceOf(post);
     if (audience.type === 'unverified') return [];
-    const plan = await planAudience({ hub, registry: async (id) => ({ ...(await accountRows(id)), error: null }) }, { ...specOf(audience, uuid), mode: 'announce' });
+    const plan = await planAudience({ hub, whatsapp: whatsappInfo ? { notOnWhatsapp: whatsappInfo.notOnWhatsapp?.bind(whatsappInfo) } : undefined, registry: async (id) => ({ ...(await accountRows(id)), error: null }) }, { ...specOf(audience, uuid), mode: 'announce' });
     if (!plan.complete) return [];
     return plan.skipped
-      .filter(({ person, reason }) => (reason === 'no_phone' || reason === 'bad_phone' || reason === 'same_phone') && !told.has(person.id))
+      .filter(({ person, reason }) => (reason === 'no_phone' || reason === 'bad_phone' || reason === 'same_phone' || reason === 'not_on_whatsapp') && !told.has(person.id))
       .map(({ person, reason }) => ({ contactId: person.id, name: String(person.name ?? '').trim() || null, reason }));
   };
 
@@ -371,7 +395,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
 
   /** Uploaded media must exist with the right kind; pasted image links pass as before. */
   const checkMedia = async (input: PostInput): Promise<void> => {
-    for (const url of [...(input.cover ? [input.cover] : []), ...input.images]) if (media.keyOf(url)) await media.check(url, 'image');
+    for (const url of [...(input.cover ? [input.cover] : []), ...(input.square ? [input.square] : []), ...input.images]) if (media.keyOf(url)) await media.check(url, 'image');
     if (!input.videoFile) return;
     await media.check(input.videoFile.url, 'video');
     if (input.videoFile.poster) await media.check(input.videoFile.poster, 'image');
@@ -604,7 +628,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
         // M42 (owner: «بمجرد ما انشر اي رسالة كل الناس يجيلها اشعار فورا»): the FIRST publish notifies
         // its audience by itself; edits never re-notify, and the manual button stays for reminders.
         // M232: a popup opens inside the app by itself and sends no notification.
-        if (post.kind !== 'popup' && firstPublish) announce(post, admin.session.uuid);
+        if (post.kind !== 'popup' && firstPublish) await announceByDay(post, admin.session.uuid);
         if (autoPush && post.kind !== 'popup' && firstPublish && !post.notifiedAt) {
           void pushPost((await service.get(post.id)) ?? post, admin.session.uuid).catch((error: unknown) => request.log.error({ err: error, post: post.id }, 'auto post notification failed'));
         }
@@ -698,6 +722,8 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       }
       // M293: the WhatsApp notice its schedule could not start has now left with this reminder.
       if (whatsapp === 'started' && post.whatsappSkipped) await service.markWhatsappSkipped(post.id, false);
+      // M347: the same for a notice that waited for the morning: this reminder carried it, nothing more is owed.
+      if (whatsapp === 'started' && post.whatsappHeld) await service.holdWhatsapp(post.id, null);
       const outcome = devices > 0 ? await pushPost(post, admin.session.uuid, { done, titled: Boolean(post.notifiedAt) }) : { sent: 0, failed: 0, dropped: 0 };
       return { ok: outcome.sent > 0 || whatsapp === 'started', ...outcome, whatsapp, opened: done.size };
     }),
@@ -793,7 +819,7 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
       // M180: the in-app composer gets its English before the push, like a dashboard post.
       await english?.ensure(post.id);
       await sync.bump('posts');
-      announce(post, admin.session.uuid);
+      await announceByDay(post, admin.session.uuid);
       const devices = await audienceDevices(post, admin.session.uuid, true);
       const outcome = devices > 0 ? await pushPost((await service.get(post.id)) ?? post, admin.session.uuid) : null;
       return reply.code(201).send({ post: (await service.get(post.id)) ?? post, devices, push: outcome });

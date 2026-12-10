@@ -20,7 +20,8 @@ import { getHomeContent } from './home.js';
 import { getMeetupsContent } from './meetups.js';
 import { getMembershipContent } from './membership.js';
 import { appImages, imageSlots, opportunityImage, saveImage, serviceGalleries, serviceImages } from './images.js';
-import { getServicesContent, publicServices } from './services.js';
+import { getServicesContent, publicServices, withFormVideos } from './services.js';
+import { getFormsContent } from '../forms/content.js';
 
 export type ContentRoutesOptions = { kv: KV; auth: AuthService; notifier: Notifier; sync: SyncService; offers: GoldenOffersService; englishSweep?: EnglishSweep; requests?: RequestsService };
 
@@ -138,7 +139,8 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
     '/api/services',
     guard(async (request) => {
       const who = await whoIs(request);
-      const list = publicServices(await getServicesContent(kv, langOf(request)), who?.me ?? null);
+      // M348: a service that opens a form plays the form's guide video (one field for both pages).
+      const list = publicServices(withFormVideos(await getServicesContent(kv, langOf(request)), (await getFormsContent(kv)).forms), who?.me ?? null);
       // M81 + M105: the owner's uploaded service photos ride on the services the app already reads —
       // `imageUrl` stays the first photo (older apps), `imageUrls` carries the whole rotating banner.
       const images = await serviceImages(kv, langOf(request));
@@ -151,7 +153,7 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
     '/api/services/:key',
     guard(async (request, reply) => {
       const key = String((request.params as { key?: string }).key ?? '');
-      const content = await getServicesContent(kv, langOf(request));
+      const content = withFormVideos(await getServicesContent(kv, langOf(request)), (await getFormsContent(kv)).forms);
       const who = await whoIs(request);
       const list = publicServices(content, who?.me ?? null);
       const service = list.services.find((entry) => entry.key === key);

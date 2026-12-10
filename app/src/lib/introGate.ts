@@ -1,4 +1,5 @@
 import { loadSetting, saveSetting } from '@/lib/deviceStore';
+import { markPhotoStepDue } from '@/lib/photoStep';
 
 /**
  * M209 (owner, 2026-11-06: «الفيديو التعريفي اختفى… عضو سجل ومفيش حاجة اشتغلت»): why the film stopped playing after a
@@ -30,6 +31,8 @@ export function markIntroDue(): void {
   dueNow = true;
   interestsDue = true;
   void saveSetting(DUE_KEY, '1');
+  // M350: the same new account is owed the optional «أضف صورتك» card of the home, once.
+  markPhotoStepDue();
 }
 
 export async function introIsDue(): Promise<boolean> {

@@ -12,6 +12,7 @@ import type { KV } from '../store.js';
 import { cityByKey, cityKeyOf, CITY_NAME, OTHER_CITY } from './cities.js';
 import type { WaResult, WhatsappService } from '../whatsapp/service.js';
 import { codeKey, isLegacyCode, newShortCode, normalizeShortCode } from './shortCode.js';
+import { parseYoutubeId } from '../posts/service.js';
 
 /**
  * M184: «برنامج ممثلي نادي المستثمرين» — the in-app affiliate program. Any signed-in account applies with
@@ -151,6 +152,11 @@ export type AffiliateConfig = {
   introText: string;
   /** The same pitch for the English app (owner, 2026-11-02: «Club Affiliates Program»). */
   introTextEn: string;
+  /**
+   * M348 (owner, 2026-12-10): the guide video the programme's page opens on, for a visitor as for a member — a YouTube
+   * id; empty = no video (the page shows its picture again). The dashboard takes a full link or the bare id.
+   */
+  guideVideo: string;
   /** What the affiliate shares; {link} and {code} are filled per affiliate. */
   shareText: string;
   /** «كيف تعرّفت على نادي المستثمرين؟» options (owner: formal Arabic, many choices). */
@@ -282,6 +288,9 @@ export const DEFAULT_AGREEMENT_EN = [
   'This agreement is governed by the laws of the Kingdom of Saudi Arabia, and electronic acceptance inside the app constitutes a binding acknowledgment and signature.',
 ].join('\n');
 
+/** M348: the guide video of «ممثلي نادي المستثمرين» (youtu.be/4x4FsQ-itH0) until the owner changes or removes it. */
+export const AFFILIATE_GUIDE_VIDEO = '4x4FsQ-itH0';
+
 export const DEFAULT_AFFILIATE_CONFIG: AffiliateConfig = {
   commission: 250,
   commissionMember: 350,
@@ -306,6 +315,7 @@ export const DEFAULT_AFFILIATE_CONFIG: AffiliateConfig = {
     '• Payouts open once {minPayout} referred members have paid; earned commissions carry forward in your balance until then.',
     'Participation is subject to the Club management’s approval after you accept the program agreement.',
   ].join('\n'),
+  guideVideo: AFFILIATE_GUIDE_VIDEO,
   shareText: [
     'أدعوك للانضمام إلى نادي المستثمرين Investors Club — مجتمع أعمال وشراكات وخدمات لروّاد الأعمال والمستثمرين.',
     'سجّل عبر رابطي الشخصي: {link}',
@@ -480,6 +490,8 @@ export class AffiliateService {
       agreementTextEn: texts?.agreementTextEn?.trim() || DEFAULT_AFFILIATE_CONFIG.agreementTextEn,
       introText: texts?.introText?.trim() || DEFAULT_AFFILIATE_CONFIG.introText,
       introTextEn: texts?.introTextEn?.trim() || DEFAULT_AFFILIATE_CONFIG.introTextEn,
+      // M348: a config saved before the field existed plays the default; one saved empty stays empty (the owner removed it).
+      guideVideo: typeof stored?.guideVideo === 'string' ? (parseYoutubeId(stored.guideVideo) ?? '') : DEFAULT_AFFILIATE_CONFIG.guideVideo,
       shareText: stored?.shareText?.trim() || DEFAULT_AFFILIATE_CONFIG.shareText,
       heardOptions: options.length ? options : DEFAULT_AFFILIATE_CONFIG.heardOptions,
       heardOptionsEn: optionsEn.some(Boolean) ? optionsEn : options.length ? [] : DEFAULT_AFFILIATE_CONFIG.heardOptionsEn,
@@ -504,6 +516,8 @@ export class AffiliateService {
       agreementTextEn: (input.agreementTextEn ?? current.agreementTextEn).trim() || DEFAULT_AFFILIATE_CONFIG.agreementTextEn,
       introText: (input.introText ?? current.introText).trim() || DEFAULT_AFFILIATE_CONFIG.introText,
       introTextEn: (input.introTextEn ?? current.introTextEn).trim() || DEFAULT_AFFILIATE_CONFIG.introTextEn,
+      // M348: a full YouTube link is kept as its id; an empty field removes the video.
+      guideVideo: input.guideVideo !== undefined ? (parseYoutubeId(input.guideVideo) ?? '') : current.guideVideo,
       shareText: (input.shareText ?? current.shareText).trim() || DEFAULT_AFFILIATE_CONFIG.shareText,
       heardOptions: (input.heardOptions ?? current.heardOptions).map((option) => option.trim()).filter(Boolean),
       heardOptionsEn: (input.heardOptionsEn ?? current.heardOptionsEn).map((option) => option.trim()),

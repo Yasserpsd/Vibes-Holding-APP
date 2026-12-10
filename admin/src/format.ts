@@ -32,6 +32,21 @@ export function parseTime(value: string | null | undefined): number {
   return Date.parse(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? `${value.replace(' ', 'T')}Z` : value);
 }
 
+const agoText = (days: number): string => (days === 0 ? 'اليوم' : days === 1 ? 'أمس' : `منذ ${formatDays(days, 'يومين')}`);
+
+/**
+ * M336 + M347 «آخر نشاط»: the later of the app's real last activity and the last sign-in — «الآن» within the hour, then
+ * hours, then days. One wording for the member sheet and for every row of the members list.
+ */
+export function activeText(activeAt: string | null | undefined, loginAt: string | null | undefined): string {
+  const then = Math.max(...[parseTime(activeAt), parseTime(loginAt)].filter((value) => !Number.isNaN(value)));
+  if (!Number.isFinite(then)) return '—';
+  const minutes = (Date.now() - then) / 60_000;
+  if (minutes < 60) return 'الآن';
+  if (minutes < 24 * 60) return formatRelative(new Date(then).toISOString());
+  return agoText(Math.floor(minutes / 1440));
+}
+
 /** Date and time in Riyadh, where the club and its daily numbers live. */
 export function formatDateTime(value: string | null | undefined): string {
   const at = parseTime(value);

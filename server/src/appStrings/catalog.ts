@@ -111,6 +111,9 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "account.picture.tooBig": "حجم الصورة أكبر من 8 ميجابايت. اختر صورة أصغر.",
     "account.picture.failed": "تعذّر تحديث الصورة. حاول مرة أخرى.",
     "account.picture.unavailable": "رفع الصورة الشخصية يتطلب أحدث إصدار من التطبيق. حدّث التطبيق من المتجر، ويمكنك الآن اختيار صورة رمزية.",
+    "account.picture.step.title": "أضف صورتك ليتعرّف عليك الأعضاء",
+    "account.picture.step.upload": "رفع صورتي الآن",
+    "account.picture.step.later": "لاحقًا",
     "account.about": "عنّا",
     "account.loadFailed": "تعذّر تحميل بياناتك الآن. اسحب للأسفل لإعادة المحاولة.",
     "account.noSecureStorage": "هذه النسخة لا تحفظ الجلسة بعد إغلاق التطبيق؛ النسخة القادمة تحفظها.",
@@ -694,6 +697,8 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "posts.onlineLink": "رابط الحضور عن بُعد",
     "posts.forYou": "لك خصيصًا",
     "posts.forYourCategory": "لفئتك",
+    "posts.tile.message": "رسالة من الإدارة",
+    "posts.tile.video": "يتضمّن فيديو",
     "posts.compose": "إرسال رسالة للأعضاء",
     "videos.askAbout": "اسأل المستشار عن: {title}",
     "videos.all": "كل الفيديوهات",
@@ -2081,7 +2086,9 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "form.steps.back": "السابق",
     "form.draft.restored": "استعدنا ما كتبته سابقًا.",
     "form.draft.reset": "البدء من جديد",
-    "form.draft.saved": "حُفظت إجاباتك تلقائيًا على جوالك."
+    "form.draft.saved": "حُفظت إجاباتك تلقائيًا على جوالك.",
+    "form.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته قبل التسجيل.",
+    "affiliate.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته عن برنامج ممثلي نادي المستثمرين."
   },
   "en": {
     "tabs.home": "Home",
@@ -2194,6 +2201,9 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "account.picture.tooBig": "The picture is larger than 8 MB. Choose a smaller one.",
     "account.picture.failed": "The picture could not be updated. Please try again.",
     "account.picture.unavailable": "Uploading your own photo needs the latest version of the app. Update it from the store; meanwhile you can choose an avatar.",
+    "account.picture.step.title": "Add your photo so members recognise you",
+    "account.picture.step.upload": "Upload my photo now",
+    "account.picture.step.later": "Later",
     "account.about": "About us",
     "account.loadFailed": "We couldn't load your details right now. Pull down to try again.",
     "account.noSecureStorage": "This version does not keep you signed in after the app closes; the next version will.",
@@ -2777,6 +2787,8 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "posts.onlineLink": "Link to attend online",
     "posts.forYou": "For you",
     "posts.forYourCategory": "For your category",
+    "posts.tile.message": "Club message",
+    "posts.tile.video": "Includes a video",
     "posts.compose": "Message the members",
     "videos.askAbout": "Ask the advisor about: {title}",
     "videos.all": "All videos",
@@ -4164,7 +4176,9 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "form.steps.back": "Back",
     "form.draft.restored": "We restored what you wrote earlier.",
     "form.draft.reset": "Start over",
-    "form.draft.saved": "Your answers are saved automatically on your phone."
+    "form.draft.saved": "Your answers are saved automatically on your phone.",
+    "form.guideVideo": "A guide video that explains everything you need to know before you register.",
+    "affiliate.guideVideo": "A guide video that explains everything you need to know about the Investors Club Affiliates Program."
   },
   "groups": {
     "tabs": "شريط التبويب السفلي",

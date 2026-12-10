@@ -1,0 +1,6 @@
+/* M347: Meta refuses the club's WhatsApp messages (unpaid balance) — a notice above every section until it is paid. */
+.wa-alert { display: grid; gap: 4px; padding: 12px 16px; border-radius: var(--radius); border: 1px solid rgba(229, 72, 77, 0.7); background: rgba(229, 72, 77, 0.12); }
+.wa-alert strong { color: #ff8a8e; }
+.wa-alert p { margin: 0; }
+.wa-alert.ok { border-color: rgba(63, 185, 80, 0.6); background: rgba(63, 185, 80, 0.1); }
+.wa-alert.ok strong { color: #6fd883; }

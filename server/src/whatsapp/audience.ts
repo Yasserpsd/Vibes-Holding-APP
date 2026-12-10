@@ -10,12 +10,13 @@ import { normalizePhone } from './phone.js';
  *  - `opened`      a reminder only: he already opened the message (a poll: already voted)
  *  - `no_phone`    the account holds no number
  *  - `bad_phone`   the number cannot be dialled on WhatsApp (not international, too short…)
+ *  - `not_on_whatsapp`  M347: Meta answered inside the last 30 days that this number is not on WhatsApp (131026)
  *  - `told_today`  a reminder only: this account, or this number, already heard a management notice today (M269)
  *  - `same_phone`  another account of the same send holds the same number: one number, one notice (M252)
  *  - `over_cap`    the send is full (BROADCAST_CAP protects the number's daily limit at Meta)
  */
-export type NoticeSkip = 'opened' | 'no_phone' | 'bad_phone' | 'told_today' | 'same_phone' | 'over_cap';
-export const NOTICE_SKIPS: readonly NoticeSkip[] = ['opened', 'no_phone', 'bad_phone', 'told_today', 'same_phone', 'over_cap'];
+export type NoticeSkip = 'opened' | 'no_phone' | 'bad_phone' | 'not_on_whatsapp' | 'told_today' | 'same_phone' | 'over_cap';
+export const NOTICE_SKIPS: readonly NoticeSkip[] = ['opened', 'no_phone', 'bad_phone', 'not_on_whatsapp', 'told_today', 'same_phone', 'over_cap'];
 
 export type NoticePerson = { id: number; phone?: unknown };
 export type NoticeRule = {
@@ -27,6 +28,8 @@ export type NoticeRule = {
   done?: ReadonlySet<number>;
   /** A reminder: the numbers and accounts already told today. */
   told?: { phones: ReadonlySet<string>; accounts: ReadonlySet<number> };
+  /** M347: the numbers remembered as not on WhatsApp (`WhatsappService.notOnWhatsapp`); counted, never sent to. */
+  unreachable?: (phone: string) => boolean;
 };
 export type NoticeTarget<T> = { person: T; /** The number as the hub holds it (what the sender is given). */ raw: string; /** Its dialable form. */ phone: string };
 export type NoticePlan<T> = { send: NoticeTarget<T>[]; skipped: { person: T; reason: NoticeSkip }[] };
@@ -44,13 +47,15 @@ export function planNotices<T extends NoticePerson>(people: readonly T[], rule: 
         ? 'no_phone'
         : !phone
           ? 'bad_phone'
-          : rule.told && (rule.told.accounts.has(person.id) || rule.told.phones.has(phone))
-            ? 'told_today'
-            : rule.dedupe && seen.has(phone)
-              ? 'same_phone'
-              : plan.send.length >= rule.cap
-                ? 'over_cap'
-                : null;
+          : rule.unreachable?.(phone)
+            ? 'not_on_whatsapp'
+            : rule.told && (rule.told.accounts.has(person.id) || rule.told.phones.has(phone))
+              ? 'told_today'
+              : rule.dedupe && seen.has(phone)
+                ? 'same_phone'
+                : plan.send.length >= rule.cap
+                  ? 'over_cap'
+                  : null;
     if (reason || !phone) {
       plan.skipped.push({ person, reason: reason ?? 'bad_phone' });
       continue;

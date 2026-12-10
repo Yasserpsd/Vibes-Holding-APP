@@ -1227,6 +1227,26 @@ export class Notifier {
   }
 
   /**
+   * M347 (owner, 2026-12-10): Meta refuses the club's WhatsApp messages because the account's balance is unpaid, so no
+   * member receives a code. The caller (`WhatsappService`) sends this once per six hours at most; it names no member.
+   */
+  whatsappBalanceRefused(alert: { since: string; refused: number }): void {
+    this.dispatch('تنبيه عاجل: Meta ترفض رسائل واتساب النادي لعدم سداد الرصيد', [
+      `ترفض Meta حاليًا رسائل واتساب الصادرة من ${APP_NAME} لأن رصيد حساب واتساب للأعمال لديها غير مسدَّد.`,
+      'ما دام الرصيد غير مسدَّد فلن يصل إلى الأعضاء رمز الدخول ولا رمز تأكيد الرقم ولا أي إشعار على واتساب.',
+      '',
+      `أول رسالة مرفوضة: ${riyadhDateTime(alert.since)} (الرياض)`,
+      `الرسائل المرفوضة حتى الآن: ${alert.refused}`,
+      '',
+      'المطلوب: سداد الرصيد المستحق أو تحديث وسيلة الدفع في حساب واتساب للأعمال لدى Meta (إعدادات الفوترة والمدفوعات).',
+      'يظهر التنبيه نفسه أعلى لوحة الإدارة، ويتحوّل إلى «عاد الإرسال» عند وصول أول رسالة بعد السداد. لا يُرسل هذا البريد أكثر من مرة كل 6 ساعات.',
+      'للمرجع عند مراسلة دعم Meta: رمز الرفض لديها 131042.',
+      '',
+      `لوحة الإدارة: ${DASHBOARD_URL}`,
+    ]);
+  }
+
+  /**
    * M322 (owner, 2026-12-02: «دخلت لقيت في طلبات تواصل ما وصلتني علي ايميل نهائي»): the morning's safety net. One mail
    * naming every dashboard section that still holds something waiting, with its count. The caller sends it once a
    * day and only when something waits; it names no member.

@@ -26,6 +26,8 @@ const accountsSchema = z.object({
   ends: z.enum(['all', '7', '30']).default('all'),
   // M210 (owner): WhatsApp-proven number or not (hub 2.28.4+; an older hub ignores it).
   wa: z.enum(['all', 'yes', 'no']).default('all'),
+  // M350 (owner, 2026-12-10): «رفعوا صورتهم» — only the accounts whose own photo is up.
+  photo: z.enum(['all', 'own']).default('all'),
   // M229: the hub lists by activity; `newest` makes the server sweep it and order by sign-up time.
   sort: z.enum(['activity', 'newest']).default('activity'),
   ...paging,
@@ -86,7 +88,12 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
       if (!admin) return;
       const query = parse(accountsSchema, request.query, reply);
       if (!query) return;
-      const answer = await service.accounts(admin, { q: query.q, state: query.state, page: query.page, perPage: query.per_page, persona: query.persona, ends: query.ends, wa: query.wa, sort: query.sort });
+      // M347: every account's real app activity in one read (never one per row); a failed read leaves the hub's order.
+      const active = await auth.lastActiveAll().catch(() => null);
+      // M350: who uploaded a photo of his own — the «رفعوا صورتهم» filter and the small photo on the row.
+      const own = await service.ownPhotos();
+      const answer = await service.accounts(admin, { q: query.q, state: query.state, page: query.page, perPage: query.per_page, persona: query.persona, ends: query.ends, wa: query.wa, sort: query.sort }, active, query.photo === 'own' ? new Set(own.keys()) : null);
+      for (const item of answer.items) Object.assign(item, { ownPhoto: own.get(item.id) ?? null });
       // M116 (owner): the members list shows each account's interests beside the persona filter.
       if (!interests) return answer;
       const labels = await interests.labelsFor(answer.items.map((item) => item.id));
@@ -102,7 +109,8 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
       if (!admin) return;
       const query = parse(accountsSchema, request.query, reply);
       if (!query) return;
-      return service.facets(admin, { q: query.q, state: query.state, persona: query.persona, ends: query.ends, wa: query.wa });
+      // M350: the photo chip is counted with the others.
+      return service.facets(admin, { q: query.q, state: query.state, persona: query.persona, ends: query.ends, wa: query.wa, photo: query.photo }, new Set((await service.ownPhotos()).keys()));
     }),
   );
 
@@ -136,7 +144,10 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
       if (!admin) return;
       const params = parse(countryCodeSchema, request.params, reply);
       if (!params) return;
-      return service.countryAccounts(admin, params.code);
+      const answer = await service.countryAccounts(admin, params.code);
+      // M347: the same row as the members list, so the same «آخر نشاط» (one read for every account, never one per row).
+      const active = await auth.lastActiveAll().catch(() => null);
+      return active ? { ...answer, items: answer.items.map((item) => ({ ...item, lastActiveAt: active.get(item.id) ?? null })) } : answer;
     }),
   );
 
@@ -148,6 +159,8 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
       const params = parse(idSchema, request.params, reply);
       if (!params) return;
       const detail = { ...(await service.account(admin, params.id)), phoneWaiver: await auth.phoneWaiverOf(params.id), lastActiveAt: await auth.lastActiveOf(params.id) };
+      // M350: the member's picture on his sheet (his own photo with its upload date, or the club's face).
+      Object.assign(detail, { picture: await service.pictureOf(params.id, detail.account.phone, detail.account.name) });
       // M116: the member sheet names the member's interests too.
       if (!interests) return detail;
       const labels = await interests.labelsFor([params.id]);

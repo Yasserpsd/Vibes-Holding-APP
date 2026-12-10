@@ -37,12 +37,12 @@ export type ReachSkip = { reason: string; count: number };
 export type PostChannels = {
   audience: number | null;
   inbox: { reach: number | null; opened: number | null };
-  whatsapp: { state: 'ready' | 'off' | 'night'; send: number | null; skipped: ReachSkip[]; doubtful: number; hold: string | null };
+  whatsapp: { state: 'ready' | 'off' | 'night' | 'morning'; send: number | null; skipped: ReachSkip[]; doubtful: number; hold: string | null };
   push: { accounts: number; devices: number; skipped: ReachSkip[] };
   email: { fallback: number; none: number } | null;
 };
 /** M342: the members page's chips, counted for the selection held now (one answer for the four rows). */
-export type AccountFacets = { total: number; state: Record<string, number>; persona: Record<string, number>; ends: Record<string, number>; wa: { yes: number; no: number } | null };
+export type AccountFacets = { total: number; state: Record<string, number>; persona: Record<string, number>; ends: Record<string, number>; wa: { yes: number; no: number } | null; /** M350: «رفعوا صورتهم» under the other rows' choices; absent on an older server. */ photo?: { own: number } };
 
 export type Post = {
   id: string;
@@ -51,6 +51,8 @@ export type Post = {
   links: PostLink[];
   /** M278: the cover members see; absent on older posts, whose first image stood in for it. */
   cover?: string | null;
+  /** M349: the 1:1 picture of the app's list tile; absent or null = the app crops the cover. */
+  square?: string | null;
   images: string[];
   youtubeId: string | null;
   /** Posts older than uploads have no `video` key at all: read a missing key as null. */
@@ -66,6 +68,8 @@ export type Post = {
   schedule?: PostSchedule | null;
   /** M293: published on its schedule, but its WhatsApp notice could not start. */
   whatsappSkipped?: boolean;
+  /** M347: first published at night (Riyadh) — its WhatsApp notice waits for 08:00; `missed` = it could not leave then. */
+  whatsappHeld?: { at: string; state: 'waiting' | 'missed' } | null;
   /** M296: the newest WhatsApp reminder of a message for the accounts whose number is unproven, with its figures. */
   unverifiedRun?: PostUnverifiedRun;
   /** Posts stored before bridge v2 have neither key: they are plain posts. */
@@ -92,6 +96,8 @@ export type Post = {
 };
 export type PostKind = 'post' | 'event' | 'poll' | 'popup';
 /** M293: `at` is an exact moment (UTC as stored; the composer sends Riyadh time with `+03:00`); the notices that go out with it. */
+/** M347: `refused` while the last unpaid-balance refusal is recent, `recovered` for a day after a later message is delivered. */
+export type WhatsappBalance = { state: 'ok' | 'refused' | 'recovered'; since: string | null; lastRefusedAt: string | null; refused: number; recoveredAt: string | null };
 export type PostSchedule = { at: string; push: boolean; whatsapp: boolean; state: 'pending' | 'missed'; reason?: 'late' | 'night' };
 export type PostNotice = 'message' | 'meetup' | 'event' | 'opportunity' | 'update';
 /** `date` is a day (`2026-10-05`) or an exact time (`2026-10-05T19:30:00+03:00`). */
@@ -116,7 +122,7 @@ export type PostMember = { contactId: number; name: string };
 export const MAX_AUDIENCE_MEMBERS = 50;
 export type PostHubSync = { state: 'ok' | 'failed' | 'unsupported'; at: string; error: string | null; published: boolean };
 /** `video` is the YouTube link or id, `videoFile` the uploaded video; a post may carry both. */
-export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null; /** M312 */ linkTo?: string | null; /** M293: on a draft — absent = keep the schedule it has, null = cancel it. */ schedule?: { at: string; push: boolean; whatsapp: boolean } | null };
+export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; /** M349: absent = an edit keeps the square picture, null removes it. */ square?: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null; /** M312 */ linkTo?: string | null; /** M293: on a draft — absent = keep the schedule it has, null = cancel it. */ schedule?: { at: string; push: boolean; whatsapp: boolean } | null };
 
 /** M30: a member's request for his printed membership card, delivered to his door at no charge. */
 /** M7/M109a: an HQ visit or office/meeting-room booking as the dashboard reviews it. */
@@ -321,6 +327,8 @@ export type AffiliateConfig = {
   agreementTextEn: string;
   introText: string;
   introTextEn: string;
+  /** M348: the guide video of the programme's page in the app — the server keeps a YouTube id and takes a full link; empty = no video. */
+  guideVideo?: string;
   shareText: string;
   heardOptions: string[];
   /** M195: the English labels, line by line in the same order (the English app shows these). */
@@ -911,11 +919,11 @@ export const api = {
   downloads: (days: number) => call<Downloads>('GET', `/api/admin/downloads?days=${days}`),
   downloadsSnapshot: (days: number) => call<Downloads>('POST', `/api/admin/downloads/snapshot?days=${days}`),
   home: (days: number) => call<Home>('GET', `/api/admin/home${query({ days })}`),
-  accounts: (input: Paging & { state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter; sort?: 'activity' | 'newest' }) =>
-    call<AccountsResult>('GET', `/api/admin/accounts${query({ ...paging(input), state: input.state, persona: input.persona, wa: input.wa, ends: input.ends, sort: input.sort })}`),
+  accounts: (input: Paging & { state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter; sort?: 'activity' | 'newest'; photo?: 'all' | 'own' }) =>
+    call<AccountsResult>('GET', `/api/admin/accounts${query({ ...paging(input), state: input.state, persona: input.persona, wa: input.wa, ends: input.ends, sort: input.sort, photo: input.photo === 'own' ? 'own' : undefined })}`),
   // M342: every chip's number for the selection held now.
-  accountFacets: (input: { q?: string; state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter }) =>
-    call<AccountFacets>('GET', `/api/admin/accounts/facets${query({ q: input.q, state: input.state, persona: input.persona, wa: input.wa, ends: input.ends })}`),
+  accountFacets: (input: { q?: string; state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter; photo?: 'all' | 'own' }) =>
+    call<AccountFacets>('GET', `/api/admin/accounts/facets${query({ q: input.q, state: input.state, persona: input.persona, wa: input.wa, ends: input.ends, photo: input.photo === 'own' ? 'own' : undefined })}`),
   // M86: the members-by-category counts behind the persona buttons.
   personas: (state: 'member' | 'all') => call<Personas>('GET', `/api/admin/personas?state=${state}`),
   // M284: accounts by the country of their phone (counts only).
@@ -991,6 +999,8 @@ export const api = {
   formHandled: (id: string, handled: boolean) => call<{ submission: FormSubmission }>('POST', `/api/admin/forms/${id}/handled`, { handled }),
   // M322: what still waits for the team, per section (the counters beside the sections).
   attention: () => call<{ counts: Record<string, number>; total: number; at: string }>('GET', '/api/admin/attention'),
+  // M347: is Meta refusing the club's WhatsApp messages for an unpaid balance right now (the red notice on every page).
+  whatsappBalance: () => call<WhatsappBalance>('GET', '/api/admin/whatsapp/balance'),
   // M326 «زوار لم يسجّلوا»: the devices that opened the app without an account, their reminder and a message now.
   visitors: () => call<VisitorOverview>('GET', '/api/admin/push/visitors'),
   saveVisitors: (input: VisitorSettings) => call<VisitorOverview>('PUT', '/api/admin/push/visitors', input),

@@ -39,6 +39,7 @@ import { UnlockFollowUp } from '@/components/project/UnlockFollowUp';
 import { Screen } from '@/components/Screen';
 import { NewsCarousel } from '@/components/NewsCarousel';
 import { JourneyChecklist } from '@/components/JourneyChecklist';
+import { PhotoStepCard } from '@/components/PhotoStepCard';
 import { NextVisitCard } from '@/components/NextVisitCard';
 import { SectionHeader } from '@/components/SectionHeader';
 import { SlotBanner } from '@/components/SlotBanner';
@@ -470,6 +471,8 @@ export default function HomeScreen() {
       {/* M344: a week after an unlock in the Projects Bank — «هل تواصلت مع صاحب المشروع؟», once per project. */}
       <UnlockFollowUp />
       <JourneyChecklist />
+      {/* M350 (owner, 2026-12-10): a NEW account's optional «أضف صورتك» step — one quiet card, upload now or «لاحقًا». */}
+      <PhotoStepCard />
 
       {/* The HQ booking-hours card left this spot (owner's TestFlight pass, 2026-11-22: «مش اول حاجه كده خالص…
           تحت حتي شخصية ومسيرة»): it lives under the office photos of «جولة في النادي», below the people block. */}

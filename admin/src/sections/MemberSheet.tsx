@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api, newRequestId } from '../api';
-import { formatCents, formatDateTime, formatDay, formatDays, formatLooseDate, formatNumber, formatProjects, formatRelative, parseTime } from '../format';
+import { activeText, formatCents, formatDateTime, formatDay, formatDays, formatLooseDate, formatNumber, formatProjects } from '../format';
 import type { Account, GrantAction, MemberDetail, MemberEvent, ProjectRef } from '../types';
 import { Async, Chips, ErrorCard, Field, Intent, messageOf, Pill, sessionOver, Sheet, useLoad, useShell } from '../ui';
 import { dailyLeft, memberLeft, PERSONA_ICON, personaLabel, StatePill, WaPill } from './Members';
@@ -500,18 +500,79 @@ function PersonaChange({ account, onStart, onChanged }: { account: Account; onSt
 /** M279: the sensitive actions wait closed at the bottom of the sheet; the rest sit in the membership card. */
 const SENSITIVE: ActionKind[] = ['publisher', 'unpublisher', 'delete'];
 
+/**
+ * M350 (owner, 2026-12-10: «الصور بتاعة الأعضاء المرفوعة اقدر اشوف من داشبورد… اعرف مين اللي رافع صورته وأشوفها»):
+ * the member's own photo on his sheet — large, a tap opens it full size, with the date it was uploaded (an older
+ * upload whose exact date was not kept says only what is known). An account without one says so in a line, beside
+ * the club's face it shows with. Nothing is drawn on a server that does not send the picture.
+ */
+function MemberPicture({ picture, contactId, name, onChanged }: { picture: MemberDetail['picture']; contactId: number; name: string; onChanged: (text: string) => void }) {
+  const [zoomed, setZoomed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    if (!zoomed) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setZoomed(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [zoomed]);
+  if (!picture) return null;
+  const own = picture.own;
+  if (!own) {
+    return (
+      <section className="sheet-block member-picture">
+        {picture.url ? <img className="picture-small" src={picture.url} alt="" loading="lazy" /> : null}
+        <div className="picture-facts">
+          <h3>الصورة الشخصية</h3>
+          <span className="muted">{picture.source === 'library' ? 'لم يرفع صورته الشخصية: يظهر للأعضاء بصورة رمزية اختارها من مكتبة النادي.' : 'لم يرفع صورته الشخصية: يظهر للأعضاء بصورة رمزية اختارها له النادي حسب دولته.'}</span>
+        </div>
+      </section>
+    );
+  }
+  const remove = async () => {
+    if (busy || !window.confirm(`حذف الصورة التي رفعها «${name}»؟ تظهر بدلًا منها صورة رمزية تناسب دولته.`)) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.removeMemberPicture(contactId);
+      onChanged('حُذفت صورة العضو، وتظهر الآن صورة رمزية.');
+    } catch (error) {
+      if (!sessionOver(error)) setFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="sheet-block member-picture">
+      <button type="button" className="picture-large" onClick={() => setZoomed(true)} title="اضغط لتكبير الصورة" aria-label="تكبير صورة العضو">
+        <img src={own.url} alt="صورة العضو الشخصية" />
+      </button>
+      <div className="picture-facts">
+        <h3>الصورة الشخصية</h3>
+        <div className="pills"><Pill tone="ok">رفع صورته</Pill></div>
+        <span className="muted">{own.at ? `رُفعت في ${formatDateTime(own.at)}` : own.notAfter ? `رُفعت قبل بدء تسجيل تاريخ الرفع، في موعد لا يتجاوز ${formatDateTime(own.notAfter)}` : 'تاريخ الرفع غير مسجّل'}</span>
+        <div className="actions">
+          <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>حذف صورته</button>
+        </div>
+        {failure ? <p className="muted" role="alert">{messageOf(failure)}</p> : null}
+      </div>
+      {zoomed ? (
+        <div className="photo-zoom" role="dialog" aria-modal="true" aria-label="صورة العضو الشخصية" onClick={(event) => { event.stopPropagation(); setZoomed(false); }}>
+          <img src={own.url} alt="صورة العضو الشخصية" />
+          <button type="button" onClick={() => setZoomed(false)}>إغلاق</button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** Whole days since a moment, never below zero. */
 const daysSince = (iso: string | null | undefined): number | null => (iso ? Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)) : null);
-const agoText = (days: number | null): string => (days === null ? '—' : days === 0 ? 'اليوم' : days === 1 ? 'أمس' : `منذ ${formatDays(days, 'يومين')}`);
-/** M336: the latest of the app activity and the last sign-in. Sessions note a request at most hourly, so the last hour reads «الآن». */
-function activeText(activeAt: string | null | undefined, loginAt: string | null | undefined): string {
-  const then = Math.max(...[parseTime(activeAt), parseTime(loginAt)].filter((value) => !Number.isNaN(value)));
-  if (!Number.isFinite(then)) return '—';
-  const minutes = (Date.now() - then) / 60_000;
-  if (minutes < 60) return 'الآن';
-  if (minutes < 24 * 60) return formatRelative(new Date(then).toISOString());
-  return agoText(Math.floor(minutes / 1440));
-}
+// M336 «آخر نشاط»: `activeText` lives in ../format since M347 — the members list words it the same way.
 
 /** Digits for wa.me: «05…» (Saudi) gains 966, «00…» loses its zeros; anything else is taken as international already. */
 function waDigits(phone: string): string {
@@ -616,6 +677,9 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
           {account.phone ? <button type="button" className="quick" onClick={() => void copyPhone()}><span aria-hidden="true">{copied ? '✓' : '⧉'}</span>{copied ? 'نُسخ' : 'نسخ الرقم'}</button> : null}
         </div>
       </section>
+
+      {/* M350 (owner, 2026-12-10): his own photo, large, with the date it was uploaded. */}
+      <MemberPicture picture={detail.picture} contactId={account.id} name={account.name} onChanged={onChanged} />
 
       <div className="member-tiles">
         <div className="member-tile"><span className="muted">آخر نشاط</span><b>{activeText(detail.lastActiveAt, account.last_login_at)}</b></div>

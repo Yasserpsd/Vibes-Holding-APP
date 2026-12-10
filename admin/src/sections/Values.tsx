@@ -18,6 +18,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   website: 'الموقع',
   mapUrl: 'رابط الخريطة',
   videoUrl: 'رابط الفيديو',
+  video: 'رابط فيديو يوتيوب',
   imageUrl: 'رابط الصورة',
   lat: 'خط العرض',
   lng: 'خط الطول',
@@ -34,9 +35,15 @@ const SEGMENT_LABELS: Record<string, string> = {
 const label = (path: string): string => SEGMENT_LABELS[path.split('.').pop() ?? ''] ?? (path.split('.').pop() ?? path);
 const contextOf = (path: string): string => path.split('.').slice(0, -1).join(' · ');
 
+/**
+ * M348: a form's guide video is stored as a YouTube id; the owner reads and pastes a link. An empty value stays empty
+ * (no video: the page shows its picture).
+ */
+const shown = (item: ContentValue, value: number | string | boolean): string => (item.kind === 'youtube' && value ? `https://youtu.be/${String(value)}` : String(value));
+
 function ValueRow({ item, onSaved }: { item: ContentValue; onSaved: () => void }) {
   const { notify } = useShell();
-  const [draft, setDraft] = useState(String(item.value));
+  const [draft, setDraft] = useState(shown(item, item.value));
   const [busy, setBusy] = useState(false);
   const changed = item.seedValue !== null && item.value !== item.seedValue;
 
@@ -45,7 +52,7 @@ function ValueRow({ item, onSaved }: { item: ContentValue; onSaved: () => void }
     try {
       const saved = await api.saveContentValue({ block: item.block, path: item.path, value });
       notify('ok', 'تم الحفظ. تصل القيمة الجديدة للتطبيقات المفتوحة خلال ثوانٍ.');
-      setDraft(String(saved.value));
+      setDraft(shown(item, saved.value));
       onSaved();
     } catch (failure) {
       notify('error', messageOf(failure));
@@ -91,12 +98,13 @@ function ValueRow({ item, onSaved }: { item: ContentValue; onSaved: () => void }
               dir="ltr"
               aria-label={label(item.path)}
             />
-            <button type="submit" className="primary" disabled={busy || draft === String(item.value)}>حفظ</button>
+            <button type="submit" className="primary" disabled={busy || draft === shown(item, item.value)}>حفظ</button>
           </form>
         )}
+        {item.kind === 'youtube' ? <p className="muted hint">الصق رابط الفيديو من يوتيوب ثم احفظ: يظهر الفيديو أعلى صفحة النموذج في التطبيق مكان الصورة، وفي صفحة الخدمة التي تفتح هذا النموذج. لإزالة الفيديو وإعادة الصورة امسح الحقل ثم احفظ.</p> : null}
         {changed ? (
           <button type="button" className="link" disabled={busy} onClick={() => void save(null)}>
-            رجوع للقيمة الأصلية ({typeof item.seedValue === 'boolean' ? (item.seedValue ? 'مفعّل' : 'موقوف') : typeof item.seedValue === 'number' ? formatNumber(item.seedValue) : String(item.seedValue)})
+            رجوع للقيمة الأصلية ({typeof item.seedValue === 'boolean' ? (item.seedValue ? 'مفعّل' : 'موقوف') : typeof item.seedValue === 'number' ? formatNumber(item.seedValue) : shown(item, item.seedValue ?? '')})
           </button>
         ) : null}
       </div>

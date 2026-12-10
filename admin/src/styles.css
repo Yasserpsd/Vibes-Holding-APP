@@ -317,6 +317,14 @@ button.tile:hover { border-color: var(--gold-line); }
 .cover-drop.over { border-color: var(--gold-bright); background: var(--gold-wash); }
 .cover-drop img { width: 100%; height: 100%; object-fit: cover; }
 .cover-empty { display: grid; place-content: center; gap: 6px; border: 0; background: transparent; width: 100%; height: 100%; color: var(--gold-bright); }
+/* M349: the square picture of the app's list tile — a 1:1 box beside its explanation. */
+.square-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.square-drop { aspect-ratio: 1 / 1; width: 200px; max-width: 100%; max-height: none; flex: 0 0 auto; }
+.square-side { flex: 1 1 240px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.square-side p { margin: 0; }
+.square-auto { position: relative; border: 0; padding: 0; background: transparent; width: 100%; height: 100%; cursor: pointer; }
+.square-auto img { opacity: 0.55; }
+.square-auto span { position: absolute; inset-inline: 8px; bottom: 8px; padding: 4px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.72); color: var(--gold-bright); font-size: 0.75rem; text-align: center; }
 .phone-preview { position: sticky; top: 16px; display: grid; gap: 8px; }
 .phone-preview > .muted { margin: 0; text-align: center; font-size: 0.85rem; }
 .phone { border: 1px solid var(--line); border-radius: 32px; padding: 10px; background: #050505; box-shadow: 0 0 0 4px #121212, 0 20px 50px rgba(0, 0, 0, 0.5); }
@@ -931,3 +939,15 @@ details.fold > form { margin-block-start: 12px; display: grid; gap: 10px; }
 .sub-act.on.done { border-color: var(--ok); color: #0b2a12; background: var(--ok); }
 .sub-act.on.rejected { border-color: var(--danger); color: #fff; background: var(--danger); }
 @media (max-width: 640px) { .sub-state { justify-items: start; } .sub-act { flex: 1 1 auto; min-block-size: 44px; } }
+/* M350: a member's own photo — in the emblem's place on his row of the members list, large on his sheet, full size on a tap. */
+.row-badge.row-photo { padding: 0; overflow: hidden; border-color: var(--gold); background: none; }
+.row-badge.row-photo img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.member-picture { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+.picture-large { flex: none; padding: 0; inline-size: 132px; block-size: 132px; border-radius: 18px; overflow: hidden; border: 2px solid var(--gold); background: none; cursor: zoom-in; }
+.picture-large img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.picture-small { inline-size: 56px; block-size: 56px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); }
+.picture-facts { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.picture-facts .muted { margin: 0; }
+.photo-zoom { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; align-content: center; gap: 14px; padding: 20px; background: rgba(0, 0, 0, 0.88); cursor: zoom-out; }
+.photo-zoom img { max-inline-size: min(92vw, 512px); max-block-size: 78dvh; border-radius: 18px; border: 2px solid var(--gold); box-shadow: var(--shadow); }
+@media (max-width: 480px) { .picture-large { inline-size: 104px; block-size: 104px; } }

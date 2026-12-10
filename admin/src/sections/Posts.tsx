@@ -675,6 +675,9 @@ export function Posts({ onEditing, isAdmin }: { onEditing: (editing: boolean) =>
                 <BodyText post={post} />
                 <HubSync post={post} />
                 {post.status === 'published' && post.whatsappSkipped ? <Pill tone="danger">لم تُرسل رسالة واتساب عند النشر المجدول · أرسلها بزر التذكير</Pill> : null}
+                {/* M347: first published at night — the WhatsApp notice waits for the morning, and the card says so. */}
+                {post.status === 'published' && post.whatsappHeld?.state === 'waiting' ? <Pill tone="gold">يُرسل واتساب 8:00 ص</Pill> : null}
+                {post.status === 'published' && post.whatsappHeld?.state === 'missed' ? <Pill tone="danger">لم تُرسل رسالة واتساب في الصباح · أرسلها بزر التذكير</Pill> : null}
                 <UnverifiedRun post={post} />
                 <Tracking post={post} isAdmin={isAdmin}>{isAdmin ? <WhatsappDelivery post={post} /> : null}</Tracking>
                 {/* M278: the reminder leads, «تعديل» beside it, and «حذف» waits behind «⋯». */}

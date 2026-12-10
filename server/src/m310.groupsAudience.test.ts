@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
+import { riyadhDay } from './riyadh.js';
 import { MemoryKV } from './store.js';
 
 // M310 (owner, 2026-12-01: «اختار المستثمرين مثلا والمحايدين او اختار المحايدين و رواد الأعمال و العضوية الشرفية»):
@@ -64,6 +65,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 const device = (user: User) => `ExponentPushToken[m310-device-of-${user.id}]`;
 
 before(async () => {
+  // M347: a first publish at night keeps its WhatsApp notice for 08:00. This file is about the day, whenever it runs.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(`${riyadhDay(Date.now())}T12:00:00+03:00`) });
   const built = await buildApp({ config, kv: new MemoryKV(), hub, fetchImpl: fetchStub });
   app = built.app;
   adminToken = (await signUp('m310.admin@gmail.com', 'ناصر العلي', 'investor', true)).token;
@@ -78,6 +81,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  mock.timers.reset();
 });
 
 async function send(audience: Record<string, unknown>) {

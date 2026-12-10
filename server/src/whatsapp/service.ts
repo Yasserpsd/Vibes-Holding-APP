@@ -1,11 +1,11 @@
 import { COUNTRIES } from '../hub/phone.js';
 import { ACCOUNT_WIDE, refusalOf, type Refusal } from './reasons.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { FastifyBaseLogger } from 'fastify';
 
 import type { Mailer } from '../mail/mailer.js';
-import { riyadhDay } from '../riyadh.js';
+import { riyadhDay, riyadhHour } from '../riyadh.js';
 import type { KV } from '../store.js';
 import type { NewTemplate, WaTemplate, WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
@@ -74,6 +74,33 @@ const TEMPLATE_TTL_MS = 10 * 60_000;
 /** Delivery states only move forward; `failed` can land at any time. */
 const STATUS_ORDER: Record<string, number> = { accepted: 0, sent: 1, delivered: 2, read: 3 };
 
+/**
+ * M347 (owner, 2026-12-10): a number Meta answered «not on WhatsApp» (131026) is remembered for this long and left out
+ * of notices, reminders and broadcasts — never of a sign-in / number code (the member may have just installed
+ * WhatsApp). A message delivered to the number forgets it at once. Kept hashed, like the other number ledgers.
+ */
+export const NOT_ON_WHATSAPP_KEY = 'wa:not-on-whatsapp';
+export const NOT_ON_WHATSAPP_DAYS = 30;
+export const phoneKey = (phone: string): string => createHash('sha256').update(phone).digest('hex').slice(0, 32);
+/** The kinds that respect the memory: every notice of the management and the reminders. Receipts, tickets, invoices and codes are always tried. */
+const SKIP_UNREACHABLE: ReadonlySet<string> = new Set<string>([...NOTICE_KINDS, 'membership_reminder']);
+
+/**
+ * M347 (owner, 2026-12-10): Meta refuses EVERY message while the account's balance is unpaid (131042) — 14 of 16
+ * undelivered codes in five days, and nobody knew until members complained. The first refusal tells the management
+ * (`balanceAlert`), then at most once per BALANCE_ALERT_EVERY_MS while it lasts; a message delivered after the last
+ * refusal closes the incident («عاد الإرسال»). Only what happens from now on counts: the log is never searched.
+ */
+export const BALANCE_KEY = 'wa:balance-alert';
+export const BALANCE_ALERT_EVERY_MS = 6 * 3_600_000;
+/** How long the dashboard keeps the notice after the last refusal, and «عاد الإرسال» after the recovery. */
+export const BALANCE_RECENT_MS = 24 * 3_600_000;
+type BalanceDoc = { firstAt: string | null; lastAt: string | null; count: number; alertedAt: string | null; recoveredAt: string | null; pushOwed?: boolean };
+export type BalanceAlert = { /** The first refusal of this incident. */ since: string; lastRefusedAt: string; /** Messages refused in this incident so far. */ refused: number };
+export type BalanceState = { state: 'ok' | 'refused' | 'recovered'; since: string | null; lastRefusedAt: string | null; refused: number; recoveredAt: string | null };
+/** The management's phones are not woken at night: the app notification of an alert waits for 08:00 Riyadh (its e-mail leaves at once). */
+const managementNight = (now: number): boolean => riyadhHour(now) >= 22 || riyadhHour(now) < 8;
+
 export type SendInput = { phone: string | null | undefined; lang?: string | null; email?: string | null; ref?: string | null; /** M287: a template tried first, when Meta approved it in this language. */ template?: string | null; /** M312: the in-app path its button opens (default: defaultScreen). */ screen?: string | null };
 export type WelcomeInput = SendInput & { name?: string | null };
 export type ReceiptInput = SendInput & { amount: number; service: string; invoiceNo: number | string };
@@ -111,6 +138,8 @@ type Deps = {
   onInbound?: (from: string, text: string) => Promise<unknown>;
   /** M251: the e-mail of an account (the hub's, rule 2), for the message WhatsApp refused on every try. */
   emailOf?: (contactId: number) => Promise<string | null>;
+  /** M347: tells the management that Meta refuses the club's messages for an unpaid balance — by e-mail at once, in the app by day. WhatsApp itself cannot carry it. */
+  balanceAlert?: { mail: (alert: BalanceAlert) => void; push: (alert: BalanceAlert) => Promise<unknown> };
 };
 
 export class WhatsappService {
@@ -118,6 +147,8 @@ export class WhatsappService {
   private readonly cache = new Map<string, { at: number; templates: WaTemplate[] }>();
   /** The e-mails held back because WhatsApp took the message; one is sent if Meta reports the message failed. */
   private readonly heldMail = new Map<string, { at: number; mail: () => void }>();
+  /** M347: the two small ledgers (numbers not on WhatsApp, the unpaid-balance incident) are written one after the other. */
+  private ledgers: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: Deps) {}
 
@@ -383,6 +414,11 @@ export class WhatsappService {
         if (earlier) return { channel: 'whatsapp', ...(earlier.waMessageId ? { messageId: earlier.waMessageId } : {}), error: 'already_sent' };
       }
 
+      // M347: Meta answered «not on WhatsApp» for this number inside the last 30 days — a notice or a reminder is not tried again.
+      if (this.enabled && phone && SKIP_UNREACHABLE.has(kind) && (await this.notOnWhatsapp())(phone)) {
+        return await this.fallback(kind, lang, vars, input.email, 'not_on_whatsapp', phone);
+      }
+
       let template: WaTemplate | null | undefined = null;
       if (this.enabled && phone) {
         try {
@@ -422,6 +458,7 @@ export class WhatsappService {
       const text = error instanceof Error ? error.message : 'error';
       this.deps.log.warn({ kind: meta.kind, to: maskPhone(meta.phone), err: text }, 'whatsapp send failed');
       await this.addRecord({ to: meta.phone, kind: meta.kind, template: plan.template, lang: plan.language, waMessageId: null, status: 'failed', error: text, ref: meta.ref, ...again }).catch(() => undefined);
+      await this.noteRefusal(refusalOf(text), meta.phone);
       return { error: `meta_error: ${text}` };
     }
   }
@@ -632,6 +669,130 @@ export class WhatsappService {
     return { refused, hold: reason && ACCOUNT_WIDE.has(reason) ? reason : null };
   }
 
+  // ---------- M347: the numbers not on WhatsApp, and the unpaid-balance incident ----------
+
+  private ledger<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.ledgers.then(work);
+    this.ledgers = run.catch(() => undefined);
+    return run;
+  }
+
+  /** The remembered numbers (hashed) still inside the 30 days; older notes are forgotten as they are read. */
+  private async unreachable(now: number): Promise<Record<string, string>> {
+    const stored = (await this.deps.kv.get<{ phones: Record<string, string> }>(NOT_ON_WHATSAPP_KEY))?.phones ?? {};
+    const edge = now - NOT_ON_WHATSAPP_DAYS * 86_400_000;
+    return Object.fromEntries(Object.entries(stored).filter(([, at]) => Date.parse(at) > edge));
+  }
+
+  /**
+   * M347: «did Meta answer, inside the last 30 days, that this number is not on WhatsApp?» — one read answers a whole
+   * send or a whole count. `phone` is the dialable form (`normalizePhone`). A ledger that cannot be read skips nobody.
+   */
+  async notOnWhatsapp(now = (this.deps.now ?? Date.now)()): Promise<(phone: string) => boolean> {
+    try {
+      const phones = await this.unreachable(now);
+      return (phone) => Object.hasOwn(phones, phoneKey(phone));
+    } catch {
+      return () => false;
+    }
+  }
+
+  /** What a refusal of Meta's leaves behind: the number is remembered (131026), or the management is told (131042). Never throws. */
+  private async noteRefusal(reason: Refusal, phone: string, fresh = true): Promise<void> {
+    try {
+      const now = (this.deps.now ?? Date.now)();
+      if (reason === 'not_on_whatsapp') {
+        await this.ledger(async () => {
+          const phones = await this.unreachable(now);
+          phones[phoneKey(phone)] = new Date(now).toISOString();
+          await this.deps.kv.set(NOT_ON_WHATSAPP_KEY, { phones });
+        });
+      }
+      // A late report about a message of another day starts no alert.
+      if (reason === 'unpaid_balance' && fresh) await this.balanceRefused(now);
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'whatsapp refusal could not be noted');
+    }
+  }
+
+  /** A message reached the number: it is on WhatsApp after all, and — when it was sent after the last balance refusal — sending is back. Never throws. */
+  private async noteDelivered(phone: string, sentAt: string): Promise<void> {
+    try {
+      const now = (this.deps.now ?? Date.now)();
+      await this.ledger(async () => {
+        const phones = await this.unreachable(now);
+        const key = phoneKey(phone);
+        if (Object.hasOwn(phones, key)) {
+          delete phones[key];
+          await this.deps.kv.set(NOT_ON_WHATSAPP_KEY, { phones });
+        }
+        const doc = await this.deps.kv.get<BalanceDoc>(BALANCE_KEY);
+        if (doc?.lastAt && !doc.recoveredAt && Date.parse(sentAt) > Date.parse(doc.lastAt)) {
+          await this.deps.kv.set(BALANCE_KEY, { ...doc, recoveredAt: new Date(now).toISOString(), pushOwed: false } satisfies BalanceDoc);
+          this.deps.log.info({ refused: doc.count }, 'whatsapp: a message was delivered after the unpaid-balance refusals — sending is back');
+        }
+      });
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'whatsapp delivery could not be noted');
+    }
+  }
+
+  private balanceRefused(now: number): Promise<void> {
+    return this.ledger(async () => {
+      const stamp = new Date(now).toISOString();
+      const before = await this.deps.kv.get<BalanceDoc>(BALANCE_KEY);
+      // The same incident while its last refusal is recent and nothing was delivered since; otherwise a new one starts.
+      const open = before?.lastAt && !before.recoveredAt && now - Date.parse(before.lastAt) < BALANCE_RECENT_MS;
+      const doc: BalanceDoc = open && before ? { ...before, lastAt: stamp, count: before.count + 1 } : { firstAt: stamp, lastAt: stamp, count: 1, alertedAt: before?.alertedAt ?? null, recoveredAt: null };
+      // One alert per six hours at most, whatever happens in between.
+      const due = !doc.alertedAt || now - Date.parse(doc.alertedAt) >= BALANCE_ALERT_EVERY_MS;
+      if (due) Object.assign(doc, { alertedAt: stamp, pushOwed: managementNight(now) });
+      await this.deps.kv.set(BALANCE_KEY, doc);
+      if (!due) return;
+      const alert: BalanceAlert = { since: doc.firstAt ?? stamp, lastRefusedAt: stamp, refused: doc.count };
+      this.deps.log.warn({ refused: doc.count }, 'whatsapp: Meta refuses the messages for an unpaid balance — the management is told');
+      try {
+        this.deps.balanceAlert?.mail(alert);
+      } catch (error) {
+        this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'unpaid-balance mail failed');
+      }
+      if (!doc.pushOwed) void this.deps.balanceAlert?.push(alert).catch(() => undefined);
+    });
+  }
+
+  /**
+   * M347: an alert of the night still owes the management its app notification; it leaves once the day starts, once —
+   * unless sending came back meanwhile or the refusal is no longer recent. The timer in app.ts asks every ten minutes.
+   */
+  async balanceTick(now = (this.deps.now ?? Date.now)()): Promise<boolean> {
+    try {
+      if (managementNight(now) || !(await this.deps.kv.get<BalanceDoc>(BALANCE_KEY))?.pushOwed) return false;
+      const owed = await this.ledger(async () => {
+        const doc = await this.deps.kv.get<BalanceDoc>(BALANCE_KEY);
+        if (!doc?.pushOwed) return null;
+        await this.deps.kv.set(BALANCE_KEY, { ...doc, pushOwed: false } satisfies BalanceDoc);
+        return doc.lastAt && !doc.recoveredAt && now - Date.parse(doc.lastAt) < BALANCE_RECENT_MS ? doc : null;
+      });
+      if (!owed?.lastAt) return false;
+      await this.deps.balanceAlert?.push({ since: owed.firstAt ?? owed.lastAt, lastRefusedAt: owed.lastAt, refused: owed.count });
+      return true;
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'unpaid-balance notification of the night failed');
+      return false;
+    }
+  }
+
+  /**
+   * M347: what the dashboard's notice reads. `refused` while the last refusal is recent and nothing was delivered
+   * since; `recovered` for a day after a later message arrived («عاد الإرسال»); `ok` otherwise. Dates and a count only.
+   */
+  async balanceState(now = (this.deps.now ?? Date.now)()): Promise<BalanceState> {
+    const doc = await this.deps.kv.get<BalanceDoc>(BALANCE_KEY);
+    const base = { since: doc?.firstAt ?? null, lastRefusedAt: doc?.lastAt ?? null, refused: doc?.count ?? 0, recoveredAt: doc?.recoveredAt ?? null };
+    if (doc?.recoveredAt) return { ...base, state: now - Date.parse(doc.recoveredAt) < BALANCE_RECENT_MS ? 'recovered' : 'ok' };
+    return { ...base, state: doc?.lastAt && now - Date.parse(doc.lastAt) < BALANCE_RECENT_MS ? 'refused' : 'ok' };
+  }
+
   /**
    * M269 (owner, 2026-11-23: «حد ارسال يومي مرة واحدة بس علي واتس اب… حماية لرقم واتس اب»): the numbers and the
    * accounts this kind was already sent to in the Riyadh day of `now`. Every try counts, a refused one too — the
@@ -676,6 +837,8 @@ export class WhatsappService {
       if (!statuses.length && !inbound.length) return counts;
       const at = new Date((this.deps.now ?? Date.now)()).toISOString();
       const failedCodes: string[] = [];
+      // M347: what the reports say about a number (not on WhatsApp / reached) and about the account (unpaid balance), noted after the write.
+      const noted: ({ refused: Refusal; to: string; fresh: boolean } | { reached: string; sentAt: string })[] = [];
       await this.mutate((records) => {
         for (const status of statuses) {
           const record = records.find((entry) => entry.waMessageId === status.id);
@@ -691,6 +854,9 @@ export class WhatsappService {
             if (status.status === 'failed') held.mail();
           }
           const forward = status.status === 'failed' || (STATUS_ORDER[status.status] ?? -1) > (STATUS_ORDER[record.status] ?? -1);
+          // M347: a first failure is read for its reason; a first delivery clears what an older failure left.
+          if (status.status === 'failed' && record.status !== 'failed') noted.push({ refused: refusalOf(status.error ?? record.error), to: record.to, fresh: Date.parse(at) - Date.parse(record.createdAt) < BALANCE_RECENT_MS });
+          else if (forward && (status.status === 'delivered' || status.status === 'read') && record.status !== 'delivered') noted.push({ reached: record.to, sentAt: record.createdAt });
           if (forward) {
             record.status = status.status;
             record.updatedAt = at;
@@ -705,6 +871,10 @@ export class WhatsappService {
           counts.inbound += 1;
         }
       });
+      for (const item of noted) {
+        if ('reached' in item) await this.noteDelivered(item.reached, item.sentAt);
+        else await this.noteRefusal(item.refused, item.to, item.fresh);
+      }
       for (const item of inbound) {
         await this.deps.onInbound?.(item.from, item.text).catch((error: unknown) => this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'an incoming message could not be matched to a code step'));
       }

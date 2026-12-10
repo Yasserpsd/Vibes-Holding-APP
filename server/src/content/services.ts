@@ -501,6 +501,28 @@ export function savingsOf(service: Service): number | null {
   return saved > 0 ? saved : null;
 }
 
+/**
+ * M348 (owner, 2026-12-10: «الي يدخل علي شركاء النجاح خليه يشوف الفيديو ده… بدل الصورة»): the member reaches a
+ * programme through its service page, so a service whose button opens a form plays that form's guide video in its
+ * picture's place — ONE video field (the form's, forms/content.ts) drives both pages. A film the owner gave the
+ * service itself (`videoUrl`) stays; a form without a video changes nothing. The page of every store build already
+ * plays `videoUrl`, so this reaches them with the server alone.
+ */
+export function withFormVideos(content: ServicesContent, forms: readonly { key: string; video?: string }[]): ServicesContent {
+  const videoOf = (service: Service): string => {
+    if (service.videoUrl?.trim() || service.action.type !== 'form') return '';
+    const formKey = service.action.formKey;
+    return forms.find((form) => form.key === formKey)?.video?.trim() ?? '';
+  };
+  return {
+    ...content,
+    services: content.services.map((service) => {
+      const video = videoOf(service);
+      return video ? { ...service, videoUrl: `https://www.youtube.com/watch?v=${video}` } : service;
+    }),
+  };
+}
+
 export function toPublicService(service: Service, me: Me | null): PublicService {
   const locked = service.access === 'member' && !isActiveMember(me);
   const { action, ...rest } = service;

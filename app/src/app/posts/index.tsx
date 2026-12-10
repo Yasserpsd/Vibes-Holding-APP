@@ -6,8 +6,8 @@ import { usePosts } from '@/api/posts';
 import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
-import { entranceDelay, FadeInView } from '@/components/motion';
-import { MarkAllReadButton, PostCard } from '@/components/PostsBlock';
+import { FadeInView } from '@/components/motion';
+import { MarkAllReadButton, PostsGrid } from '@/components/PostsBlock';
 import { RenewalNotices } from '@/components/RenewalNotices';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
@@ -60,11 +60,8 @@ export default function PostsScreen() {
         </FadeInView>
       ) : null}
       <MarkAllReadButton ids={unreadIds} />
-      {posts.map((post, index) => (
-        <FadeInView key={post.id} delay={entranceDelay(index)}>
-          <PostCard post={post} />
-        </FadeInView>
-      ))}
+      {/* M349: square tiles, two per row (the same tiles as the home). */}
+      <PostsGrid posts={posts} />
       {query.hasNextPage ? (
         <AppButton
           label={query.isFetchingNextPage ? t('common.loadingMore') : t('common.loadMore')}

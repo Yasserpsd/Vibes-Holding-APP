@@ -53,7 +53,7 @@ type Deps = {
   kv: KV;
   hub: HubClient;
   push: Pick<PushService, 'langOf'> & Partial<Pick<PushService, 'nameEnOf'>>;
-  whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'recent'>;
+  whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'recent'> & Partial<Pick<WhatsappService, 'notOnWhatsapp'>>;
   /** The store reviewers' accounts (`PHONE_CODE_EXEMPT`): the rule the sign-in follows. */
   exempt: (account: { email: string }) => boolean;
   /** M204: an admin vouched for this account's number. */
@@ -142,12 +142,14 @@ export class UnverifiedReminder {
     const people = await this.audience(uuid);
     const reminded = await this.ledger(now);
     const dead = await this.undeliverable();
+    // M347: the 30-day memory of «not on WhatsApp» answers too (the message log may no longer hold that answer).
+    const gone = await this.deps.whatsapp?.notOnWhatsapp?.(now);
     const seen = new Set<string>();
     const ready: Target[] = [];
     let held = 0;
     let unreachable = 0;
     for (const target of people) {
-      if (!target.phone || dead.has(target.phone)) unreachable += 1;
+      if (!target.phone || dead.has(target.phone) || gone?.(target.phone)) unreachable += 1;
       else if (seen.has(target.phone) || reminded[keyOf(target.phone)]) held += 1;
       else {
         seen.add(target.phone);

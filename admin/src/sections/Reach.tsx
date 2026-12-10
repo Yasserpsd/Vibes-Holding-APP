@@ -13,6 +13,7 @@ const WHATSAPP_SKIP: Record<string, string> = {
   opened: 'فتحوا الرسالة فلا يحتاجون تذكيرًا',
   no_phone: 'بدون رقم جوال',
   bad_phone: 'رقم لا يصلح للواتساب',
+  not_on_whatsapp: 'بلا واتساب: أجاب واتساب أن الرقم ليس عليه، فلا يُعاد الإرسال إليه قبل 30 يومًا',
   told_today: 'وصلهم إشعار من الإدارة على واتساب اليوم',
   same_phone: 'رقمهم مسجّل على حساب آخر في الإرسال نفسه',
   over_cap: 'فوق حد الإرسال الواحد على واتساب',
@@ -92,6 +93,8 @@ export function ChannelReach({ channels, remind = false }: { channels: PostChann
   const { inbox, whatsapp, push, email } = channels;
   const off = whatsapp.state === 'off';
   const night = whatsapp.state === 'night';
+  // M347: a new message at night — it shows in the app now, its WhatsApp notice leaves at 08:00 Riyadh.
+  const morning = whatsapp.state === 'morning';
   return (
     <div className="reach-channels">
       <Channel icon="📥" name="داخل التطبيق" count={inbox.reach} unit={remind ? 'حسابًا الرسالة في بريد الوارد عندهم' : 'حسابًا تظهر لهم الرسالة في بريد الوارد'}>
@@ -103,9 +106,10 @@ export function ChannelReach({ channels, remind = false }: { channels: PostChann
         ) : null}
         {inbox.reach === null ? <p className="reach-warn">تعذّر قراءة سجل الأعضاء الآن. أعد المحاولة بعد قليل.</p> : null}
       </Channel>
-      <Channel icon="💬" name="واتساب" count={off || night ? 0 : whatsapp.send} unit={off || night ? 'رسالة تُرسل الآن' : 'رقمًا تُرسل إليه الرسالة الآن'}>
+      <Channel icon="💬" name="واتساب" count={off || night ? 0 : whatsapp.send} unit={off || night ? 'رسالة تُرسل الآن' : morning ? 'رقمًا تُرسل إليه الرسالة 8:00 ص' : 'رقمًا تُرسل إليه الرسالة الآن'}>
         {off ? <p className="reach-warn">واتساب غير مفعّل على هذا الخادم: لا تُرسل رسائل واتساب.</p> : null}
         {night ? <p className="reach-warn">الوقت الآن بين 10 مساءً و8 صباحًا بتوقيت الرياض: لا يُرسل واتساب ليلًا.</p> : null}
+        {morning ? <p className="reach-warn">الوقت الآن بين 10 مساءً و8 صباحًا بتوقيت الرياض: تظهر الرسالة في التطبيق ويصل إشعارها الآن، وتُرسل رسالة واتساب 8:00 ص.</p> : null}
         {night && whatsapp.send !== null ? (
           <p className="reach-line">
             <span>تُرسل إليهم لو أُعيد التذكير نهارًا</span>

@@ -140,6 +140,17 @@ export const whatsappAdminRoutes: FastifyPluginAsync<WhatsappAdminOptions> = asy
     }),
   );
 
+  // M347: the notice at the top of the dashboard — is Meta refusing the club's messages for an unpaid balance right
+  // now, or did sending just come back. Dates and a count; no number, no error text of Meta's.
+  app.get(
+    '/api/admin/whatsapp/balance',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      return service.enabled ? service.balanceState() : { state: 'ok' as const, since: null, lastRefusedAt: null, refused: 0, recoveredAt: null };
+    }),
+  );
+
   // One named template to one number; `confirm: true` because Meta bills every template message.
   app.post(
     '/api/admin/whatsapp/probe',

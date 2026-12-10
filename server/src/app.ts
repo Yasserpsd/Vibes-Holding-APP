@@ -172,6 +172,7 @@ import { WhatsappClient } from './whatsapp/client.js';
 import { quietHour, remindAudience, tellAudience, tellMember } from './whatsapp/tell.js';
 import { UnverifiedReminder } from './whatsapp/unverified.js';
 import { whatsappAdminRoutes, whatsappWebhookRoutes } from './whatsapp/routes.js';
+import { balanceAlertChannels } from './whatsapp/balanceAlert.js';
 import { WhatsappService } from './whatsapp/service.js';
 import { workshopsRoutes } from './workshops/routes.js';
 import { WorkshopsService } from './workshops/service.js';
@@ -411,6 +412,10 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const scheduleTimer = setInterval(() => void postsSchedule.run().catch((error: unknown) => app.log.error({ err: error }, 'scheduled messages run failed')), 60_000);
   scheduleTimer.unref();
   app.addHook('onClose', async () => clearInterval(scheduleTimer));
+  // M347: the WhatsApp notice of a message first published at night leaves at 08:00 Riyadh — asked once a minute, once, never at night.
+  const heldTimer = setInterval(() => void postsSchedule.releaseHeld().catch((error: unknown) => app.log.error({ err: error }, 'held whatsapp notices run failed')), 60_000);
+  heldTimer.unref();
+  app.addHook('onClose', async () => clearInterval(heldTimer));
   const postOpens = new PostOpens(kv, async () => (await posts.listAll()).map((post) => post.id));
   const markets = new MarketsService({ log: app.log, fetchImpl });
   const advisor = new AdvisorService({ hub: hubClient, projects, news, kv, log: app.log, posts, videos, markets, ratingOf: (id) => ratings.summary(id) });
@@ -451,7 +456,15 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
       const { contact } = await hubClient.call('member_status', { contact_id: contactId });
       return contact && contact.id === contactId ? String(contact.contact_email ?? '').trim() || contact.email || null : null;
     },
+    // M347: Meta refuses the messages for an unpaid balance — the management e-mail at once, the admins' app notification by day.
+    balanceAlert: balanceAlertChannels({ kv, hub: hubClient, push, notifier, log: app.log }),
   });
+  // M347: an unpaid-balance alert of the night owes the admins its app notification; it leaves once the day starts.
+  if (whatsapp.enabled) {
+    const balanceTimer = setInterval(() => void whatsapp.balanceTick(), 10 * 60_000);
+    balanceTimer.unref();
+    app.addHook('onClose', async () => clearInterval(balanceTimer));
+  }
   // M251: Meta's frequency cap (131049) drops some management-message notices; they are tried again by themselves.
   if (whatsapp.enabled) {
     const retryTimer = setInterval(() => void whatsapp.retryRefused(), 10 * 60_000);
@@ -992,6 +1005,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M315: every account wears a picture — its own photo, a face it picked, or a face of its country.
   const avatars = new AvatarService({ kv, store: mediaStore, publicUrl: config.PUBLIC_URL });
   await app.register(avatarRoutes, { service: avatars, auth });
+  // M350: the dashboard's members list and sheet show who uploaded a photo of his own.
+  dashboard.setPictures(avatars);
   const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }), pictures: avatars });
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
   dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); await unlockFollowUp.forgetContact(contactId); } });

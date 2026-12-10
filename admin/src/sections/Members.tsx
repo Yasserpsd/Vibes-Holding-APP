@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 
 import { api, type PostAudience, type PostPaid, type PostReach } from '../api';
-import { daysText, formatDay, formatNumber, formatRelative } from '../format';
+import { activeText, daysText, formatDay, formatNumber, formatRelative } from '../format';
 import type { Account, AccountFilter, AccountRow, EndsFilter, MembersView, PersonaFilter, WaFilter } from '../types';
 import { AsyncPage, Chips, ErrorCard, Pill, SearchBox, SectionHead, useDebounced, useLoad, useShell, type Tone } from '../ui';
 import { ChannelReach, composeFor } from './Reach';
+import type { PhotoFilter } from '../types';
 import { SuccessPartnersBlock } from './SuccessPartners';
 
 // M86 (owner): «اعرف كام مستثمر وكام رائد أعمال وكام محايد — بوتون أدوس عليها ويتفلتر لوحده».
@@ -29,6 +30,12 @@ const WA_FILTERS: { value: WaFilter; label: string }[] = [
   { value: 'all', label: 'الكل' },
   { value: 'yes', label: 'موثّق عبر WhatsApp' },
   { value: 'no', label: 'غير موثّق' },
+];
+
+// M350 (owner, 2026-12-10: «اعرف مين من داشبورد اللي رافع صورته وأشوفها»): the accounts whose OWN photo is up.
+const PHOTO_FILTERS: { value: PhotoFilter; label: string }[] = [
+  { value: 'all', label: 'الكل' },
+  { value: 'own', label: 'رفعوا صورتهم' },
 ];
 
 const PER_PAGE = 25;
@@ -108,12 +115,18 @@ export function MemberRow({ account }: { account: AccountRow }) {
       <button type="button" className="member-row" onClick={() => openMember(account.id)}>
         {/* M280 (owner: «يكون ظاهر رقم الجوال مش ايميل»): one compact line — emblem, name with the number under it, the state pills. */}
         <span className="member-line">
+          {/* M350: his own uploaded photo takes the emblem's place on the row (the category stays in its pill). */}
+          {account.ownPhoto ? (
+            <span className="row-badge row-photo" title="رفع صورته الشخصية"><img src={account.ownPhoto.url} alt="" loading="lazy" /></span>
+          ) : (
           <span className="row-badge" aria-hidden="true">{PERSONA_ICON[account.persona] ?? '✦'}</span>
+          )}
           <span className="row-main">
             <strong>{account.name || account.email || `حساب رقم ${account.id}`}</strong>
             <span className="muted member-contact">
               {account.phone ? <bdi dir="ltr" className="row-phone">{account.phone}</bdi> : account.email ? <bdi dir="ltr" className="row-email">{account.email}</bdi> : null}
-              <span>آخر نشاط {formatRelative(account.last_at ?? account.created_at)}</span>
+              {/* M347: the member sheet's own «آخر نشاط» (the app's real activity); a list without it keeps the hub's time. */}
+              <span>آخر نشاط {account.lastActiveAt !== undefined ? activeText(account.lastActiveAt, account.last_login_at) : formatRelative(account.last_at ?? account.created_at)}</span>
             </span>
           </span>
           <span className="pills">
@@ -170,6 +183,8 @@ export function stateAfter(chip: AccountFilter, held: AccountFilter): AccountFil
 }
 
 export function audienceOfView(view: MembersView, q: string): { audience: PostAudience; note: string | null } | null {
+  // M350: no message audience is «whoever uploaded a photo».
+  if (view.photo === 'own') return null;
   if (q || view.ends !== 'all') return null;
   const open = view.state === 'all' || view.state === 'registered';
   if (view.wa === 'no' && open && view.persona === 'all') return { audience: { type: 'unverified' }, note: 'تذكير غير الموثّقين لا يشمل من وثّقت الإدارة رقمه ولا أصحاب العضوية الشرفية.' };
@@ -236,18 +251,20 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
   const [persona, setPersona] = useState<PersonaFilter>(initial.persona);
   const [wa, setWa] = useState<WaFilter>(initial.wa);
   const [ends, setEnds] = useState<EndsFilter>(initial.ends);
+  // M350: «رفعوا صورتهم».
+  const [photo, setPhoto] = useState<PhotoFilter>(initial.photo ?? 'all');
   const [text, setText] = useState('');
   const [page, setPage] = useState(1);
   const q = useDebounced(text.trim());
-  const state = useLoad(() => api.accounts({ q, state: filter, persona, wa, ends, page, perPage: PER_PAGE }), [q, filter, persona, wa, ends, page, stamp]);
+  const state = useLoad(() => api.accounts({ q, state: filter, persona, wa, ends, photo, page, perPage: PER_PAGE }), [q, filter, persona, wa, ends, photo, page, stamp]);
   // M342 (owner: «الأرقام دي تتغير… حسب الخانة اللي انا مختارها»): every chip's number for the selection held now —
   // one answer for the four rows, asked again when a chip or the search changes. Until it arrives the chips show the
   // numbers of the selection before it, dimmed.
-  const facets = useLoad(() => api.accountFacets({ q, state: filter, persona, wa, ends }), [q, filter, persona, wa, ends, stamp]);
+  const facets = useLoad(() => api.accountFacets({ q, state: filter, persona, wa, ends, photo }), [q, filter, persona, wa, ends, photo, stamp]);
 
-  useEffect(() => setPage(1), [q, filter, persona, wa, ends]);
+  useEffect(() => setPage(1), [q, filter, persona, wa, ends, photo]);
   // The address follows the chips (a reload or Back lands on the same list); a card of the home arrives through the same address.
-  useEffect(() => setMembersView({ state: filter, persona, wa, ends }), [filter, persona, wa, ends, setMembersView]);
+  useEffect(() => setMembersView({ state: filter, persona, wa, ends, ...(photo === 'own' ? { photo } : {}) }), [filter, persona, wa, ends, photo, setMembersView]);
 
   const counted = facets.data;
   const total = counted?.total ?? state.data?.total ?? null;
@@ -281,8 +298,12 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
         {counted?.wa ? (
           <Chips label="توثيق WhatsApp" options={WA_FILTERS.map((entry) => ({ ...entry, count: entry.value === 'all' ? null : counted.wa?.[entry.value] ?? null }))} value={wa} onChange={setWa} />
         ) : null}
+        {/* M350: shown once the server says who uploaded a photo of his own. */}
+        {counted?.photo ? (
+          <Chips label="الصورة الشخصية" options={PHOTO_FILTERS.map((entry) => ({ ...entry, count: entry.value === 'own' ? counted.photo?.own ?? null : null }))} value={photo} onChange={setPhoto} />
+        ) : null}
       </div>
-      <SelectionReach view={{ state: filter, persona, wa, ends }} q={q} total={total} />
+      <SelectionReach view={{ state: filter, persona, wa, ends, photo }} q={q} total={total} />
       <AsyncPage state={state} onPage={setPage} rows={8} emptyText={q ? 'لا توجد حسابات تطابق البحث.' : 'لا توجد حسابات في هذه الحالة.'}>
         {(data) => (
           <>

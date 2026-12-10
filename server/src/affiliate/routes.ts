@@ -10,6 +10,7 @@ import { APP_STORE_URL, PLAY_STORE_URL } from '../legal/applink.js';
 import { cityChoices, cityKeyOf } from './cities.js';
 import { ibanIssueMessage, saudiIbanIssue } from './iban.js';
 import { AffiliateService, type AffiliateRecord } from './service.js';
+import { parseYoutubeId } from '../posts/service.js';
 
 export type AffiliateRoutesOptions = { service: AffiliateService; auth: AuthService; names?: NameTransliterator };
 
@@ -72,6 +73,12 @@ const configSchema = z
     agreementTextEn: z.string().trim().min(100, 'The English agreement is too short').max(20000),
     introText: z.string().trim().min(20, 'اكتب تعريف البرنامج').max(2000),
     introTextEn: z.string().trim().min(20, 'Write the program pitch in English').max(2000),
+    // M348: «رابط فيديو يوتيوب» — a full link or the bare id; empty removes the video.
+    guideVideo: z
+      .string()
+      .trim()
+      .max(300)
+      .refine((value) => value === '' || parseYoutubeId(value) !== null, 'الصق رابط الفيديو من يوتيوب، أو اترك الحقل فارغًا لإزالة الفيديو'),
     shareText: z.string().trim().min(10, 'اكتب نص المشاركة').max(1000),
     heardOptions: z.array(z.string().trim().min(1).max(60)).min(2).max(30),
     heardOptionsEn: z.array(z.string().trim().max(80)).max(30),
@@ -123,6 +130,11 @@ function ownApplication(record: AffiliateRecord) {
 export const affiliateRoutes: FastifyPluginAsync<AffiliateRoutesOptions> = async (app, { service, auth, names }) => {
   const requireSession = sessionGuard(auth);
   const requireAdmin = dashboardGuard(auth);
+
+  // M348 (owner, 2026-12-10: «اللي يدخل علي ممثلي نادي المستثمرين خليه يشوف الفيديو ده… للكل سواء عضو او غير عضو»):
+  // the page's guide video, readable without an account — the overview below needs a session, and a visitor must see
+  // the video too. The same for everyone, nothing about the caller; `null` = the owner removed it.
+  app.get('/api/affiliate/guide', async () => ({ video: (await service.config()).guideVideo || null }));
 
   app.get(
     '/api/affiliate',

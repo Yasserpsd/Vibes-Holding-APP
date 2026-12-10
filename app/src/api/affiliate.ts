@@ -93,6 +93,9 @@ export type AffiliateOverview = {
   payouts?: AffiliatePayout[];
 };
 
+/** M348: the programme's guide video (a YouTube id the owner sets from the dashboard); null = none. Readable without an account. */
+export type AffiliateGuide = { video: string | null };
+
 export type AffiliateForm = {
   entityType: AffiliateEntityType;
   bankName: string;
@@ -110,10 +113,20 @@ export type PayoutForm = { bankName: string; accountName: string; iban: string }
 
 export const affiliateApi = {
   overview: () => apiGet<AffiliateOverview>('/api/affiliate'),
+  guide: () => apiGet<AffiliateGuide>('/api/affiliate/guide'),
   apply: (input: AffiliateForm) => apiRequest<{ application: AffiliateApplication }>('POST', '/api/affiliate/apply', { body: input }),
   acceptAgreement: () => apiRequest<{ application: AffiliateApplication }>('POST', '/api/affiliate/agreement', { body: {} }),
   requestPayout: (input: PayoutForm) => apiRequest<{ payout: AffiliatePayout }>('POST', '/api/affiliate/payout', { body: input }),
 };
+
+/**
+ * M348: the guide video of the programme's page, for a visitor as for a member. Its own key, outside `['affiliate']`:
+ * the application's steps refresh that family and have nothing to do with the video. A server without the route
+ * answers 404, which is final (no retry): the page keeps its picture.
+ */
+export function useAffiliateGuide() {
+  return useQuery({ queryKey: ['affiliate-guide'], queryFn: affiliateApi.guide, staleTime: 5 * 60_000 });
+}
 
 export function useAffiliate(enabled: boolean) {
   const { me } = useAuth();

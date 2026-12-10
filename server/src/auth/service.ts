@@ -1477,6 +1477,11 @@ export class AuthService {
     return latest?.record.lastSeenAt ?? null;
   }
 
+  /** M347: the same for every account at once (one read, cached five minutes) — the members list's «آخر نشاط». */
+  lastActiveAll(): Promise<Map<number, string>> {
+    return this.deps.sessions.lastActiveAll();
+  }
+
   async phoneWaiverOf(contactId: number): Promise<PhoneCodeWaiver | null> {
     return (await this.deps.phoneCodes?.waiver(contactId)) ?? null;
   }

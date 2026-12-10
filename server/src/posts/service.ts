@@ -21,6 +21,8 @@ const MAX_POSTS = 500;
 export const SCHEDULE_ADMINS_KEY = 'admin:posts:scheduleAdmins';
 /** M293: a schedule the server missed by more than this is not sent: it waits for the owner. */
 export const SCHEDULE_GRACE_MS = 30 * 60_000;
+/** M347: a WhatsApp notice held for 08:00 Riyadh that could not leave within this long of its time is not sent by itself. */
+export const HELD_GRACE_MS = 4 * 3_600_000;
 
 const httpUrl = z
   .string()
@@ -107,6 +109,8 @@ export const postInputSchema = z
     links: z.array(z.object({ label: z.string().trim().min(1).max(80), url: httpUrl })).max(8).default([]),
     /** M278: the cover members see on the card, at the top of the page and in the notification; `images` = the pictures inside the content. */
     cover: httpUrl.nullish(),
+    /** M349: the 1:1 picture of the app's list tile; absent = the tile crops the cover to a square. */
+    square: httpUrl.nullish(),
     images: z.array(httpUrl).max(10).default([]),
     video: z.string().trim().max(300).nullish(),
     videoFile: z.object({ url: httpUrl, poster: httpUrl.nullish() }).nullish(),
@@ -138,6 +142,8 @@ export type Post = {
   links: { label: string; url: string }[];
   /** M278: absent on older posts — their first image stood in as the cover (and still does). */
   cover?: string | null;
+  /** M349: the square picture of the app's list tile; absent or null = the app crops the cover. Never part of `images`. */
+  square?: string | null;
   images: string[];
   youtubeId: string | null;
   /** An uploaded video; posts stored before M15 have no such key. */
@@ -153,6 +159,11 @@ export type Post = {
   schedule?: PostSchedule | null;
   /** M293: published on schedule, but its WhatsApp notice could not start (the reminder button sends it). */
   whatsappSkipped?: boolean;
+  /**
+   * M347: first published between 22:00 and 08:00 Riyadh — its WhatsApp notice waits for `at` (08:00) and leaves once
+   * (posts/schedule.ts `releaseHeld`). `missed` = the morning passed without it (the reminder button sends it).
+   */
+  whatsappHeld?: { at: string; state: 'waiting' | 'missed' } | null;
   /** Posts stored before bridge v2 have neither key: they are plain posts. */
   kind?: PostKind;
   event?: PostEvent | null;
@@ -281,8 +292,8 @@ export function coverOf(post: Pick<Post, 'cover' | 'images'>): string | null {
 }
 
 /** Every media URL a post points at (images, uploaded video, poster), ours or not. */
-export function postMediaUrls(post: Pick<Post, 'cover' | 'images' | 'video'>): string[] {
-  return [...(post.cover ? [post.cover] : []), ...post.images, ...(post.video ? [post.video.url, ...(post.video.poster ? [post.video.poster] : [])] : [])];
+export function postMediaUrls(post: Pick<Post, 'cover' | 'square' | 'images' | 'video'>): string[] {
+  return [...(post.cover ? [post.cover] : []), ...(post.square ? [post.square] : []), ...post.images,...(post.video ? [post.video.url, ...(post.video.poster ? [post.video.poster] : [])] : [])];
 }
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -403,6 +414,7 @@ export class PostsService {
       body: input.body,
       links: input.links,
       cover: input.cover ?? null,
+      square: input.square ?? null,
       images: input.images,
       youtubeId,
       video: PostsService.videoFile(input),
@@ -439,7 +451,7 @@ export class PostsService {
       // M293: publishing ends the schedule; an edit that says nothing about it keeps it.
       post.schedule = input.status === 'published' ? null : input.schedule === undefined ? (post.schedule ?? null) : PostsService.scheduled(input);
       if (input.status === 'published' && post.status !== 'published') post.whatsappSkipped = false;
-      Object.assign(post, { title: input.title, body: input.body, links: input.links, cover: input.cover ?? null, images: input.images, youtubeId, video: PostsService.videoFile(input), pinned: input.pinned, kind: input.kind, event: PostsService.event(input), poll: PostsService.poll(input, post), popup: PostsService.popup(input), audience: input.audience, notice: input.notice ?? null, linkTo: input.linkTo ?? null, updatedAt: stamp });
+      Object.assign(post, { title: input.title, body: input.body, links: input.links, cover: input.cover ?? null, /* M349: an edit that says nothing about the square (a dashboard tab opened before it) keeps it; null removes it. */ square: input.square === undefined ? (post.square ?? null) : input.square, images: input.images, youtubeId, video: PostsService.videoFile(input), pinned: input.pinned, kind: input.kind, event: PostsService.event(input), poll: PostsService.poll(input, post), popup: PostsService.popup(input), audience: input.audience, notice: input.notice ?? null, linkTo: input.linkTo ?? null, updatedAt: stamp });
       if (input.status === 'published' && !post.publishedAt) post.publishedAt = stamp;
       post.status = input.status;
       return post;
@@ -506,6 +518,45 @@ export class PostsService {
     await this.mutate((posts) => {
       const post = posts.find((entry) => entry.id === id);
       if (post) post.whatsappSkipped = skipped;
+    });
+  }
+
+  /** M347: the WhatsApp notice of a message first published at night waits for `at`; null drops the wait (it left another way). */
+  async holdWhatsapp(id: string, at: string | null): Promise<void> {
+    await this.mutate((posts) => {
+      const post = posts.find((entry) => entry.id === id);
+      if (post) post.whatsappHeld = at ? { at, state: 'waiting' } : null;
+    });
+  }
+
+  /**
+   * M347: what the timer asks every minute, by day. A held notice whose morning came is released in the SAME write
+   * that drops its wait, before anything is sent — a second tick or a restart finds nothing to send again. One tick
+   * takes one message. A message unpublished meanwhile loses its wait; a wait more than HELD_GRACE_MS late (the
+   * server was down through the morning) is not sent at all and is marked `missed`: the owner decides.
+   */
+  async claimHeldWhatsapp(now: Date): Promise<{ claimed: Post | null; late: string[] }> {
+    const at = now.getTime();
+    const due = (post: Post) => post.whatsappHeld?.state === 'waiting' && (post.status !== 'published' || Date.parse(post.whatsappHeld.at) <= at);
+    // Nothing due: nothing is written.
+    if (!(await this.load()).some(due)) return { claimed: null, late: [] };
+    return this.mutate((posts) => {
+      const late: string[] = [];
+      for (const post of posts.filter(due).sort((a, b) => (a.whatsappHeld?.at ?? '').localeCompare(b.whatsappHeld?.at ?? ''))) {
+        const held = post.whatsappHeld as { at: string };
+        if (post.status !== 'published') {
+          post.whatsappHeld = null;
+          continue;
+        }
+        if (at - Date.parse(held.at) > HELD_GRACE_MS) {
+          post.whatsappHeld = { at: held.at, state: 'missed' };
+          late.push(post.id);
+          continue;
+        }
+        post.whatsappHeld = null;
+        return { claimed: structuredClone(post), late };
+      }
+      return { claimed: null, late };
     });
   }
 

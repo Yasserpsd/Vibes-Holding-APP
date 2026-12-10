@@ -41,6 +41,8 @@ export type PendingRecord = {
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const PENDING_MINUTES = 30;
 const TOUCH_INTERVAL_MS = 60 * 60_000;
+/** M347: how long the one read of every session's last activity is kept (a session's own time moves at most hourly). */
+const ACTIVE_ALL_TTL_MS = 5 * 60_000;
 /** M216: contacts deleted from the dashboard; their sessions end on the spot. Ids never return (the hub keeps the emptied row). */
 const ENDED_CONTACTS_KEY = 'session:endedContacts';
 
@@ -228,6 +230,46 @@ export class SessionStore {
     const record = await this.kv.get<SessionRecord>(key);
     await this.kv.delete(key);
     if (record) await this.editIndex(record.contactId, (entries) => (entries.some((item) => item.key === key) ? entries.filter((item) => item.key !== key) : entries));
+  }
+
+  /**
+   * M347 (owner: the members list «آخر نشاط» must say what the member sheet says, M336): the newest `lastSeenAt` of
+   * every contact that holds a live session, in ONE read of the store — never a read per row of the list. The same
+   * rules as a single session's look: an expired session, a deleted account (M216) and a session ended by «sign out of
+   * the other devices» (M264) do not count. Kept in memory for five minutes.
+   */
+  private activeAll: { at: number; map: Promise<Map<number, string>> } | null = null;
+  lastActiveAll(now = Date.now()): Promise<Map<number, string>> {
+    if (this.activeAll && now - this.activeAll.at < ACTIVE_ALL_TTL_MS) return this.activeAll.map;
+    const map = this.readActiveAll(now);
+    this.activeAll = { at: now, map };
+    map.catch(() => {
+      if (this.activeAll?.map === map) this.activeAll = null;
+    });
+    return map;
+  }
+
+  private async readActiveAll(now: number): Promise<Map<number, string>> {
+    const [texts, ended, cutoffs] = await Promise.all([this.kv.textSearch('lastSeenAt'), this.ended(), this.cutoffMap()]);
+    const latest = new Map<number, string>();
+    for (const text of texts) {
+      let record: Partial<SessionRecord> | null = null;
+      try {
+        record = JSON.parse(text) as Partial<SessionRecord> | null;
+      } catch {
+        continue;
+      }
+      // Only a session record has this shape; any other document that happens to hold the word is passed over.
+      if (!record || typeof record !== 'object' || Array.isArray(record)) continue;
+      const { contactId, lastSeenAt, expiresAt, createdAt } = record;
+      if (typeof contactId !== 'number' || typeof lastSeenAt !== 'string' || typeof expiresAt !== 'string' || typeof record.uuid !== 'string') continue;
+      if (!(Date.parse(expiresAt) > now) || Number.isNaN(Date.parse(lastSeenAt)) || ended.has(contactId)) continue;
+      const cutoff = cutoffs.get(contactId);
+      if (cutoff && record.sid !== cutoff.keep && typeof createdAt === 'string' && Date.parse(createdAt) < Date.parse(cutoff.before)) continue;
+      const known = latest.get(contactId);
+      if (!known || Date.parse(lastSeenAt) > Date.parse(known)) latest.set(contactId, lastSeenAt);
+    }
+    return latest;
   }
 
   /** M264: every live session of this contact, the latest active first. Lines of sessions that are gone leave the index. */

@@ -6,6 +6,7 @@ import type { AccountDeletionStore } from '../auth/deletion.js';
 import { RequestError } from '../auth/guard.js';
 import { BACKUP_ADMIN_UUID_KEY } from '../backup/service.js';
 import type { AuthService, Me, Persona } from '../auth/service.js';
+import type { AvatarService, OwnPhoto } from '../avatars/service.js';
 import type { SessionRecord } from '../auth/sessions.js';
 import { countByCountry, countryOfPhone, type CountriesAnswer } from './countries.js';
 import { HubError, hubCall, type HubAccount, type HubBody, type HubClient, type HubResults } from '../hub/types.js';
@@ -128,6 +129,12 @@ export function withCategory<K extends keyof HubResults>(op: K, result: HubResul
 }
 
 /** M281: the members list has no «بانتظار تأكيد البريد» view any more — and «الكل» counts what the list shows. */
+/** M347: the member sheet's «آخر نشاط» as one number — the later of the app's last activity and the last sign-in; 0 = never. */
+export function activityMs(lastActiveAt: string | null | undefined, lastLoginAt: string | null | undefined): number {
+  const times = [lastActiveAt, lastLoginAt].map((value) => (value ? parseHubTime(value) : Number.NaN)).filter((value) => !Number.isNaN(value));
+  return times.length ? Math.max(...times) : 0;
+}
+
 function withoutPending(counts: Record<string, number> | undefined): Record<string, number> {
   const rest = { ...(counts ?? {}) };
   if (typeof rest.all === 'number') rest.all = Math.max(0, rest.all - (rest.pending ?? 0));
@@ -160,7 +167,7 @@ export function accountMatches(account: HubAccount, persona = 'all', ends = 'all
  * the members page as four rows of chips. `inState` is the rule of one chip of «حالة الحساب» — the same people the list
  * shows under it (`accounts` below).
  */
-export type AccountsView = { state: string; persona: string; wa: string; ends: string };
+export type AccountsView = { state: string; persona: string; wa: string; ends: string; /** M350: `own` = only the accounts whose own photo is up. */ photo?: string };
 export const VIEW_STATES = ['all', 'registered', 'member', 'honorary', 'unpaid', 'expired', 'publisher', 'admin', 'lead'] as const;
 /** «لم يدفع أبدًا» and «انتهت عضويتهم» held together: one view of the list, the same people as the message audience `unpaid`. */
 export const UNPAID_EXPIRED = 'unpaid_expired';
@@ -189,14 +196,16 @@ export type AccountFacets = {
   ends: Record<string, number>;
   /** Null on a hub that does not say which numbers are proven on WhatsApp (before 2.28.4). */
   wa: { yes: number; no: number } | null;
+  /** M350: «رفعوا صورتهم» under the other rows' choices. Absent when the caller did not say who uploaded a photo. */
+  photo?: { own: number };
 };
 
 /** M342: every chip's number for the current selection, from one list of accounts. Pure: the same list, the same numbers. */
-export function facetCounts(accounts: readonly HubAccount[], view: AccountsView): AccountFacets {
+export function facetCounts(accounts: readonly HubAccount[], view: AccountsView, own?: ReadonlySet<number> | null): AccountFacets {
   const rows = accounts.filter((account) => account.state !== 'pending');
   const fits = (account: HubAccount, part: Partial<AccountsView>): boolean => {
     const at = { ...view, ...part };
-    return inState(account, at.state) && accountMatches(account, at.persona, at.ends) && inWa(account, at.wa);
+    return inState(account, at.state) && accountMatches(account, at.persona, at.ends) && inWa(account, at.wa) && (at.photo !== 'own' || Boolean(own?.has(account.id)));
   };
   const count = (part: Partial<AccountsView>): number => rows.reduce((sum, account) => sum + (fits(account, part) ? 1 : 0), 0);
   return {
@@ -205,6 +214,7 @@ export function facetCounts(accounts: readonly HubAccount[], view: AccountsView)
     persona: Object.fromEntries(VIEW_PERSONAS.map((persona) => [persona, count({ persona })])),
     ends: Object.fromEntries(VIEW_ENDS.map((ends) => [ends, count({ ends })])),
     wa: rows.some((account) => account.phone_verified !== undefined) ? { yes: count({ wa: 'yes' }), no: count({ wa: 'no' }) } : null,
+    ...(own ? { photo: { own: count({ photo: 'own' }) } } : {}),
   };
 }
 
@@ -251,6 +261,22 @@ export class DashboardService {
   }
 
   private readonly links: PartnerProjectStore;
+
+  /** M350: the members' own photos (who uploaded one, and when). Set by app.ts once both exist. */
+  private pictures: Pick<AvatarService, 'ownPhotos' | 'sheet'> | null = null;
+  setPictures(pictures: Pick<AvatarService, 'ownPhotos' | 'sheet'>): void {
+    this.pictures = pictures;
+  }
+
+  /** M350: contact id → his own uploaded photo. A failed read shows nobody's photo rather than failing the list. */
+  async ownPhotos(): Promise<Map<number, OwnPhoto>> {
+    return (await this.pictures?.ownPhotos().catch(() => undefined)) ?? new Map<number, OwnPhoto>();
+  }
+
+  /** M350: the picture on the member sheet — his own photo with its date, or the club's face he shows with. */
+  async pictureOf(contactId: number, phone: string, name: string): Promise<Awaited<ReturnType<AvatarService['sheet']>> | null> {
+    return (await this.pictures?.sheet(contactId, phone, name).catch(() => undefined)) ?? null;
+  }
 
   constructor(private readonly deps: Deps) {
     this.links = new PartnerProjectStore(deps.kv);
@@ -379,7 +405,11 @@ export class DashboardService {
   async accounts(
     admin: AdminActor,
     query: { q: string; state: string; page: number; perPage: number; persona?: string; ends?: string; wa?: string; sort?: 'activity' | 'newest' },
-  ): Promise<Omit<HubResults['admin_accounts'], 'items'> & { items: (HubAccount & { pb: PbBeside | null })[]; pbError: SectionError | null }> {
+    // M347: the app's real last activity per account (the member sheet's source, M336); absent = the hub's own order, as before.
+    active?: ReadonlyMap<number, string> | null,
+    // M350: «رفعوا صورتهم» — when given, only these accounts (the ones whose own photo is up) stay in the list.
+    only?: ReadonlySet<number> | null,
+  ): Promise<Omit<HubResults['admin_accounts'], 'items'> & { items: (HubAccount & { pb: PbBeside | null; lastActiveAt?: string | null })[]; pbError: SectionError | null }> {
     let result: HubResults['admin_accounts'];
     // `registered` is a view of the hub's `all` without the accounts still waiting for their e-mail code.
     const registered = query.state === 'registered';
@@ -393,10 +423,14 @@ export class DashboardService {
     const hubState = wholeList ? (query.persona === 'partners' ? 'member' : 'all') : honoraryOnly ? 'member' : unpaidExpired ? 'all' : query.state;
     // M281 (owner, 2026-11-26: «ألغي كمان بإنتظار تأكيد البريد»): a sign-up still typing its code is no account in any view.
     const kept = (account: HubAccount) =>
-      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (!honoraryOnly || account.honorary === 1) && (!unpaidExpired || inState(account, UNPAID_EXPIRED));
-    const narrowed = registered || paidOnly || honoraryOnly || unpaidExpired || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all');
+      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (!honoraryOnly || account.honorary === 1) && (!unpaidExpired || inState(account, UNPAID_EXPIRED)) && (!only || only.has(account.id));
+    const narrowed = registered || paidOnly || honoraryOnly || unpaidExpired || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all') || Boolean(only);
     // M210 (hub 2.28.4): the WhatsApp filter is the hub's own; an older hub ignores the key and sends no wa counts.
     const wa = query.wa && query.wa !== 'all' ? { wa: query.wa } : {};
+    // M347 (owner, 2026-12-10): «آخر نشاط» in the list is the sheet's — the later of the app's last activity and the
+    // last sign-in — and the list is ordered by it. The hub orders by its own activity time, so the order needs the
+    // whole list (the same cached sweep the filters use). Visitors without an account have no app activity: hub order.
+    const byActivity = Boolean(active) && query.sort !== 'newest' && query.state !== 'lead';
     if (query.sort === 'newest') {
       // M229: the hub orders by activity, so the sign-up order needs the whole list: sweep it (pages of 100, cached, up to 20,000), newest first.
       const all: HubAccount[] = [];
@@ -413,7 +447,7 @@ export class DashboardService {
       unique.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || b.id - a.id);
       const start = (query.page - 1) * query.perPage;
       result = { ok: true, total: unique.length, page: query.page, per_page: query.perPage, items: unique.slice(start, start + query.perPage), counts };
-    } else if (narrowed) {
+    } else if (narrowed || byActivity) {
       // M86 (owner): the hub list has no persona filter yet, so the server sweeps it (pages of 100,
       // capped at 1000 like `personas()`), keeps the chosen category (and the memberships ending soon) and pages the match locally.
       const matched: HubAccount[] = [];
@@ -427,6 +461,11 @@ export class DashboardService {
       }
       // M230: one row per account, whatever the sweep saw.
       const unique = [...new Map(matched.map((account) => [account.id, account])).values()];
+      if (byActivity && active) {
+        // Latest first; an account that never signed in keeps the hub's order, after the ones that did (the sort is stable).
+        const at = new Map(unique.map((account) => [account.id, activityMs(active.get(account.id), account.last_login_at)]));
+        unique.sort((a, b) => (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0));
+      }
       const start = (query.page - 1) * query.perPage;
       result = { ok: true, total: unique.length, page: query.page, per_page: query.perPage, items: unique.slice(start, start + query.perPage), counts };
     } else {
@@ -451,7 +490,7 @@ export class DashboardService {
       const balance = balances[String(account.id)];
       return balance ? { left: balance.left, used: balance.used, granted: balance.granted } : null;
     };
-    return { ...result, items: result.items.map((account) => ({ ...account, pb: beside(account) })), pbError };
+    return { ...result, items: result.items.map((account) => ({ ...account, pb: beside(account), ...(active ? { lastActiveAt: active.get(account.id) ?? null } : {}) })), pbError };
   }
 
   async account(admin: AdminActor, contactId: number): Promise<HubResults['admin_member'] & { pb: PbBalance | null; pbError: SectionError | null; deletionRequest: { requestedAt: string; dueAt: string; reason: string } | null; partnerProject: ShownProject | null }> {
@@ -540,7 +579,7 @@ export class DashboardService {
    * the registry (the hub's pages are kept 45 seconds, so a second chip answers from memory). The leads are a list of
    * their own at the hub, read beside the accounts.
    */
-  async facets(admin: AdminActor, query: AccountsView & { q: string }): Promise<AccountFacets> {
+  async facets(admin: AdminActor, query: AccountsView & { q: string }, own?: ReadonlySet<number> | null): Promise<AccountFacets> {
     const rows: HubAccount[] = [];
     for (const state of ['all', 'lead']) {
       for (let page = 1; page <= 200; page += 1) {
@@ -549,7 +588,7 @@ export class DashboardService {
         if (!slice.items.length || page * 100 >= slice.total) break;
       }
     }
-    return facetCounts([...new Map(rows.map((account) => [account.id, account])).values()], query);
+    return facetCounts([...new Map(rows.map((account) => [account.id, account])).values()], query, own);
   }
 
   /** M284: every registered account (sweep like the newest-first list, pending dropped, one row per id — M230). */

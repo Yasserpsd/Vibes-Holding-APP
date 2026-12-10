@@ -54,7 +54,12 @@ export type FormDef = {
   nonMemberNotice?: string;
   /** M291: with `once`, a new request is taken again once the earlier one is closed (done, rejected or cancelled). */
   reopen?: boolean;
-  /** M291: a YouTube video id the form's own page plays above its buttons (the founder's page). */
+  /**
+   * M291: a YouTube video id the form's own page plays above its buttons (the founder's page).
+   * M348: every form page plays it in the top picture's place, for a visitor as for a member; a service whose button
+   * opens the form plays it too (content/services.ts). Empty/absent = the picture. The owner edits it from
+   * «القيم والأسعار» (content/values.ts, kind `youtube`).
+   */
   video?: string;
   fields: FormFieldDef[];
   order: number;
@@ -69,6 +74,9 @@ export const FORMS_CONTENT_KEY = 'content:forms';
 // yes/no question are gone) — the store binaries carry the document picker since M151. The workshop form keeps only what the web
 // flow asks beyond the account itself (the web page registers a hub account; in-app the member is
 // already signed in, rule 2).
+/** M348: the guide video of شركاء النجاح (youtu.be/4xFJ5ha5ys0) — the seed's value; the owner changes or removes it from the dashboard. */
+export const SUCCESS_PARTNERS_VIDEO = '4xFJ5ha5ys0';
+
 export const FORMS_SEED: FormsContent = {
   forms: [
     {
@@ -90,6 +98,8 @@ export const FORMS_SEED: FormsContent = {
         'انتبه: لن يُنشر مشروعك في بنك المشاريع ولن يُعرض على أي من الشركاء المحتملين إلا بعد اشتراكك في العضوية السنوية. فعّل عضويتك الآن ليدخل مشروعك دائرة العرض على مستثمري النادي.',
       nonMemberNotice:
         'يبدو أنك غير عضو مفعّل بعضوية سنوية: سيُراجَع تسجيلك بدون رسوم، لكن لن يُنشر مشروعك ولن يُعرض في بنك المشاريع على الشركاء المحتملين إلا بعد تفعيل العضوية السنوية.',
+      // M348 (owner, 2026-12-10: «الي يدخل علي شركاء النجاح خليه يشوف الفيديو ده… بدل الصورة… للكل سواء عضو او غير عضو»).
+      video: SUCCESS_PARTNERS_VIDEO,
       fields: [
         { key: 'firstName', label: 'الاسم الأول', type: 'text', required: true, prefill: 'firstName' },
         { key: 'lastName', label: 'الاسم الأخير', type: 'text', required: true, prefill: 'lastName' },
@@ -356,8 +366,9 @@ export const FORMS_SEED: FormsContent = {
   // v11 (M291, 2026-11-29): «لقاء مع المؤسس» — ADDED to a stored v10 block, never written over it (see ensureFormsSeed).
   // v12 (M324, 2026-12-02): the شركاء النجاح pitch file is required — PATCHED into a stored block (see ensureFormsSeed).
   // v13 (M338, 2026-12-08): شركاء النجاح takes one request at a time (once + reopen) — PATCHED into a stored block.
-  version: 13,
-  updatedAt: '2026-12-08T00:00:00.000Z',
+  // v14 (M348, 2026-12-10): شركاء النجاح opens on its guide video — PATCHED into a stored block that has none.
+  version: 14,
+  updatedAt: '2026-12-10T00:00:00.000Z',
 };
 
 /** The seed versions whose stored block only lacks the forms added since: those are appended, the rest is kept. */
@@ -381,6 +392,14 @@ function holdUntilReply(form: FormDef): FormDef {
   return form.key === 'success-partners' ? { ...form, once: true, reopen: true } : form;
 }
 
+/**
+ * M348: the stored شركاء النجاح form gains its guide video — only while it carries no `video` field at all, so a video
+ * the owner already chose (or removed: an empty string) is never written over.
+ */
+function guideVideo(form: FormDef): FormDef {
+  return form.key === 'success-partners' && typeof form.video !== 'string' ? { ...form, video: SUCCESS_PARTNERS_VIDEO } : form;
+}
+
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<FormsContent>(FORMS_CONTENT_KEY);
@@ -393,7 +412,9 @@ export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {})
     // loses the word «(اختياري)», whatever else the owner wrote there.
     const deckDone = (existing.version ?? 0) >= 12 ? existing.forms : existing.forms.map(requireDeckFile);
     // M338: the one change v13 makes to a stored form.
-    const kept = (existing.version ?? 0) >= 13 ? deckDone : deckDone.map(holdUntilReply);
+    const held = (existing.version ?? 0) >= 13 ? deckDone : deckDone.map(holdUntilReply);
+    // M348: the one change v14 makes to a stored form.
+    const kept = (existing.version ?? 0) >= 14 ? held : held.map(guideVideo);
     await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...kept, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
     return true;
   }

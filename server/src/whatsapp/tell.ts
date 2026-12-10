@@ -1,7 +1,7 @@
 import { hubCall, type HubClient } from '../hub/types.js';
 import type { PushService } from '../push/service.js';
 import { fitsGroups, type GroupSpec } from '../posts/groups.js';
-import { riyadhDay, riyadhHour } from '../riyadh.js';
+import { DAY_MS, riyadhDay, riyadhDayStart, riyadhHour } from '../riyadh.js';
 import { planNotices, type NoticePlan } from './audience.js';
 import type { WhatsappService } from './service.js';
 import { nameFor, toLang, type NoticeKind } from './templates.js';
@@ -9,7 +9,7 @@ import { nameFor, toLang, type NoticeKind } from './templates.js';
 export type TellDeps = {
   hub: HubClient;
   push: Pick<PushService, 'langOf'> & Partial<Pick<PushService, 'nameEnOf'>>;
-  whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled'>;
+  whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled'> & Partial<Pick<WhatsappService, 'notOnWhatsapp'>>;
   /** M239: another source of the English form of an account's name; the member's own device (push.nameEnOf) is asked otherwise. */
   englishName?: (contactId: number) => Promise<string | null>;
 };
@@ -90,7 +90,7 @@ const NAMED_RULE = { dedupe: false, cap: Number.POSITIVE_INFINITY };
 export type AudienceSpec = { uuid: string; persona: GroupSpec; /** M273 */ paid?: PaidSpec | null; /** M275 */ partners?: boolean; /** Named members instead of a category (M238). */ members?: readonly number[] };
 export type PlanDeps = {
   hub: HubClient;
-  whatsapp?: Partial<Pick<WhatsappService, 'toldToday'>>;
+  whatsapp?: Partial<Pick<WhatsappService, 'toldToday' | 'notOnWhatsapp'>>;
   /** The registry as the caller already holds it (the dashboard's count); read from the hub when absent (a send). */
   registry?: (uuid: string) => Promise<Registry>;
 };
@@ -134,7 +134,9 @@ export async function planAudience(deps: PlanDeps, input: AudienceSpec & { mode:
     }
   }
   const told = input.mode === 'remind' ? await deps.whatsapp?.toldToday?.('admin_message', input.now ?? Date.now()) : undefined;
-  const rule = input.mode === 'remind' ? { dedupe: true, cap: BROADCAST_CAP, done: input.done, told } : named.length ? NAMED_RULE : { dedupe: true, cap: BROADCAST_CAP };
+  // M347: a number Meta answered «not on WhatsApp» inside the last 30 days is counted apart and not tried again.
+  const unreachable = await deps.whatsapp?.notOnWhatsapp?.(input.now ?? Date.now());
+  const rule = input.mode === 'remind' ? { dedupe: true, cap: BROADCAST_CAP, done: input.done, told, unreachable } : named.length ? { ...NAMED_RULE, unreachable } : { dedupe: true, cap: BROADCAST_CAP, unreachable };
   return { ...planNotices(audience, rule), seen, audience, complete, error };
 }
 
@@ -164,7 +166,7 @@ export async function tellAudience(deps: SendDeps, input: { uuid: string; person
   let out = { sent: 0, skipped: 0 };
   try {
     if (!deps.whatsapp?.enabled) return out;
-    const plan = await planAudience({ hub: deps.hub }, { uuid: input.uuid, persona: input.persona, paid: input.paid, partners: input.partners, mode: 'announce' });
+    const plan = await planAudience({ hub: deps.hub, whatsapp: deps.whatsapp }, { uuid: input.uuid, persona: input.persona, paid: input.paid, partners: input.partners, mode: 'announce' });
     out = await sendPlan(deps, plan, (accountId) => `${input.ref}:${accountId}`, input.template);
     if (plan.error) deps.log?.warn({ ref: input.ref, ...out, err: plan.error }, 'whatsapp announcement stopped early');
     else deps.log?.info({ ref: input.ref, ...out }, 'management message announced on whatsapp');
@@ -180,8 +182,14 @@ export function quietHour(ms: number): boolean {
   return hour >= 22 || hour < 8;
 }
 
-export type RemindDeps = Omit<TellDeps, 'whatsapp'> & {
-  whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'toldToday'>;
+/** M347: when a WhatsApp notice held at night may leave — the coming 08:00 Riyadh (today's before 08:00, tomorrow's from 22:00). */
+export function nextMorning(ms: number): number {
+  const day = riyadhDay(riyadhHour(ms) >= 22 ? ms + DAY_MS : ms);
+  return riyadhDayStart(day) + 8 * 3_600_000;
+}
+
+export type RemindDeps =Omit<TellDeps, 'whatsapp'> & {
+  whatsapp?: Pick<WhatsappService, 'sendNotice' | 'enabled' | 'toldToday'> & Partial<Pick<WhatsappService, 'notOnWhatsapp'>>;
   log?: { info: (data: object, text: string) => void; warn: (data: object, text: string) => void };
 };
 export type RemindInput = { uuid: string; persona: GroupSpec; /** M273 */ paid?: PaidSpec | null; /** M275 */ partners?: boolean; members: number[]; done: ReadonlySet<number>; ref: string; now?: number; /** M287 */ template?: string | null };

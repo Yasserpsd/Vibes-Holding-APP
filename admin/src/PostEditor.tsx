@@ -132,7 +132,7 @@ function AudienceReach({ audience }: { audience: PostAudience }) {
   return <p className="reach" aria-live="polite">{reach.members === null ? devices : `الحسابات التي تصلها الرسالة: ${formatNumber(reach.members)} · ${devices}`}</p>;
 }
 /** One row of the progress list. A failed row stays, with the reason, until the owner hides it. */
-type Pending = { id: number; name: string; kind: UploadKind | 'cover'; progress: number; error: string | null };
+type Pending = { id: number; name: string; kind: UploadKind | 'cover' | 'square'; progress: number; error: string | null };
 
 const MAX_IMAGES = 10;
 /** M287: the WhatsApp notice types, in the owner's order; their words are Meta templates (server/scripts/m287-wa-templates.json). */
@@ -318,6 +318,13 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
   const [coverNote, setCoverNote] = useState<string | null>(null);
   const [coverDrag, setCoverDrag] = useState(false);
   const coverInput = useRef<HTMLInputElement>(null);
+  // M349: the square picture of the app's list tile. Without one the app crops the cover, and the box previews that crop.
+  const [square, setSquare] = useState<string | null>(post?.square ?? null);
+  const [squareNote, setSquareNote] = useState<string | null>(null);
+  const [squareDrag, setSquareDrag] = useState(false);
+  /** True when the chosen picture is clearly not 1:1 (read from the picture itself once it loads). */
+  const [squareOff, setSquareOff] = useState(false);
+  const squareInput = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<string[]>(legacy ? post.images.slice(1) : (post?.images ?? []));
   const [videoFile, setVideoFile] = useState<PostVideo | null>(post?.video ?? null);
   // The server stores the YouTube id and accepts a bare id back, so an edit starts from it.
@@ -410,7 +417,8 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
   const pendingImages = uploads.filter((item) => item.kind === 'image' && !item.error).length;
   const pendingVideo = uploads.some((item) => item.kind === 'video' && !item.error);
   const pendingCover = uploads.some((item) => item.kind === 'cover' && !item.error);
-  const uploading = pendingImages > 0 || pendingVideo || pendingCover;
+  const pendingSquare = uploads.some((item) => item.kind === 'square' && !item.error);
+  const uploading = pendingImages > 0 || pendingVideo || pendingCover || pendingSquare;
   const room = MAX_IMAGES - images.length - pendingImages;
 
   const patchUpload = (id: number, patch: Partial<Pending>) => setUploads((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -477,6 +485,20 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
     if (!done) return;
     dropUpload(id);
     setCover(done.url);
+  }
+
+  /** M349: one square picture for the app's list tile; a new pick replaces it. */
+  async function addSquare(picked: File) {
+    const file = typedFile(picked);
+    const problem = fileProblem(file, config.images);
+    setSquareNote(problem);
+    if (problem) return;
+    const { id, signal } = enqueue(file, 'square');
+    const done = await send(id, file, signal);
+    if (!done) return;
+    dropUpload(id);
+    setSquareOff(false);
+    setSquare(done.url);
   }
 
   /** A content picture becomes the cover; the old cover takes its place among the pictures. */
@@ -584,7 +606,7 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
     // The hour is Riyadh time, where the club's events happen; a day alone stays a day.
     const eventInput: PostEvent | null = kind === 'event' ? { date: eventTime ? `${eventDay}T${eventTime}:00+03:00` : eventDay, place: place.trim(), onlineUrl: onlineUrl.trim() || null } : null;
     const pollInput: PostPollInput | null = kind === 'poll' ? { options: cleanOptions, closesAt: pollDay ? (pollTime ? `${pollDay}T${pollTime}:00+03:00` : pollDay) : null, resultsVisible } : null;
-    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice, linkTo: kind === 'popup' ? null : linkTo || null };
+    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, square, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice, linkTo: kind === 'popup' ? null : linkTo || null };
     // The hour is Riyadh time. A plain draft save says nothing about a schedule, so an edit keeps the one the message has.
     if (action === 'schedule') input.schedule = { at: `${scheduleDay}T${scheduleTime}:00+03:00`, push: schedulePush, whatsapp: scheduleWhatsapp };
     if (action === 'unschedule') input.schedule = null;
@@ -832,7 +854,46 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
                 <button className="link" type="button" onClick={() => setCover(null)}>إزالة الغلاف</button>
               </div>
             ) : null}
-            <p className="muted hint">يظهر في قائمة التطبيق، وأعلى صفحة الأداة، وفي الإشعار. صور المحتوى تُضاف في قسم «صور داخل المحتوى».</p>
+            <p className="muted hint">يظهر أعلى صفحة الأداة وفي الإشعار، وفي قائمة التطبيق مقصوصًا من وسطه كمربع ما لم ترفع صورة مربعة. صور المحتوى تُضاف في قسم «صور داخل المحتوى».</p>
+          </fieldset>
+
+          {/* M349: the app lists the tools as square tiles, two per row — this is the tile's own picture. */}
+          <fieldset className="cover-zone square-zone">
+            <legend>صورة مربعة (تظهر في قائمة التطبيق) <span className="cover-tag">اختيارية</span></legend>
+            <div className="square-row">
+              <div
+                className={squareDrag ? 'cover-drop square-drop over' : 'cover-drop square-drop'}
+                onDragOver={(e) => { e.preventDefault(); setSquareDrag(true); }}
+                onDragLeave={() => setSquareDrag(false)}
+                onDrop={(e) => { e.preventDefault(); setSquareDrag(false); const dropped = e.dataTransfer.files?.[0]; if (dropped) void addSquare(dropped); }}
+              >
+                {square ? (
+                  <img src={square} alt="" referrerPolicy="no-referrer" onLoad={(e) => { const { naturalWidth, naturalHeight } = e.currentTarget; setSquareOff(naturalWidth > 0 && naturalHeight > 0 && Math.abs(naturalWidth / naturalHeight - 1) > 0.05); }} />
+                ) : cover ? (
+                  <button type="button" className="square-auto" onClick={() => squareInput.current?.click()}>
+                    <img src={cover} alt="" referrerPolicy="no-referrer" />
+                    <span>قصّ تلقائي من الغلاف</span>
+                  </button>
+                ) : (
+                  <button type="button" className="cover-empty" onClick={() => squareInput.current?.click()}>
+                    <strong>اختر صورة مربعة أو اسحبها هنا</strong>
+                    <span className="muted">مقاس 1:1، مثل 1080×1080</span>
+                  </button>
+                )}
+              </div>
+              <div className="square-side">
+                <p className="muted hint">هذه هي الصورة التي يراها العضو في مربع الأداة داخل قائمة التطبيق (مربعان في كل صف). المقاس المتوقع 1:1، أي مربعة تمامًا، مثل 1080×1080.</p>
+                <p className="muted hint">بدون صورة مربعة يقصّ التطبيق صورة الغلاف من وسطها لتصبح مربعة. صفحة الأداة نفسها تعرض الغلاف العريض كاملًا كما هو.</p>
+                {square && squareOff ? <p className="warn" role="status">هذه الصورة ليست مربعة، وسيقصّها التطبيق من الوسط. الأفضل رفع صورة بمقاس 1:1.</p> : null}
+                <div className="actions">
+                  <button type="button" onClick={() => squareInput.current?.click()}>{square ? 'تغيير الصورة المربعة' : 'رفع صورة مربعة'}</button>
+                  {square ? <button className="link" type="button" onClick={() => { setSquare(null); setSquareOff(false); }}>إزالة الصورة المربعة</button> : null}
+                </div>
+              </div>
+            </div>
+            <input ref={squareInput} type="file" accept="image/*" hidden onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) void addSquare(picked); }} />
+            {progressRows('square')}
+            {squareNote ? <p className="error" role="alert">{squareNote}</p> : null}
           </fieldset>
 
           <label>

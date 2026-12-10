@@ -23,7 +23,7 @@ const PHOTO_SIZE = 512;
 export const PHOTO_FILE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.webp$/;
 
 /** `woman`: the team's own word on which faces this account is offered (M315); absent = read from the first name. */
-type Pick = { photo?: string; avatar?: string; woman?: boolean; at: string };
+type Pick = { photo?: string; /** M350: when `photo` was uploaded (absent on an upload from before M350). */ photoAt?: string; avatar?: string; woman?: boolean; at: string };
 type State = { picks: Record<string, Pick> };
 
 export type PictureSource = 'photo' | 'library' | 'auto';
@@ -40,6 +40,23 @@ export type MyPicture = {
   /** The library, the faces of his country first. */
   library: { id: string; url: string; thumb: string }[];
 };
+
+/**
+ * M350 (owner, 2026-12-10: «الصور بتاعة الأعضاء المرفوعة اقدر اشوف من داشبورد… اعرف مين اللي رافع صورته وأشوفها»):
+ * a member's OWN photo as the dashboard shows it. `at` is the upload time when it is known for sure; for an upload
+ * from before M350 on a pick the team touched since, only «not after `notAfter`» is known — never a guessed date.
+ */
+export type OwnPhoto = { url: string; at: string | null; notAfter: string | null };
+
+/**
+ * When the photo of a pick was uploaded. Since M350 the upload writes `photoAt`. Before it, `at` was the time of the
+ * pick's last write: the upload itself, unless the team set the account's kind (`woman`) — then `at` may be that later
+ * moment, so it is only an upper limit.
+ */
+function photoTime(pick: Pick): { at: string | null; notAfter: string | null } {
+  if (pick.photoAt) return { at: pick.photoAt, notAfter: null };
+  return pick.woman === undefined ? { at: pick.at, notAfter: null } : { at: null, notAfter: pick.at };
+}
 
 export type AvatarDeps = { kv: KV; store: MediaStore; publicUrl: string };
 
@@ -97,6 +114,22 @@ export class AvatarService {
     return new Set(Object.entries(state.picks).filter(([, pick]) => pick.photo).map(([id]) => Number(id)));
   }
 
+  /** M350: every member's own uploaded photo, by contact id — the dashboard's filter, row picture and sheet. */
+  async ownPhotos(): Promise<Map<number, OwnPhoto>> {
+    const state = await this.load();
+    const found = new Map<number, OwnPhoto>();
+    for (const [id, pick] of Object.entries(state.picks)) if (pick.photo) found.set(Number(id), { url: this.photoUrl(pick.photo), ...photoTime(pick) });
+    return found;
+  }
+
+  /** M350: the picture an account wears, for its dashboard sheet: his own photo with its date, or the club's face he shows with. */
+  async sheet(contactId: number, phone: string, name: string): Promise<{ url: string; source: PictureSource; own: OwnPhoto | null }> {
+    const state = await this.load();
+    const pick = state.picks[String(contactId)];
+    const shown = this.resolve(pick, contactId, countryOfPhone(phone), name);
+    return { url: shown.url, source: shown.source, own: pick?.photo ? { url: this.photoUrl(pick.photo), ...photoTime(pick) } : null };
+  }
+
   async mine(contactId: number, phone: string, name: string): Promise<MyPicture> {
     const country = countryOfPhone(phone);
     const state = await this.load();
@@ -135,7 +168,7 @@ export class AvatarService {
     await this.deps.store.put(`avatars/${file}`, picture, 'image/webp');
     const old = await this.mutate((state) => {
       const previous = state.picks[String(contactId)];
-      state.picks[String(contactId)] = { photo: file, ...(previous?.avatar ? { avatar: previous.avatar } : {}), ...(previous?.woman === undefined ? {} : { woman: previous.woman }), at: new Date(now).toISOString() };
+      state.picks[String(contactId)] = { photo: file, photoAt: new Date(now).toISOString(), ...(previous?.avatar ? { avatar: previous.avatar } : {}), ...(previous?.woman === undefined ? {} : { woman: previous.woman }), at: new Date(now).toISOString() };
       return previous?.photo ?? '';
     });
     if (old) await this.deps.store.remove(`avatars/${old}`).catch(() => undefined);
@@ -147,7 +180,10 @@ export class AvatarService {
       const pick = state.picks[String(contactId)];
       const previous = pick?.photo ?? '';
       if (forget || (pick && !pick.avatar && pick.woman === undefined)) delete state.picks[String(contactId)];
-      else if (pick) delete pick.photo;
+      else if (pick) {
+        delete pick.photo;
+        delete pick.photoAt;
+      }
       return previous;
     });
     if (old) await this.deps.store.remove(`avatars/${old}`).catch(() => undefined);
@@ -161,7 +197,9 @@ export class AvatarService {
   async setKind(contactId: number, woman: boolean, now = Date.now()): Promise<void> {
     await this.mutate((state) => {
       const pick = state.picks[String(contactId)];
-      state.picks[String(contactId)] = { ...(pick?.photo ? { photo: pick.photo } : {}), ...(pick?.avatar && isWomanAvatar(pick.avatar) === woman ? { avatar: pick.avatar } : {}), woman, at: new Date(now).toISOString() };
+      // M350: the photo keeps its upload time — an older upload's `at` is still exact here, so it is written down before `at` moves.
+      const uploadedAt = pick?.photo ? photoTime(pick).at : null;
+      state.picks[String(contactId)] = { ...(pick?.photo ? { photo: pick.photo, ...(uploadedAt ? { photoAt: uploadedAt } : {}) } : {}), ...(pick?.avatar && isWomanAvatar(pick.avatar) === woman ? { avatar: pick.avatar } : {}), woman, at: new Date(now).toISOString() };
     });
   }
 
