@@ -194,6 +194,9 @@ export type QuickStartResult = PhoneStepResult & ({ kind: 'signin' } | { kind: '
 /** The code screen of a sign-in that stopped at the WhatsApp code (login and the Apple/Google buttons). */
 export function phoneStepPath(step: PhoneStepResult): string {
   const params: Record<string, string> = { stepToken: step.stepToken, via: step.via, phone: step.phone, email: step.email, seconds: String(step.seconds), resendAfter: String(step.resendAfter) };
+  // M343: the ready WhatsApp message travels with the step, or the code screen could not offer it.
+  if (step.sent === false) params.sent = '0';
+  if (step.reply) Object.assign(params, { replyTo: step.reply.to, replyText: step.reply.text, replyCode: step.reply.code });
   const query = Object.entries(params).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
   return `/auth/phone?${query}`;
 }

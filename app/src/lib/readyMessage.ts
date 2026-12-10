@@ -19,7 +19,10 @@ const ASK_EVERY_MS = 4_000;
  * `finish` gets the word that now stands for the code; it runs once per proven step, and again only if it threw.
  */
 export function useReadyMessage(step: PhoneStepResult | null, finish: (word: string) => Promise<void>) {
-  const reply = step?.reply ?? null;
+  // Plain values, not the `reply` object: a screen that rebuilds its step on every render must not restart the clocks.
+  const to = step?.reply?.to ?? null;
+  const text = step?.reply?.text ?? '';
+  const word = step?.reply?.code ?? '';
   const token = step?.stepToken ?? null;
   // Each fact is kept with the step it belongs to, so a new step (a resend, another number) starts clean.
   const [failedFor, setFailedFor] = useState<string | null>(null);
@@ -28,15 +31,15 @@ export function useReadyMessage(step: PhoneStepResult | null, finish: (word: str
   const [cannotOpen, setCannotOpen] = useState(false);
 
   useEffect(() => {
-    if (!reply || !token) return;
+    if (!to || !token) return;
     const id = setTimeout(() => setLateFor(token), OFFER_AFTER_MS);
     return () => clearTimeout(id);
-  }, [reply, token]);
+  }, [to, token]);
 
-  const onProven = useEffectEvent((word: string) => finish(word));
+  const onProven = useEffectEvent((proven: string) => finish(proven));
 
   useEffect(() => {
-    if (!reply || !token) return;
+    if (!to || !word || !token) return;
     let alive = true;
     let working = false;
     let over = false;
@@ -50,7 +53,7 @@ export function useReadyMessage(step: PhoneStepResult | null, finish: (word: str
         if (state === 'gone') over = true;
         if (state === 'proven') {
           // A throw (the network, mostly) leaves the step proven on the server: the next round finishes it.
-          await onProven(reply.code);
+          await onProven(word);
           over = true;
         }
       } catch {
@@ -68,13 +71,13 @@ export function useReadyMessage(step: PhoneStepResult | null, finish: (word: str
       clearInterval(id);
       back.remove();
     };
-  }, [reply, token]);
+  }, [to, word, token]);
 
   const open = async () => {
-    if (!reply || !token) return;
+    if (!to || !token) return;
     setCannotOpen(false);
     try {
-      await Linking.openURL(`https://wa.me/${reply.to}?text=${encodeURIComponent(reply.text)}`);
+      await Linking.openURL(`https://wa.me/${to}?text=${encodeURIComponent(text)}`);
       setOpenedFor(token);
     } catch {
       setCannotOpen(true);
@@ -84,11 +87,11 @@ export function useReadyMessage(step: PhoneStepResult | null, finish: (word: str
   const failed = token !== null && failedFor === token;
   return {
     /** The server offers this road for the step. */
-    available: reply !== null,
+    available: to !== null,
     /** Meta reported the code undelivered (or refused the send: `step.sent === false`). */
     failed,
     /** Time to draw the button: the code is late or did not arrive. */
-    offered: reply !== null && (failed || step?.sent === false || lateFor === token),
+    offered: to !== null && (failed || step?.sent === false || lateFor === token),
     /** The member went to WhatsApp for this step; the screen waits for his message. */
     opened: token !== null && openedFor === token,
     cannotOpen,

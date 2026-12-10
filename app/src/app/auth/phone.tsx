@@ -18,7 +18,7 @@ import { colors, spacing, typography } from '@/theme/tokens';
  * M259: `flow=code` — this code IS the sign-in (no password came before it).
  * M272: `flow=signup` — the number has no account: the code proves it, then the short form shows here.
  */
-type Params = { stepToken?: string; via?: string; phone?: string; email?: string; seconds?: string; resendAfter?: string; flow?: string; number?: string; country?: string; needsEmail?: string; signupToken?: string; provider?: string; name?: string };
+type Params = { stepToken?: string; via?: string; phone?: string; email?: string; seconds?: string; resendAfter?: string; sent?: string; replyTo?: string; replyText?: string; replyCode?: string; flow?: string; number?: string; country?: string; needsEmail?: string; signupToken?: string; provider?: string; name?: string };
 
 /**
  * M203 (owner, 2026-11-06): after a sign-out, every new sign-in ends here, Apple and Google included. The session
@@ -42,6 +42,9 @@ export default function PhoneCodeScreen() {
     email: params.email ?? '',
     seconds: Number(params.seconds) || 600,
     resendAfter: Number(params.resendAfter) || 60,
+    // M343: the ready WhatsApp message of this step (`phoneStepPath` carries it).
+    ...(params.sent === '0' ? { sent: false } : {}),
+    ...(params.replyTo && params.replyText && params.replyCode ? { reply: { to: params.replyTo, text: params.replyText, code: params.replyCode } } : {}),
   };
 
   const submit = async (code: string) => {
