@@ -56,7 +56,7 @@ export function MeetupsBlock({ block, ctaLabel }: { block: { title: string; subt
  * surface with the gold wash: the mark is a faint icon in the top row (in the flow, never under the title), there is
  * no dark scrim, and the texts take themed colours (the on-photo colours are for a photo's dark ground only).
  */
-function MiniMeetup({ meetup, onPress }: { meetup: Meetup; onPress: () => void }) {
+export function MiniMeetup({ meetup, onPress }: { meetup: Meetup; onPress: () => void }) {
   const youtubeId = youtubeIdOf(meetup.videoUrl);
   const plain = !youtubeId;
   return (

@@ -119,7 +119,8 @@ export class ChecklistService {
 
     const wanted = new Set(steps.map((step) => step.key));
     const [interests, booking, advisor] = await Promise.all([
-      wanted.has('interests') ? this.deps.interests.mine(me.id).then((prefs) => prefs !== null) : false,
+      // Picked once is picked: the saved prefs of «اهتماماتي», or the interests the hub keeps from sign-up / the gate.
+      wanted.has('interests') ? me.hubInterests === true || this.deps.interests.mine(me.id).then((prefs) => prefs !== null) : false,
       wanted.has('booking') ? this.hasBooking(me.id) : false,
       wanted.has('advisor') ? this.usedAdvisor(session, state) : false,
     ]);

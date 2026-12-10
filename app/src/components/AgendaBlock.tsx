@@ -2,8 +2,11 @@ import { useRouter, type Href } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cardImageOf, useAgenda, type AgendaEvent } from '@/api/agenda';
+import { meetupsFor, useMeetupsContent, type PortalKey } from '@/api/content';
 import { CountdownPlate, EventDateBadge } from '@/app/agenda/index';
+import { useAuth } from '@/auth/AuthProvider';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
+import { MiniMeetup } from '@/components/MeetupsBlock';
 import { SectionHeader } from '@/components/SectionHeader';
 import { isWatchable, WatchRibbon } from '@/components/WatchRibbon';
 import { t } from '@/i18n';
@@ -21,16 +24,22 @@ const CARD_MIN_HEIGHT = 216;
 /**
  * M41 (renamed «أحدث الفعاليات», M77): the events as a strip on the home — the upcoming ones first,
  * then (M167, owner) the finished ones unlit with «انتهت», so a swipe shows what ran before.
- * Renders nothing while the agenda is empty.
+ * Owner, 2026-12-10 («في احدث الفعاليات حط كل الملتقيات… ضيفها كلها»): the club's meetups stand in the strip too —
+ * all of them, in the member's own order, after the upcoming events and before the finished ones — so the strip is
+ * never one unlit card. The «ملتقيات النادي» strip lower on the home stays as it is (his answer: «ضيف وسيب القديم»).
+ * Renders nothing while the agenda and the meetups are both empty.
  */
 export function AgendaBlock({ ctaLabel }: { ctaLabel?: string } = {}) {
   const router = useRouter();
   const agenda = useAgenda();
+  const { status, me } = useAuth();
+  const meetupsContent = useMeetupsContent();
   const all = agenda.data?.events ?? [];
-  const upcoming = all.filter((event) => !event.past);
-  const finished = all.filter((event) => event.past);
-  const events = [...upcoming.slice(0, 6), ...finished.slice(0, 4)];
-  if (events.length === 0) return null;
+  const upcoming = all.filter((event) => !event.past).slice(0, 6);
+  const finished = all.filter((event) => event.past).slice(0, 4);
+  const personaKey: PortalKey | 'guest' = status === 'signedIn' && me ? me.persona || 'neutral' : 'guest';
+  const { meetups } = meetupsFor(meetupsContent.data, personaKey);
+  if (upcoming.length + finished.length + meetups.length === 0) return null;
 
   // M96 (owner): the countdown lives ON the nearest event's own card (Riyadh clock; no time = midnight).
   const nearest = upcoming[0];
@@ -46,14 +55,24 @@ export function AgendaBlock({ ctaLabel }: { ctaLabel?: string } = {}) {
         snapToInterval={CARD_WIDTH + spacing.sm}
         decelerationRate="fast"
       >
-        {events.map((event, index) => (
+        {upcoming.map((event, index) => (
           <FadeInView key={event.id} delay={entranceDelay(index, 70)}>
             <MiniEvent
               event={event}
-              nearest={index === 0 && !event.past}
-              countdownMs={index === 0 && !event.past && Number.isFinite(targetMs) ? targetMs : undefined}
+              nearest={index === 0}
+              countdownMs={index === 0 && Number.isFinite(targetMs) ? targetMs : undefined}
               onPress={() => router.push(`/agenda/${event.id}` as Href)}
             />
+          </FadeInView>
+        ))}
+        {meetups.map((meetup, index) => (
+          <FadeInView key={`meetup-${meetup.key}`} delay={entranceDelay(upcoming.length + index, 70)}>
+            <MiniMeetup meetup={meetup} onPress={() => router.push(`/meetup/${meetup.key}` as Href)} />
+          </FadeInView>
+        ))}
+        {finished.map((event, index) => (
+          <FadeInView key={event.id} delay={entranceDelay(upcoming.length + meetups.length + index, 70)}>
+            <MiniEvent event={event} nearest={false} onPress={() => router.push(`/agenda/${event.id}` as Href)} />
           </FadeInView>
         ))}
       </ScrollView>

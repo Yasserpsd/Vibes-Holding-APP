@@ -4,7 +4,8 @@ import { AppState, Linking } from 'react-native';
 import { authApi, type PhoneStepResult } from '@/api/auth';
 
 /** How long the code may take before the screen offers the other road. Most codes are typed well inside it. */
-const OFFER_AFTER_MS = 20_000;
+// Owner, 2026-12-10: «خلي زرار واتس اب يظهر بعد 15 ثانية لو ما دخلت الكود».
+const OFFER_AFTER_MS = 15_000;
 const ASK_EVERY_MS = 4_000;
 
 /**

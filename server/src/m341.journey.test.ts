@@ -185,6 +185,16 @@ test('m341 checklist: paid members only, every step ticked by the server from a 
   assert.deepEqual(stats.steps, { profile: 1, interests: 1, booking: 1, advisor: 1 });
 });
 
+test('m341 checklist: interests picked at sign-up or in the gate (kept by the hub) tick the step without a second pick', async () => {
+  const member = await account(true);
+  assert.ok(!doneKeys(await card(member)).includes('interests'));
+  // The completion gate's road: the labels go to the hub, nothing is saved through `/api/me/interests`.
+  const gate = await send('PATCH', '/api/me', { interests: ['invest', 'tech'] }, member.token);
+  assert.equal(gate.statusCode, 200, gate.body);
+  assert.equal((await get('/api/interests', member.token)).json().saved, false, 'the saved prefs stay empty');
+  assert.ok(doneKeys(await card(member)).includes('interests'), 'the step is done from the hub fact alone');
+});
+
 test('m341 checklist: hidden for good, gone after the window, and an old advisor conversation counts', async () => {
   const hider = await account(true);
   assert.ok(await card(hider));

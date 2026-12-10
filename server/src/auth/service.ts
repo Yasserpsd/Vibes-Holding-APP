@@ -100,6 +100,12 @@ export type Me = {
    * reports them (2.21.3+), so an older hub never blocks a member for a field it cannot show.
    */
   profileMissing: ProfileMissing[];
+  /**
+   * The hub holds interests this member picked at sign-up or in the completion gate (labels; hub 2.21.3+).
+   * They are NOT the saved prefs of «اهتماماتي» (`InterestsService`), but the member did pick them — the
+   * steps card must not ask him again (owner, 2026-12-10: «ظهرلي اكمل اهتماماتي وانا اصلا مكملها»).
+   */
+  hubInterests?: boolean;
   /** M203: the current number received a WhatsApp code; null on a hub older than 2.27.0. */
   phoneVerified: boolean | null;
   /** M206: no membership and no invite code yet, so the profile form may still take one. */
@@ -395,6 +401,7 @@ export function toMe(contact: HubContact): Me {
     membership: membershipOf(contact),
     cardNumber: membershipNumber({ id: contact.id, persona: persona?.key ?? '' }),
     profileMissing: profileMissingOf(contact),
+    hubInterests: Boolean(contact.interests?.trim()),
     phoneVerified: contact.phone_verified === undefined ? null : contact.phone_verified === 1,
   };
 }
