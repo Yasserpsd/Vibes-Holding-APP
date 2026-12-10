@@ -132,6 +132,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_CALENDAR',
       'android.permission.WRITE_CALENDAR',
+      // expo-screen-capture asks for this for its screenshot LISTENER on Android 13; the app only blocks capture and
+      // never listens. DETECT_SCREEN_CAPTURE must STAY: on Android 14+ the module registers its observer at launch
+      // and the app dies without it (seen on the emulator, 2026-12-10). It is a normal permission, no prompt.
+      'android.permission.READ_MEDIA_IMAGES',
     ],
     ...(GOOGLE_SERVICES ? { googleServicesFile: GOOGLE_SERVICES } : {}),
   },
@@ -202,6 +206,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     './plugins/withAndroidNoBackup',
     // Portrait stays, but as an optional hardware feature (Play's availability notice of 2026-11-19). Native: next build.
     './plugins/withAndroidPortraitOptional',
+    // Privacy: no picture of the last screen in Android's recent-apps list (Android 13+). Native: the 1.5.0 build.
+    './plugins/withAndroidRecentsCover',
     [
       'expo-tracking-transparency',
       { userTrackingPermission: 'This permission lets us learn which ad introduced you to Investors Club and improve our ads. We never sell your data or share it beyond this purpose.' },

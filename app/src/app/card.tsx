@@ -24,6 +24,7 @@ import { VoiceFill } from '@/components/VoiceFill';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { formatArabicDate } from '@/lib/format';
+import { useScreenShield } from '@/lib/screenShield';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
 
@@ -53,6 +54,8 @@ const LRM = '‎';
 export default function CardScreen() {
   const { me, status } = useAuth();
   const router = useRouter();
+  // The membership card (number + QR): no screenshot, no recording.
+  useScreenShield('membership-card');
   // M38: the countdown counts itself up, and a light band sweeps the gold now and then.
   const daysShown = useCountUp(me?.membership.daysLeft ?? 0);
   const [cardSize, setCardSize] = useState<{ width: number; height: number } | null>(null);

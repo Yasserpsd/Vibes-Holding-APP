@@ -21,6 +21,7 @@ import { trackProjectUnlock } from '@/lib/adsAttribution';
 import { formatNumber } from '@/lib/format';
 import type { IoniconName } from '@/lib/icons';
 import { openLink } from '@/lib/openLink';
+import { useScreenShield } from '@/lib/screenShield';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
@@ -216,6 +217,8 @@ function BalanceRow({ balance }: { balance: ProjectsBalance }) {
 
 function ContactList({ contact, projectTitle }: { contact: ProjectContact; projectTitle: string }) {
   const router = useRouter();
+  // The founder's contact data is on screen: no screenshot, no recording.
+  useScreenShield('project-contact');
   const empty = !contact.whatsapp && !contact.email && !contact.website && !contact.pitchUrl;
   if (empty) return <Text style={styles.hint}>{t('unlock.empty')}</Text>;
   const greeting = t('unlock.greeting', { title: projectTitle });

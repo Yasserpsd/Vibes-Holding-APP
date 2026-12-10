@@ -10,6 +10,7 @@ import { Notice } from '@/components/Notice';
 import { t } from '@/i18n';
 import { openLink } from '@/lib/openLink';
 import { loadWebView } from '@/lib/player';
+import { useScreenShield } from '@/lib/screenShield';
 import { themedStyles } from '@/theme/styles';
 import { colors, spacing, typography } from '@/theme/tokens';
 
@@ -78,6 +79,8 @@ async function downloadDeck(url: string): Promise<{ uri: string; pdf: boolean }>
 
 export default function DeckScreen() {
   const router = useRouter();
+  // A founder's pitch deck: no screenshot, no recording.
+  useScreenShield('pitch-deck');
   const insets = useSafeAreaInsets();
   const { url: rawUrl, title } = useLocalSearchParams<{ url: string; title?: string }>();
   // A deep link can carry anything: only a real web link is ever downloaded or handed to the browser.

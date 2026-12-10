@@ -50,10 +50,13 @@ import { syncStrings } from '@/i18n/remote';
 import { installNotificationHandler } from '@/lib/notifications';
 import { persistQueryCache, restoreQueryCache } from '@/lib/queryCache';
 import { memberMayBeTyping, reloadApp } from '@/lib/reloadApp';
+import { coverAppSwitcher } from '@/lib/screenShield';
 import { loadTheme } from '@/theme/theme';
 import { colors, fonts, getThemeName, typography } from '@/theme/tokens';
 
 installNotificationHandler();
+// iPhone: the app is blurred in the app switcher (binary 1.5.0 on; a no-op before it).
+coverAppSwitcher();
 // A rejection here (no activity yet) must never surface as an unhandled promise at launch.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
