@@ -120,7 +120,8 @@ export class WorkshopAdService {
       date: event.date,
       dates: event.dates?.length ? event.dates : [event.date],
       time: event.time,
-      imageUrl: event.imageUrl || event.coverUrl || null,
+      // M351: the English ad shows the event's English picture where the owner gave one.
+      imageUrl: (lang === 'en' && (event.imageUrlEn || event.coverUrlEn)) || event.imageUrl || event.coverUrl || null,
       feeSar: event.feeSar,
       originalFeeSar: event.originalFeeSar && event.originalFeeSar > event.feeSar ? event.originalFeeSar : 0,
       memberFeeSar: event.memberFeeSar ?? 0,

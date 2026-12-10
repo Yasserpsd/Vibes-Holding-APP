@@ -46,6 +46,27 @@ function ValueRow({ item, onSaved }: { item: ContentValue; onSaved: () => void }
   const [draft, setDraft] = useState(shown(item, item.value));
   const [busy, setBusy] = useState(false);
   const changed = item.seedValue !== null && item.value !== item.seedValue;
+  // M351: a video value has an English version of its own; empty = English readers get the Arabic video.
+  const shownEn = (value: string): string => (item.kind === 'youtube' && value ? `https://youtu.be/${value}` : value);
+  const [savedEn, setSavedEn] = useState(shownEn(item.en ?? ''));
+  const [draftEn, setDraftEn] = useState(savedEn);
+
+  const submitEn = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const saved = await api.saveContentValue({ block: item.block, path: item.path, value: draftEn.trim(), lang: 'en' });
+      const next = shownEn(saved.en ?? '');
+      notify('ok', next ? 'تم حفظ الفيديو الإنجليزي. يظهر لقرّاء الإنجليزية خلال ثوانٍ.' : 'تم الحفظ. يُعرض الفيديو العربي نفسه لقرّاء الإنجليزية.');
+      setSavedEn(next);
+      setDraftEn(next);
+      onSaved();
+    } catch (failure) {
+      notify('error', messageOf(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async (value: number | string | boolean | null) => {
     setBusy(true);
@@ -102,6 +123,16 @@ function ValueRow({ item, onSaved }: { item: ContentValue; onSaved: () => void }
           </form>
         )}
         {item.kind === 'youtube' ? <p className="muted hint">الصق رابط الفيديو من يوتيوب ثم احفظ: يظهر الفيديو أعلى صفحة النموذج في التطبيق مكان الصورة، وفي صفحة الخدمة التي تفتح هذا النموذج. لإزالة الفيديو وإعادة الصورة امسح الحقل ثم احفظ.</p> : null}
+        {item.en !== undefined ? (
+          <div className="value-en">
+            <span className="value-en-title">النسخة الإنجليزية من الفيديو <span className="cover-tag">اختيارية</span></span>
+            <form className="value-form" onSubmit={(event) => void submitEn(event)}>
+              <input value={draftEn} onChange={(event) => setDraftEn(event.target.value)} inputMode="url" dir="ltr" placeholder={shown(item, item.value) || 'https://youtu.be/…'} aria-label="النسخة الإنجليزية من الفيديو" />
+              <button type="submit" className="primary" disabled={busy || draftEn.trim() === savedEn}>حفظ</button>
+            </form>
+            <p className="muted hint">إن تُرك فارغًا يُعرض الفيديو العربي نفسه لقرّاء الإنجليزية.</p>
+          </div>
+        ) : null}
         {changed ? (
           <button type="button" className="link" disabled={busy} onClick={() => void save(null)}>
             رجوع للقيمة الأصلية ({typeof item.seedValue === 'boolean' ? (item.seedValue ? 'مفعّل' : 'موقوف') : typeof item.seedValue === 'number' ? formatNumber(item.seedValue) : shown(item, item.seedValue ?? '')})

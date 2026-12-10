@@ -339,7 +339,7 @@ export type AnalyticsResult = {
 
 /** M33 «القيم والأسعار» (mirrors server/src/content/values.ts). */
 export type ValueKind = 'number' | 'url' | 'phone' | 'switch' | 'youtube';
-export type ContentValue = { block: string; path: string; kind: ValueKind; value: number | string | boolean; seedValue: number | string | boolean | null; edit: { by: string; at: string } | null };
+export type ContentValue = { block: string; path: string; kind: ValueKind; value: number | string | boolean; seedValue: number | string | boolean | null; edit: { by: string; at: string } | null; /** M351: only on a video value — its English version, '' = the Arabic video is shown to English readers. */ en?: string };
 export type ContentValues = { blocks: { key: string; label: string; count: number }[]; items: ContentValue[]; edited: number };
 
 /** M34 «الأخبار» (mirrors server/src/news): one source with its last-poll health. */

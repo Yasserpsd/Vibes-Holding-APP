@@ -324,6 +324,12 @@ button.tile:hover { border-color: var(--gold-line); }
 .square-side p { margin: 0; }
 .square-auto { position: relative; border: 0; padding: 0; background: transparent; width: 100%; height: 100%; cursor: pointer; }
 .square-auto img { opacity: 0.55; }
+/* M351: the English side of a tool — its words, then its own pictures (the Arabic one dimmed while empty) and video. */
+.en-media { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.en-pic { flex: 0 1 320px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.en-pic.square { flex: 0 1 200px; }
+.en-pic p, .en-video p { margin: 0; }
+.en-video { display: grid; gap: 8px; }
 .square-auto span { position: absolute; inset-inline: 8px; bottom: 8px; padding: 4px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.72); color: var(--gold-bright); font-size: 0.75rem; text-align: center; }
 .phone-preview { position: sticky; top: 16px; display: grid; gap: 8px; }
 .phone-preview > .muted { margin: 0; text-align: center; font-size: 0.85rem; }
@@ -493,6 +499,11 @@ progress::-moz-progress-bar { background: var(--gold); }
 .value-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; max-inline-size: 460px; }
 .value-form input { font-variant-numeric: tabular-nums; }
 .value-row .link { justify-self: start; }
+/* M351: the English version of a video value, under the Arabic one. */
+.value-en { display: grid; gap: 6px; padding-block-start: 8px; border-block-start: 1px dashed var(--line); }
+.value-en p { margin: 0; }
+.value-en-title { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; font-weight: 600; }
+label > .hint { font-weight: 400; }
 .row.start { justify-content: flex-start; }
 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }

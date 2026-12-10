@@ -30,6 +30,10 @@ export function Images() {
   const taps = useLoad(() => api.bannerTaps(Number(tapsRange)), [tapsRange, state.data]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const fileRefs = useRef(new Map<string, HTMLInputElement>());
+  // M351 (owner: «ارفع صورة عربي وصورة انجليزي»): every slot takes an English picture. A lettered slot shows its
+  // English row at once; a photograph shows it once it has one or the owner asks for it, so the page stays short.
+  const [openEnglish, setOpenEnglish] = useState<ReadonlySet<string>>(new Set());
+  const showsEnglish = (slot: ImageSlot) => slot.bilingual || Boolean(slot.urlEn) || openEnglish.has(slot.key);
 
   function fail(failure: unknown) {
     if (sessionOver(failure)) signOut();
@@ -88,11 +92,15 @@ export function Images() {
     const busy = `${lang}:${slot.key}`;
     return (
       <div className="row-actions" style={{ alignItems: 'center', gap: 12 }}>
-        {slot.bilingual ? <span className="muted hint" style={{ minWidth: 92 }}>{lang === 'en' ? 'النسخة الإنجليزية' : 'النسخة العربية'}</span> : null}
+        {showsEnglish(slot) ? <span className="muted hint" style={{ minWidth: 92 }}>{lang === 'en' ? 'النسخة الإنجليزية' : 'النسخة العربية'}</span> : null}
         {url ? (
           <img src={url} alt="" style={{ width: 120, height: 68, objectFit: 'cover', borderRadius: 8 }} referrerPolicy="no-referrer" />
         ) : (
-          <span className="muted hint">{lang === 'en' ? 'تظهر الصورة العربية نفسها' : 'بدون صورة بعد'}</span>
+          <>
+            {/* M351: the Arabic picture dimmed — what the English app shows while this one is empty. */}
+            {lang === 'en' && slot.url ? <img src={slot.url} alt="" style={{ width: 120, height: 68, objectFit: 'cover', borderRadius: 8, opacity: 0.45 }} referrerPolicy="no-referrer" /> : null}
+            <span className="muted hint">{lang === 'en' ? 'إن تُركت فارغة تظهر الصورة العربية نفسها' : 'بدون صورة بعد'}</span>
+          </>
         )}
         <input
           ref={(element) => {
@@ -117,7 +125,7 @@ export function Images() {
     <div className="stack">
       <SectionHead
         title="صور التطبيق"
-        hint="صورك الحقيقية موظفة في مكانها: بنرات الرئيسية المتحركة، صور العضوية، معرض المقر، وصور كل خدمة. الصورة التي عليها كتابة لها خانة ثانية للنسخة الإنجليزية."
+        hint="صورك الحقيقية موظفة في مكانها: بنرات الرئيسية المتحركة، صور العضوية، معرض المقر، وصور كل خدمة. لكل صورة نسخة إنجليزية اختيارية: إن تُركت فارغة تظهر الصورة العربية نفسها."
         onReload={state.reload}
         busy={state.loading}
       />
@@ -143,7 +151,13 @@ export function Images() {
                           {slot.key.startsWith(HOME_SLIDE) && (slot.url || slot.urlEn) && taps.data ? <span className="pill gold num">{`النقرات: ${formatNumber(taps.data.taps[slot.key] ?? 0)}`}</span> : null}
                         </div>
                         {picture(slot, 'ar')}
-                        {slot.bilingual ? picture(slot, 'en') : null}
+                        {showsEnglish(slot) ? (
+                          picture(slot, 'en')
+                        ) : (
+                          <button type="button" className="link" onClick={() => setOpenEnglish((current) => new Set(current).add(slot.key))}>
+                            إضافة نسخة إنجليزية
+                          </button>
+                        )}
                       </div>
                     </li>
                   ))}

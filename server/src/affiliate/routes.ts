@@ -79,6 +79,12 @@ const configSchema = z
       .trim()
       .max(300)
       .refine((value) => value === '' || parseYoutubeId(value) !== null, 'الصق رابط الفيديو من يوتيوب، أو اترك الحقل فارغًا لإزالة الفيديو'),
+    // M351: the English version of the same video; empty = the Arabic one is shown to English readers.
+    guideVideoEn: z
+      .string()
+      .trim()
+      .max(300)
+      .refine((value) => value === '' || parseYoutubeId(value) !== null, 'الصق رابط الفيديو الإنجليزي من يوتيوب، أو اترك الحقل فارغًا لعرض الفيديو العربي'),
     shareText: z.string().trim().min(10, 'اكتب نص المشاركة').max(1000),
     heardOptions: z.array(z.string().trim().min(1).max(60)).min(2).max(30),
     heardOptionsEn: z.array(z.string().trim().max(80)).max(30),
@@ -134,7 +140,11 @@ export const affiliateRoutes: FastifyPluginAsync<AffiliateRoutesOptions> = async
   // M348 (owner, 2026-12-10: «اللي يدخل علي ممثلي نادي المستثمرين خليه يشوف الفيديو ده… للكل سواء عضو او غير عضو»):
   // the page's guide video, readable without an account — the overview below needs a session, and a visitor must see
   // the video too. The same for everyone, nothing about the caller; `null` = the owner removed it.
-  app.get('/api/affiliate/guide', async () => ({ video: (await service.config()).guideVideo || null }));
+  // M351: an English app (`x-app-lang`) gets the English video where the owner gave one, else the Arabic.
+  app.get('/api/affiliate/guide', async (request) => {
+    const config = await service.config();
+    return { video: (langOf(request) === 'en' && config.guideVideoEn) || config.guideVideo || null };
+  });
 
   app.get(
     '/api/affiliate',

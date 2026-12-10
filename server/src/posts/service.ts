@@ -130,6 +130,14 @@ export const postInputSchema = z
     linkTo: z.enum(POST_LINK_TARGETS).nullish(),
     /** M43: the dashboard's own English wording; absent or empty = the automatic translation stands. */
     english: z.object({ title: z.string().trim().max(140).default(''), body: z.string().trim().max(6000).default('') }).nullish(),
+    /**
+     * M351 (owner, 2026-12-10: «ارفع صورة عربي وصورة انجليزي… وفيديو عربي وفيديو انجليزي»): the English reader's own
+     * cover, square picture and video. Absent = an edit keeps what the post has (a dashboard tab opened before this);
+     * null or all empty = none, and the English reader sees the Arabic media.
+     */
+    englishMedia: z
+      .object({ cover: httpUrl.nullish(), square: httpUrl.nullish(), video: z.string().trim().max(300).nullish(), videoFile: z.object({ url: httpUrl, poster: httpUrl.nullish() }).nullish() })
+      .nullish(),
   })
   .refine((input) => input.kind !== 'event' || Boolean(input.event), 'اكتب موعد الفعالية')
   .refine((input) => input.kind !== 'poll' || Boolean(input.poll), 'اكتب خيارات الاستفتاء');
@@ -183,7 +191,26 @@ export type Post = {
   en?: PostEnglish | null;
   /** False once the owner edited the English himself: automatic retranslation then stops. */
   enAuto?: boolean;
+  /** M351: the English reader's own media; absent, null or an empty part = the Arabic one is shown (`localMedia`). */
+  enMedia?: PostEnglishMedia | null;
 };
+
+/** M351: the English twin of a post's cover, square picture and video (a YouTube id and / or an uploaded file). */
+export type PostEnglishMedia = { cover: string | null; square: string | null; youtubeId: string | null; video: { url: string; poster: string | null } | null };
+
+/**
+ * M351: the media a reader of one language sees, in the keys the app already reads. Arabic = the post's own. English =
+ * each English part where the owner gave one, else the Arabic: the cover by itself; the square too, except that an
+ * English cover without an English square is cropped by the tile itself (an Arabic-lettered square never sits on an
+ * English post); the video as a whole — one English video (link or file) replaces both Arabic ones.
+ */
+export function localMedia(post: Pick<Post, 'cover' | 'square' | 'youtubeId' | 'video' | 'enMedia'>, lang: 'ar' | 'en'): PostEnglishMedia {
+  const own: PostEnglishMedia = { cover: post.cover ?? null, square: post.square ?? null, youtubeId: post.youtubeId ?? null, video: post.video ?? null };
+  const en = lang === 'en' ? (post.enMedia ?? null) : null;
+  if (!en) return own;
+  const video = en.youtubeId || en.video ? { youtubeId: en.youtubeId ?? null, video: en.video ?? null } : { youtubeId: own.youtubeId, video: own.video };
+  return { cover: en.cover || own.cover, square: en.square || (en.cover ? null : own.square), ...video };
+}
 
 /** M180: `links`/`options` follow the post's link and poll-option order; `hash` = the Arabic they were written from. */
 export type PostEnglish = { title: string; body: string; place: string | null; links?: string[]; options?: string[]; hash?: string };
@@ -292,8 +319,11 @@ export function coverOf(post: Pick<Post, 'cover' | 'images'>): string | null {
 }
 
 /** Every media URL a post points at (images, uploaded video, poster), ours or not. */
-export function postMediaUrls(post: Pick<Post, 'cover' | 'square' | 'images' | 'video'>): string[] {
-  return [...(post.cover ? [post.cover] : []), ...(post.square ? [post.square] : []), ...post.images,...(post.video ? [post.video.url, ...(post.video.poster ? [post.video.poster] : [])] : [])];
+export function postMediaUrls(post: Pick<Post, 'cover' | 'square' | 'images' | 'video' | 'enMedia'>): string[] {
+  const en = post.enMedia ?? null;
+  // M351: the English twins are the post's files too (the orphan sweep keeps them).
+  const english = en ? [...(en.cover ? [en.cover] : []), ...(en.square ? [en.square] : []), ...(en.video ? [en.video.url, ...(en.video.poster ? [en.video.poster] : [])] : [])] : [];
+  return [...(post.cover ? [post.cover] : []), ...(post.square ? [post.square] : []), ...post.images,...(post.video ? [post.video.url, ...(post.video.poster ? [post.video.poster] : [])] : []), ...english];
 }
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -379,6 +409,20 @@ export class PostsService {
     return input.videoFile ? { url: input.videoFile.url, poster: input.videoFile.poster ?? null } : null;
   }
 
+  /**
+   * M351: the English media as stored. `undefined` = the input says nothing (an edit keeps what the post has); null =
+   * none of the four parts is filled.
+   */
+  private static englishMedia(input: PostInput): PostEnglishMedia | null | undefined {
+    const sent = input.englishMedia;
+    if (sent === undefined) return undefined;
+    if (!sent) return null;
+    const youtubeId = parseYoutubeId(sent.video);
+    if (sent.video && sent.video.trim() && !youtubeId) throw new InvalidVideoError('رابط الفيديو الإنجليزي يجب أن يكون من يوتيوب');
+    const media: PostEnglishMedia = { cover: sent.cover ?? null, square: sent.square ?? null, youtubeId, video: sent.videoFile ? { url: sent.videoFile.url, poster: sent.videoFile.poster ?? null } : null };
+    return media.cover || media.square || media.youtubeId || media.video ? media : null;
+  }
+
   async listAll(): Promise<Post[]> {
     return this.load();
   }
@@ -407,6 +451,7 @@ export class PostsService {
 
   async create(input: PostInput, author: string | null, now = new Date()): Promise<Post> {
     const youtubeId = PostsService.video(input);
+    const enMedia = PostsService.englishMedia(input) ?? null;
     const stamp = now.toISOString();
     const post: Post = {
       id: randomUUID(),
@@ -433,6 +478,7 @@ export class PostsService {
       audience: input.audience,
       notice: input.notice ?? null,
       linkTo: input.linkTo ?? null,
+      ...(enMedia ? { enMedia } : {}),
     };
     await this.mutate((posts) => void posts.push(post));
     return post;
@@ -441,9 +487,12 @@ export class PostsService {
   /** `seen` hears the status as it stood at the very write: the scheduler may have published the post a moment before. */
   async update(id: string, input: PostInput, now = new Date(), seen?: (status: Post['status']) => void): Promise<Post | null> {
     const youtubeId = PostsService.video(input);
+    const enMedia = PostsService.englishMedia(input);
     return this.mutate((posts) => {
       const post = posts.find((entry) => entry.id === id);
       if (!post) return null;
+      // M351: an edit that says nothing about the English media (a dashboard tab opened before it) keeps them.
+      if (enMedia !== undefined) post.enMedia = enMedia;
       // M293: a save that sets or cancels a schedule must not pull back a message that already went out.
       if (input.status === 'draft' && input.schedule !== undefined && post.status === 'published') throw new AlreadyPublishedError();
       seen?.(post.status);

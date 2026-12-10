@@ -22,7 +22,7 @@ import type { PostsEnglish } from './english.js';
 import type { PostsHubSync } from './hubSync.js';
 import type { PostOpens } from './opens.js';
 import type { PostsSchedule } from './schedule.js';
-import { AlreadyPublishedError, audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, reachesHonorary, InvalidVideoError, pollClosed, postInputSchema, postMediaUrls, schedulable, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
+import { AlreadyPublishedError, audienceFilter, audienceMemberIds, audienceOf, audienceSchema, canSee, fitsFilter, reachesHonorary, InvalidVideoError, localMedia, pollClosed, postInputSchema, postMediaUrls, schedulable, type AudienceFilter, type PaidState, type Post, type PostAudience, type PostInput, type PostsService, type PostViewer } from './service.js';
 
 export type PostsRoutesOptions = { /** M296: the accounts whose number is unproven on WhatsApp, and the notice that reminds them. */ unverified?: UnverifiedReminder; /** M293: publishes a scheduled message at its time; the sending itself is handed to it from here. */ schedule?: PostsSchedule; /** M243: who opened each message (the dashboard's read stats). */ opens?: PostOpens; service: PostsService; auth: AuthService; hub: HubClient; polls: PollsService; push: PushService; media: MediaService; hubSync: PostsHubSync; sync: SyncService; autoPush?: boolean; english?: PostsEnglish; /** M235: a message addressed to ONE member is also announced on his WhatsApp. */ tellMember?: (contactId: number, ref: string, /** M287 */ template?: string | null) => void; /** M236: a message for everyone (persona null) or one category is announced to every account that fits. */ tellAudience?: (uuid: string, /** M275: partners only */ partners: boolean, /** M310: or several groups */ persona: GroupSpec, ref: string, /** M273: only whoever paid / did not pay. */ paid?: PaidState | null, /** M287 */ template?: string | null) => void; /** M251: the WhatsApp delivery of one message's notice, for the dashboard. */ delivery?: (postId: string) => Promise<WaDelivery>; /** M342: what the dashboard's count before a send reads of WhatsApp — never a send. */ whatsappInfo?: Pick<WhatsappService, 'enabled' | 'toldToday' | 'standing'> & Partial<Pick<WhatsappService, 'notOnWhatsapp'>>; /** M269: the reminder's WhatsApp half — starts in the background and says at once whether it started, is held for the night, or WhatsApp is off. */ remind?: (input: { uuid: string; /** M275 */ partners: boolean; persona: GroupSpec; paid?: PaidState | null; members: number[]; done: ReadonlySet<number>; ref: string; /** M287 */ template?: string | null }) => 'started' | 'night' | 'off' };
 
@@ -68,7 +68,9 @@ const ALREADY_PUBLISHED = { error: { code: 'already_published', message: 'نُش
 
 /** What the app sees: no author, no draft fields. `audience` is only its type — the viewer labels «لك خصيصًا» / «لفئتك». */
 function publicPost(post: Post, lang: AppLang = 'ar') {
-  const { id, links, images, youtubeId, pinned, publishedAt } = post;
+  const { id, links, images, pinned, publishedAt } = post;
+  // M351: the reader's own cover, square picture and video — the English ones where the owner gave them, else the Arabic.
+  const { cover, square, youtubeId, video } = localMedia(post, lang);
   // M43: the English app reads the stored English (AI once, owner-editable); anything untranslated stays Arabic.
   const en = lang === 'en' ? (post.en ?? null) : null;
   const event = post.event ? { ...post.event, place: en?.place || post.event.place } : (post.event ?? null);
@@ -79,12 +81,12 @@ function publicPost(post: Post, lang: AppLang = 'ar') {
     links: en?.links ? links.map((link, index) => ({ ...link, label: en.links?.[index] || link.label })) : links,
     // M278: binaries before the cover read it as the first image, exactly as before; newer ones show `cover` on top
     // and skip it inside the content (`images` still starts with it).
-    images: post.cover ? [post.cover, ...images] : images,
-    cover: post.cover ?? null,
+    images: cover ? [cover, ...images] : images,
+    cover,
     // M349: the list tile's own 1:1 picture. A key of its own — never inside `images`, so older bundles see no change.
-    square: post.square ?? null,
+    square,
     youtubeId,
-    video: post.video ?? null,
+    video,
     pinned,
     publishedAt,
     kind: post.kind ?? 'post',
@@ -395,12 +397,16 @@ export const postsRoutes: FastifyPluginAsync<PostsRoutesOptions> = async (app, {
 
   /** Uploaded media must exist with the right kind; pasted image links pass as before. */
   const checkMedia = async (input: PostInput): Promise<void> => {
-    for (const url of [...(input.cover ? [input.cover] : []), ...(input.square ? [input.square] : []), ...input.images]) if (media.keyOf(url)) await media.check(url, 'image');
-    if (!input.videoFile) return;
-    await media.check(input.videoFile.url, 'video');
-    if (input.videoFile.poster) await media.check(input.videoFile.poster, 'image');
-    // M189: a Bunny video without an uploaded poster shows Bunny's own thumbnail.
-    else input.videoFile.poster = media.posterFor(input.videoFile.url);
+    // M351: the English twins pass the same checks as the Arabic media.
+    const english = input.englishMedia ?? null;
+    for (const url of [...(input.cover ? [input.cover] : []), ...(input.square ? [input.square] : []), ...(english?.cover ? [english.cover] : []), ...(english?.square ? [english.square] : []), ...input.images]) if (media.keyOf(url)) await media.check(url, 'image');
+    for (const file of [input.videoFile, english?.videoFile]) {
+      if (!file) continue;
+      await media.check(file.url, 'video');
+      if (file.poster) await media.check(file.poster, 'image');
+      // M189: a Bunny video without an uploaded poster shows Bunny's own thumbnail.
+      else file.poster = media.posterFor(file.url);
+    }
   };
 
   /** Removes the uploaded files a changed or deleted post no longer uses, unless another post still does. */

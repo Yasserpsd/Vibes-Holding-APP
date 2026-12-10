@@ -5,7 +5,7 @@ import { getMeetupsContent, type Meetup } from '../content/meetups.js';
 import { getServicesContent, publicServices, type PublicService } from '../content/services.js';
 import { fold } from '../directory/service.js';
 import type { AppLang } from '../lang.js';
-import { coverOf, type Post, type PostsService, type PostViewer } from '../posts/service.js';
+import { coverOf, localMedia, type Post, type PostsService, type PostViewer } from '../posts/service.js';
 import { localizeProject } from '../projectsBank/lang.js';
 import type { ProjectsService } from '../projectsBank/service.js';
 import { makeExcerpt } from '../projectsBank/text.js';
@@ -290,7 +290,7 @@ export class SearchService {
       const shown = lang === 'en' ? { title: en?.title || post.title, body: en?.body || post.body } : { title: post.title, body: post.body };
       return {
         doc: { title: wordsOf(post.title, en?.title), rest: wordsOf(post.body, en?.body, post.event?.place, en?.place) },
-        hit: (words) => ({ type: 'message', id: post.id, title: shown.title, text: excerptAround(shown.body, words), image: coverOf(post), date: post.publishedAt ?? null, tag: null }),
+        hit: (words) => ({ type: 'message', id: post.id, title: shown.title, text: excerptAround(shown.body, words), image: localMedia(post, lang).cover ?? coverOf(post), date: post.publishedAt ?? null, tag: null }),
       };
     });
   }

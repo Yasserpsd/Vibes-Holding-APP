@@ -315,7 +315,7 @@ export class HqService {
       lockedText: access === 'member' ? null : access === 'guest' ? content.guestText : content.memberOnlyText,
       days: bookableDays(content, now),
       times: slotTimes(content),
-      photos: await hqPhotos(this.deps.kv),
+      photos: await hqPhotos(this.deps.kv, lang),
     };
   }
 

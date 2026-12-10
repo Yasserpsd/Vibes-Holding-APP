@@ -73,6 +73,12 @@ export type AgendaEvent = {
   imageUrl?: string | null;
   /** M167: the square card image — the cards OUTSIDE the event page (home, agenda list, inbox) show it; absent = the hero. */
   coverUrl?: string | null;
+  /**
+   * M351 (owner, 2026-12-10: «ارفع صورة عربي وصورة انجليزي»): the English reader's own hero and card pictures; absent or
+   * null = the Arabic one is shown. An English hero without an English card picture stands on the cards too.
+   */
+  imageUrlEn?: string | null;
+  coverUrlEn?: string | null;
   mode: AgendaMode;
   /** The attendance fee for accounts WITHOUT an active membership; 0 = بدون رسوم للجميع. */
   feeSar: number;
@@ -287,6 +293,16 @@ export type AgendaTicket = {
 /** What this viewer pays for an event: the member price with an active membership, else the list fee. */
 export function feeFor(event: Pick<AgendaEvent, 'feeSar' | 'memberFeeSar'>, member: boolean): number {
   return member ? (event.memberFeeSar ?? 0) : event.feeSar;
+}
+
+/**
+ * M351: an event's hero and card pictures as one language reads them. English = the English one where the owner gave
+ * it, else the Arabic; an English hero with no English card picture leaves the card to the hero (`coverUrl: null`), so
+ * an Arabic-lettered square never sits on an English card.
+ */
+export function localPictures(event: Pick<AgendaEventInput, 'imageUrl' | 'coverUrl' | 'imageUrlEn' | 'coverUrlEn'>, lang: 'ar' | 'en'): { imageUrl: string | null; coverUrl: string | null } {
+  if (lang !== 'en' || (!event.imageUrlEn && !event.coverUrlEn)) return { imageUrl: event.imageUrl || null, coverUrl: event.coverUrl || null };
+  return { imageUrl: event.imageUrlEn || event.imageUrl || null, coverUrl: event.coverUrlEn || (event.imageUrlEn ? null : event.coverUrl || null) };
 }
 
 export class AgendaService {
@@ -509,8 +525,8 @@ export class AgendaService {
       waitlist: past ? null : seat.waitlist,
       mustPay: Boolean(me && myFeeSar > 0),
       onlineUrl: confirmedOnline && event.onlineUrl ? event.onlineUrl : null,
-      imageUrl: event.imageUrl || null,
-      coverUrl: event.coverUrl || null,
+      // M351: the English app reads the English pictures where the owner gave them, else the Arabic ones — in the same keys.
+      ...localPictures(event, lang),
       past,
       recordings: (event.recordings ?? []).map((recording) => ({ title: recording.title, ...(recording.image ? { image: recording.image } : {}) })),
       files: (event.files ?? []).map((file) => ({ title: file.title })),

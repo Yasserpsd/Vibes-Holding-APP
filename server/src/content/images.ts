@@ -167,8 +167,9 @@ export async function imageSlots(kv: KV): Promise<ImageSlot[]> {
 }
 
 /** M121: the premium opportunity card's photo, or null while the owner has not filled the slot. */
-export async function opportunityImage(kv: KV): Promise<string | null> {
-  const saved = await stored(kv);
+export async function opportunityImage(kv: KV, lang: AppLang = 'ar'): Promise<string | null> {
+  // M351: every slot has an English picture — this one is read in the asking app's language too.
+  const saved = seenIn(await stored(kv), lang);
   return saved[OPPORTUNITY_SLOT.key] ?? null;
 }
 
@@ -228,8 +229,9 @@ export async function saveImage(kv: KV, key: string, url: string | null, lang: A
 }
 
 /** The HQ gallery in slot order — only the filled slots. */
-export async function hqPhotos(kv: KV): Promise<string[]> {
-  const saved = await stored(kv);
+export async function hqPhotos(kv: KV, lang: AppLang = 'ar'): Promise<string[]> {
+  // M351: a gallery slot's English picture (where the owner gave one) stands in its place for the English app.
+  const saved = seenIn(await stored(kv), lang);
   return hqKeys()
     .map((key) => saved[key])
     .filter((url): url is string => Boolean(url));

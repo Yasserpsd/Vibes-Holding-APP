@@ -132,7 +132,7 @@ function AudienceReach({ audience }: { audience: PostAudience }) {
   return <p className="reach" aria-live="polite">{reach.members === null ? devices : `الحسابات التي تصلها الرسالة: ${formatNumber(reach.members)} · ${devices}`}</p>;
 }
 /** One row of the progress list. A failed row stays, with the reason, until the owner hides it. */
-type Pending = { id: number; name: string; kind: UploadKind | 'cover' | 'square'; progress: number; error: string | null };
+type Pending = { id: number; name: string; kind: UploadKind | 'cover' | 'square' | 'coverEn' | 'squareEn' | 'videoEn'; progress: number; error: string | null };
 
 const MAX_IMAGES = 10;
 /** M287: the WhatsApp notice types, in the owner's order; their words are Meta templates (server/scripts/m287-wa-templates.json). */
@@ -310,6 +310,16 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
   // M43: the post's English — AI writes it at save; a hand edit here wins for good.
   const [enTitle, setEnTitle] = useState(post?.en?.title ?? '');
   const [enBody, setEnBody] = useState(post?.en?.body ?? '');
+  // M351 (owner: «ارفع صورة عربي وصورة انجليزي… وفيديو عربي وفيديو انجليزي»): the English reader's own cover, square
+  // picture and video. Each one left empty = the Arabic one is shown.
+  const [enCover, setEnCover] = useState<string | null>(post?.enMedia?.cover ?? null);
+  const [enSquare, setEnSquare] = useState<string | null>(post?.enMedia?.square ?? null);
+  const [enVideoFile, setEnVideoFile] = useState<PostVideo | null>(post?.enMedia?.video ?? null);
+  const [enVideo, setEnVideo] = useState(post?.enMedia?.youtubeId ?? '');
+  const [enNote, setEnNote] = useState<string | null>(null);
+  const enCoverInput = useRef<HTMLInputElement>(null);
+  const enSquareInput = useRef<HTMLInputElement>(null);
+  const enVideoInput = useRef<HTMLInputElement>(null);
   const [links, setLinks] = useState<PostLink[]>(post?.links ?? []);
   // Uploaded images and pasted links live side by side: both are just URLs, in display order.
   // M278: the cover is its own field. An older post (no `cover` key) showed its first image as the cover, so it opens that way.
@@ -418,7 +428,9 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
   const pendingVideo = uploads.some((item) => item.kind === 'video' && !item.error);
   const pendingCover = uploads.some((item) => item.kind === 'cover' && !item.error);
   const pendingSquare = uploads.some((item) => item.kind === 'square' && !item.error);
-  const uploading = pendingImages > 0 || pendingVideo || pendingCover || pendingSquare;
+  const pendingEnVideo = uploads.some((item) => item.kind === 'videoEn' && !item.error);
+  const pendingEnglish = pendingEnVideo || uploads.some((item) => (item.kind === 'coverEn' || item.kind === 'squareEn') && !item.error);
+  const uploading = pendingImages > 0 || pendingVideo || pendingCover || pendingSquare || pendingEnglish;
   const room = MAX_IMAGES - images.length - pendingImages;
 
   const patchUpload = (id: number, patch: Partial<Pending>) => setUploads((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -522,6 +534,34 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
     if (!signal.aborted) setVideoFile({ url: done.url, poster });
   }
 
+  /** M351: one English picture (the cover or the square); a new pick replaces it. */
+  async function addEnglishPicture(picked: File, slot: 'coverEn' | 'squareEn') {
+    const file = typedFile(picked);
+    const problem = fileProblem(file, config.images);
+    setEnNote(problem);
+    if (problem) return;
+    const { id, signal } = enqueue(file, slot);
+    const done = await send(id, file, signal);
+    if (!done) return;
+    dropUpload(id);
+    if (slot === 'coverEn') setEnCover(done.url);
+    else setEnSquare(done.url);
+  }
+
+  /** M351: the English video file, with its poster frame like the Arabic one. */
+  async function addEnglishVideo(picked: File) {
+    const file = typedFile(picked);
+    const problem = fileProblem(file, config.videos);
+    setEnNote(problem);
+    if (problem) return;
+    const { id, signal } = enqueue(file, 'videoEn');
+    const [done, frame] = await Promise.all([send(id, file, signal), capturePoster(file)]);
+    if (!done) return;
+    const poster = frame ? await sendPoster(frame, signal) : null;
+    dropUpload(id);
+    if (!signal.aborted) setEnVideoFile({ url: done.url, poster });
+  }
+
   /** M177: uploads one photo or video and puts its link on its own line at the cursor; the app shows it right there. */
   async function addInline(picked: File) {
     const file = typedFile(picked);
@@ -606,7 +646,7 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
     // The hour is Riyadh time, where the club's events happen; a day alone stays a day.
     const eventInput: PostEvent | null = kind === 'event' ? { date: eventTime ? `${eventDay}T${eventTime}:00+03:00` : eventDay, place: place.trim(), onlineUrl: onlineUrl.trim() || null } : null;
     const pollInput: PostPollInput | null = kind === 'poll' ? { options: cleanOptions, closesAt: pollDay ? (pollTime ? `${pollDay}T${pollTime}:00+03:00` : pollDay) : null, resultsVisible } : null;
-    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, square, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice, linkTo: kind === 'popup' ? null : linkTo || null };
+    const input: PostInput = { title: title.trim(), body: body.trim(), english: enTitle.trim() || enBody.trim() ? { title: enTitle.trim(), body: enBody.trim() } : null, englishMedia: { cover: enCover, square: enSquare, video: enVideo.trim() || null, videoFile: enVideoFile }, links: cleanLinks.map((link) => ({ label: link.label.trim(), url: link.url.trim() })), cover, square, images: allImages, video: video.trim() || null, videoFile, status, pinned: kind === 'popup' ? false : pinned, kind, event: eventInput, poll: pollInput, popup: kind === 'popup' ? { until: popupDay || null } : null, audience, notice: kind === 'popup' ? null : notice, linkTo: kind === 'popup' ? null : linkTo || null };
     // The hour is Riyadh time. A plain draft save says nothing about a schedule, so an edit keeps the one the message has.
     if (action === 'schedule') input.schedule = { at: `${scheduleDay}T${scheduleTime}:00+03:00`, push: schedulePush, whatsapp: scheduleWhatsapp };
     if (action === 'unschedule') input.schedule = null;
@@ -913,18 +953,6 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
           {inlineNote ? <p className="error">{inlineNote}</p> : null}
 
           <fieldset>
-            <legend>الإنجليزية — تُكتب تلقائيًا عند الحفظ، وتعديلك لها يثبّتها</legend>
-            <label>
-              العنوان بالإنجليزية
-              <input dir="ltr" value={enTitle} maxLength={140} onChange={(e) => setEnTitle(e.target.value)} placeholder={post?.en ? '' : 'تُترجم تلقائيًا عند الحفظ'} />
-            </label>
-            <label>
-              النص بالإنجليزية
-              <textarea dir="ltr" value={enBody} rows={4} maxLength={6000} onChange={(e) => setEnBody(e.target.value)} placeholder={post?.en ? '' : 'تُترجم تلقائيًا عند الحفظ'} />
-            </label>
-          </fieldset>
-
-          <fieldset>
             <legend>الروابط</legend>
             {links.map((link, index) => (
               <div className="pair" key={index}>
@@ -1042,6 +1070,101 @@ export function PostEditor({ post, isAdmin, onClose, startAudience }: Props) {
               فيديو يوتيوب (رابط)
               <input placeholder="https://youtu.be/…" dir="ltr" value={video} onChange={(e) => setVideo(e.target.value)} />
             </label>
+          </fieldset>
+
+          {/* M351: the English side of the tool as one block — its words, then its own pictures and video. */}
+          <fieldset className="en-zone">
+            <legend>النسخة الإنجليزية</legend>
+            <p className="muted hint">العنوان والنص يُترجمان تلقائيًا عند الحفظ، وتعديلك لهما يثبّتهما. الصور والفيديو اختيارية: ما تتركه فارغًا تُعرض نسخته العربية نفسها لقرّاء الإنجليزية.</p>
+            <label>
+              العنوان بالإنجليزية
+              <input dir="ltr" value={enTitle} maxLength={140} onChange={(e) => setEnTitle(e.target.value)} placeholder={post?.en ? '' : 'تُترجم تلقائيًا عند الحفظ'} />
+            </label>
+            <label>
+              النص بالإنجليزية
+              <textarea dir="ltr" value={enBody} rows={4} maxLength={6000} onChange={(e) => setEnBody(e.target.value)} placeholder={post?.en ? '' : 'تُترجم تلقائيًا عند الحفظ'} />
+            </label>
+            <div className="en-media">
+              <div className="en-pic">
+                <strong>الغلاف الإنجليزي</strong>
+                <div className="cover-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const dropped = e.dataTransfer.files?.[0]; if (dropped) void addEnglishPicture(dropped, 'coverEn'); }}>
+                  {enCover ? (
+                    <img src={enCover} alt="" referrerPolicy="no-referrer" />
+                  ) : cover ? (
+                    <button type="button" className="square-auto" onClick={() => enCoverInput.current?.click()}>
+                      <img src={cover} alt="" referrerPolicy="no-referrer" />
+                      <span>تُعرض النسخة العربية</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="cover-empty" onClick={() => enCoverInput.current?.click()}>
+                      <strong>اختر غلافًا إنجليزيًا</strong>
+                    </button>
+                  )}
+                </div>
+                {progressRows('coverEn')}
+                <div className="actions">
+                  <button type="button" onClick={() => enCoverInput.current?.click()}>{enCover ? 'تغيير الغلاف الإنجليزي' : 'رفع غلاف إنجليزي'}</button>
+                  {enCover ? <button className="link" type="button" onClick={() => setEnCover(null)}>إزالة الغلاف الإنجليزي</button> : null}
+                </div>
+                <p className="muted hint">إن تُرك فارغًا يُعرض الغلاف العربي نفسه.</p>
+              </div>
+              <div className="en-pic square">
+                <strong>الصورة المربعة الإنجليزية</strong>
+                <div className="cover-drop square-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const dropped = e.dataTransfer.files?.[0]; if (dropped) void addEnglishPicture(dropped, 'squareEn'); }}>
+                  {enSquare ? (
+                    <img src={enSquare} alt="" referrerPolicy="no-referrer" />
+                  ) : enCover ? (
+                    <button type="button" className="square-auto" onClick={() => enSquareInput.current?.click()}>
+                      <img src={enCover} alt="" referrerPolicy="no-referrer" />
+                      <span>قصّ تلقائي من الغلاف الإنجليزي</span>
+                    </button>
+                  ) : (square ?? cover) ? (
+                    <button type="button" className="square-auto" onClick={() => enSquareInput.current?.click()}>
+                      <img src={square ?? cover ?? ''} alt="" referrerPolicy="no-referrer" />
+                      <span>تُعرض النسخة العربية</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="cover-empty" onClick={() => enSquareInput.current?.click()}>
+                      <strong>اختر صورة مربعة</strong>
+                    </button>
+                  )}
+                </div>
+                {progressRows('squareEn')}
+                <div className="actions">
+                  <button type="button" onClick={() => enSquareInput.current?.click()}>{enSquare ? 'تغيير الصورة المربعة الإنجليزية' : 'رفع صورة مربعة إنجليزية'}</button>
+                  {enSquare ? <button className="link" type="button" onClick={() => setEnSquare(null)}>إزالة الصورة المربعة الإنجليزية</button> : null}
+                </div>
+                <p className="muted hint">إن تُركت فارغة تُعرض الصورة المربعة العربية نفسها، أو قصّ الغلاف الإنجليزي إن رفعته.</p>
+              </div>
+            </div>
+            <input ref={enCoverInput} type="file" accept="image/*" hidden onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) void addEnglishPicture(picked, 'coverEn'); }} />
+            <input ref={enSquareInput} type="file" accept="image/*" hidden onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) void addEnglishPicture(picked, 'squareEn'); }} />
+            <div className="en-video" hidden={kind === 'popup'}>
+              <strong>الفيديو الإنجليزي</strong>
+              {enVideoFile ? (
+                <div className="video-preview">
+                  {enVideoFile.url.includes('/media/stream/') ? (
+                    enVideoFile.poster ? <img src={enVideoFile.poster} alt="" /> : null
+                  ) : (
+                    <video src={enVideoFile.url} poster={enVideoFile.poster ?? undefined} controls playsInline preload="metadata" />
+                  )}
+                  <button type="button" onClick={() => setEnVideoFile(null)}>إزالة الفيديو الإنجليزي</button>
+                </div>
+              ) : null}
+              {progressRows('videoEn')}
+              <input ref={enVideoInput} type="file" accept={config.videos.types.join(',')} hidden onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) void addEnglishVideo(picked); }} />
+              {!enVideoFile && !pendingEnVideo ? (
+                <div className="actions">
+                  <button className="pick" type="button" onClick={() => enVideoInput.current?.click()}>إضافة فيديو إنجليزي</button>
+                </div>
+              ) : null}
+              <label>
+                فيديو يوتيوب بالإنجليزية (رابط)
+                <input placeholder={video.trim() || 'https://youtu.be/…'} dir="ltr" value={enVideo} onChange={(e) => setEnVideo(e.target.value)} />
+              </label>
+              <p className="muted hint">إن تُرك فارغًا يُعرض الفيديو العربي نفسه. ويكفي فيديو إنجليزي واحد، ملفًا أو رابطًا، ليحلّ محل الفيديو العربي لقرّاء الإنجليزية.</p>
+            </div>
+            {enNote ? <p className="error" role="alert">{enNote}</p> : null}
           </fieldset>
 
           <label className="check" hidden={kind === 'popup'}>

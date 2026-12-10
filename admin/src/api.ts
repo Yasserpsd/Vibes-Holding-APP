@@ -22,6 +22,8 @@ export type TotpSetup = { setupToken: string; secret: string; uri: string; secon
 export type PostLink = { label: string; url: string };
 /** An uploaded video: both values are `url`s the uploads endpoint returned. */
 export type PostVideo = { url: string; poster: string | null };
+/** M351: as stored — the video link is a YouTube id. */
+export type PostEnglishMedia = { cover: string | null; square: string | null; youtubeId: string | null; video: PostVideo | null };
 /** M243: one member who opened a management message. */
 /** M274: one account of a message's audience — did he open it, and what he chose in its poll. */
 export type PostFollowRow = { contactId: number; name: string; persona: string; opened: { first: string; last: string; count: number } | null; vote: string | null };
@@ -93,6 +95,8 @@ export type Post = {
   /** M43: the post's English — AI once, the owner's edit wins (`enAuto: false`). */
   en?: { title: string; body: string; place: string | null } | null;
   enAuto?: boolean;
+  /** M351: the English reader's own cover, square picture and video; absent, null or an empty part = the Arabic one is shown. */
+  enMedia?: PostEnglishMedia | null;
 };
 export type PostKind = 'post' | 'event' | 'poll' | 'popup';
 /** M293: `at` is an exact moment (UTC as stored; the composer sends Riyadh time with `+03:00`); the notices that go out with it. */
@@ -122,7 +126,7 @@ export type PostMember = { contactId: number; name: string };
 export const MAX_AUDIENCE_MEMBERS = 50;
 export type PostHubSync = { state: 'ok' | 'failed' | 'unsupported'; at: string; error: string | null; published: boolean };
 /** `video` is the YouTube link or id, `videoFile` the uploaded video; a post may carry both. */
-export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; links: PostLink[]; cover: string | null; /** M349: absent = an edit keeps the square picture, null removes it. */ square?: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null; /** M312 */ linkTo?: string | null; /** M293: on a draft — absent = keep the schedule it has, null = cancel it. */ schedule?: { at: string; push: boolean; whatsapp: boolean } | null };
+export type PostInput = { title: string; body: string; english?: { title: string; body: string } | null; /** M351: absent = an edit keeps the English media; an empty part = the Arabic one is shown. */ englishMedia?: { cover: string | null; square: string | null; video: string | null; videoFile: PostVideo | null } | null; links: PostLink[]; cover: string | null; /** M349: absent = an edit keeps the square picture, null removes it. */ square?: string | null; images: string[]; video: string | null; videoFile: PostVideo | null; status: 'draft' | 'published'; pinned: boolean; kind: PostKind; event: PostEvent | null; poll: PostPollInput | null; popup?: { until: string | null } | null; audience: PostAudience; notice?: PostNotice | null; /** M312 */ linkTo?: string | null; /** M293: on a draft — absent = keep the schedule it has, null = cancel it. */ schedule?: { at: string; push: boolean; whatsapp: boolean } | null };
 
 /** M30: a member's request for his printed membership card, delivered to his door at no charge. */
 /** M7/M109a: an HQ visit or office/meeting-room booking as the dashboard reviews it. */
@@ -329,6 +333,8 @@ export type AffiliateConfig = {
   introTextEn: string;
   /** M348: the guide video of the programme's page in the app — the server keeps a YouTube id and takes a full link; empty = no video. */
   guideVideo?: string;
+  /** M351: the English version of the guide video; empty = the English app plays `guideVideo`. */
+  guideVideoEn?: string;
   shareText: string;
   heardOptions: string[];
   /** M195: the English labels, line by line in the same order (the English app shows these). */
@@ -464,6 +470,9 @@ export type AgendaEventInput = {
   imageUrl?: string | null;
   /** M167: the square card image — the cards outside the event page (home, agenda list, inbox); absent = the hero. */
   coverUrl?: string | null;
+  /** M351: the English versions of the two pictures; null or absent = the Arabic one is shown to English readers. */
+  imageUrlEn?: string | null;
+  coverUrlEn?: string | null;
   mode: AgendaMode;
   feeSar: number;
   /** M182e: the pre-support list price, struck through in the app (0 = hidden). */
@@ -965,8 +974,9 @@ export const api = {
   pushDailyProject: () => call<{ ok: true; projectId: number; title: string; reason: string | null; sent: number; failed: number }>('POST', '/api/admin/projects/push', {}),
   contentValues: () => call<ContentValues>('GET', '/api/admin/content/values'),
   /** `value: null` goes back to the seed's own value. */
-  saveContentValue: (input: { block: string; path: string; value: number | string | boolean | null }) =>
-    call<{ ok: true; value: number | string | boolean; edit: { by: string; at: string } | null }>('PUT', '/api/admin/content/value', input),
+  /** M351: `lang: 'en'` saves the English twin of a video value (empty = the Arabic video is shown); the answer then carries `en`. */
+  saveContentValue: (input: { block: string; path: string; value: number | string | boolean | null; lang?: 'en' }) =>
+    call<{ ok: true; value: number | string | boolean; edit: { by: string; at: string } | null; en?: string }>('PUT', '/api/admin/content/value', input),
   content: () => call<ContentList>('GET', '/api/admin/content'),
   /** `value: null` goes back to the block's own text. */
   saveContent: (input: { lang: WordingLang; block: string; path: string; value: string | null }) => call<{ ok: true; edit: WordingEdit | null }>('PUT', '/api/admin/content', input),

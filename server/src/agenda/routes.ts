@@ -45,6 +45,9 @@ const eventSchema = z.object({
   imageUrl: z.string().trim().max(500).nullish(),
   /** M167: the square card image shown outside the event page. */
   coverUrl: z.string().trim().max(500).nullish(),
+  /** M351: the English versions of the two pictures; absent on an edit = kept, null = the Arabic one is shown. */
+  imageUrlEn: z.string().trim().max(500).nullish(),
+  coverUrlEn: z.string().trim().max(500).nullish(),
   mode: z.enum(['hq', 'online', 'both']),
   feeSar: z.number().int().min(0).max(100_000).default(0),
   /** M182e: the pre-support list price, struck through in the app; 0 = hidden. */

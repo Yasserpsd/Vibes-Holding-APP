@@ -157,6 +157,8 @@ export type AffiliateConfig = {
    * id; empty = no video (the page shows its picture again). The dashboard takes a full link or the bare id.
    */
   guideVideo: string;
+  /** M351: the English reader's guide video (a YouTube id); empty = the English page plays `guideVideo`, the Arabic one. */
+  guideVideoEn: string;
   /** What the affiliate shares; {link} and {code} are filled per affiliate. */
   shareText: string;
   /** «كيف تعرّفت على نادي المستثمرين؟» options (owner: formal Arabic, many choices). */
@@ -316,6 +318,7 @@ export const DEFAULT_AFFILIATE_CONFIG: AffiliateConfig = {
     'Participation is subject to the Club management’s approval after you accept the program agreement.',
   ].join('\n'),
   guideVideo: AFFILIATE_GUIDE_VIDEO,
+  guideVideoEn: '',
   shareText: [
     'أدعوك للانضمام إلى نادي المستثمرين Investors Club — مجتمع أعمال وشراكات وخدمات لروّاد الأعمال والمستثمرين.',
     'سجّل عبر رابطي الشخصي: {link}',
@@ -492,6 +495,7 @@ export class AffiliateService {
       introTextEn: texts?.introTextEn?.trim() || DEFAULT_AFFILIATE_CONFIG.introTextEn,
       // M348: a config saved before the field existed plays the default; one saved empty stays empty (the owner removed it).
       guideVideo: typeof stored?.guideVideo === 'string' ? (parseYoutubeId(stored.guideVideo) ?? '') : DEFAULT_AFFILIATE_CONFIG.guideVideo,
+      guideVideoEn: typeof stored?.guideVideoEn === 'string' ? (parseYoutubeId(stored.guideVideoEn) ?? '') : '',
       shareText: stored?.shareText?.trim() || DEFAULT_AFFILIATE_CONFIG.shareText,
       heardOptions: options.length ? options : DEFAULT_AFFILIATE_CONFIG.heardOptions,
       heardOptionsEn: optionsEn.some(Boolean) ? optionsEn : options.length ? [] : DEFAULT_AFFILIATE_CONFIG.heardOptionsEn,
@@ -518,6 +522,8 @@ export class AffiliateService {
       introTextEn: (input.introTextEn ?? current.introTextEn).trim() || DEFAULT_AFFILIATE_CONFIG.introTextEn,
       // M348: a full YouTube link is kept as its id; an empty field removes the video.
       guideVideo: input.guideVideo !== undefined ? (parseYoutubeId(input.guideVideo) ?? '') : current.guideVideo,
+      // M351: a save that does not name the English video (a dashboard tab opened before it) keeps it.
+      guideVideoEn: input.guideVideoEn !== undefined ? (parseYoutubeId(input.guideVideoEn) ?? '') : current.guideVideoEn,
       shareText: (input.shareText ?? current.shareText).trim() || DEFAULT_AFFILIATE_CONFIG.shareText,
       heardOptions: (input.heardOptions ?? current.heardOptions).map((option) => option.trim()).filter(Boolean),
       heardOptionsEn: (input.heardOptionsEn ?? current.heardOptionsEn).map((option) => option.trim()),

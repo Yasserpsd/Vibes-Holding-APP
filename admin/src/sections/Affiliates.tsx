@@ -41,7 +41,8 @@ export function Affiliates() {
   // M348: the guide video arrives as a YouTube id; the field shows it as the link the owner would paste.
   useEffect(() => {
     const loaded = state.data?.config ?? null;
-    setConfig(loaded ? { ...loaded, guideVideo: loaded.guideVideo ? `https://youtu.be/${loaded.guideVideo}` : '' } : null);
+    // M351: its English version the same way; empty = the English app plays the Arabic video.
+    setConfig(loaded ? { ...loaded, guideVideo: loaded.guideVideo ? `https://youtu.be/${loaded.guideVideo}` : '', guideVideoEn: loaded.guideVideoEn ? `https://youtu.be/${loaded.guideVideoEn}` : '' } : null);
   }, [state.data]);
 
   const waiting = state.data?.affiliates.filter((row) => row.status === 'pending').length ?? 0;
@@ -377,6 +378,11 @@ export function Affiliates() {
                 <label>
                   رابط فيديو يوتيوب (الفيديو الاسترشادي أعلى صفحة البرنامج في التطبيق مكان الصورة، يراه العضو والزائر؛ امسح الحقل لإزالة الفيديو وإعادة الصورة)
                   <input type="text" inputMode="url" dir="ltr" maxLength={300} placeholder="https://youtu.be/…" value={config.guideVideo ?? ''} onChange={(event) => setConfig({ ...config, guideVideo: event.target.value })} />
+                </label>
+                <label>
+                  النسخة الإنجليزية من الفيديو (اختيارية)
+                  <input type="text" inputMode="url" dir="ltr" maxLength={300} placeholder={config.guideVideo || 'https://youtu.be/…'} value={config.guideVideoEn ?? ''} onChange={(event) => setConfig({ ...config, guideVideoEn: event.target.value })} />
+                  <span className="muted hint">إن تُرك فارغًا يُعرض الفيديو العربي نفسه لقرّاء الإنجليزية.</span>
                 </label>
                 <label>
                   نص المشاركة الذي يرسله الممثل ({'{link}'} رابطه و{'{code}'} رمزه)

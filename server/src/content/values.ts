@@ -2,6 +2,7 @@ import type { KV } from '../store.js';
 import { CONTENT_BLOCKS, ContentError, type ContentBlock } from './admin.js';
 import type { ContentBlockKey } from './edits.js';
 import { parseYoutubeId } from '../posts/service.js';
+import { englishValueKey, hasEnglishTwin, readEnglishValues, writeEnglishValue } from './valuesEn.js';
 
 /**
  * M33 («تحكم كامل»): the values the text editor leaves out — prices and amounts, links, phone numbers,
@@ -20,6 +21,11 @@ export type ContentValue = {
   /** The seed's value at this path: «رجوع للقيمة الأصلية» writes it back. Null when the seed no longer has the path. */
   seedValue: number | string | boolean | null;
   edit: ValueEdit | null;
+  /**
+   * M351: only on a video value (a form's `video`, a service's `videoUrl`) — the English reader's own video, '' while
+   * the owner gave none (the English app then plays `value`, the Arabic one). See valuesEn.ts.
+   */
+  en?: string;
 };
 export type ValueEdit = { by: string; at: string };
 
@@ -92,6 +98,7 @@ const baseOf = async (kv: KV, block: ContentBlock): Promise<unknown> => (await k
 
 export async function adminValues(kv: KV): Promise<AdminValues> {
   const edits = (await kv.get<EditsDoc>(VALUE_EDITS_KEY)) ?? {};
+  const english = await readEnglishValues(kv);
   const blocks: AdminValues['blocks'] = [];
   const items: ContentValue[] = [];
   let edited = 0;
@@ -103,7 +110,8 @@ export async function adminValues(kv: KV): Promise<AdminValues> {
       const seedValue = typeof seed === typeof value ? (seed as number | string | boolean) : null;
       const edit = edits[editKey(block.key, path)] ?? null;
       if (edit) edited += 1;
-      items.push({ block: block.key, path, kind, value, seedValue, edit });
+      const twin = typeof value === 'string' && hasEnglishTwin(path) ? { en: english[englishValueKey(block.key, path)] ?? '' } : {};
+      items.push({ block: block.key, path, kind, value, seedValue, edit, ...twin });
       count += 1;
     });
     blocks.push({ key: block.key, label: block.label, count });
@@ -111,14 +119,14 @@ export async function adminValues(kv: KV): Promise<AdminValues> {
   return { blocks, items, edited };
 }
 
-export type ValueInput = { block: ContentBlockKey; path: string; value: number | string | boolean | null; by: string };
+export type ValueInput = { block: ContentBlockKey; path: string; value: number | string | boolean | null; by: string; /** M351: `en` = the English twin of a video value. */ lang?: 'ar' | 'en' };
 
 // One save at a time (single-instance server): each save rewrites a whole block document.
 let chain: Promise<unknown> = Promise.resolve();
 
 /** Saves one value in place; `value: null` writes the seed's value back. Answers the block as stored. */
-export function saveContentValue(kv: KV, input: ValueInput): Promise<{ value: number | string | boolean; edit: ValueEdit | null }> {
-  const run = chain.then(() => save(kv, input));
+export function saveContentValue(kv: KV, input: ValueInput): Promise<{ value: number | string | boolean; edit: ValueEdit | null; en?: string }> {
+  const run = chain.then(() => (input.lang === 'en' ? saveEnglish(kv, input) : save(kv, input)));
   chain = run.catch(() => undefined);
   return run;
 }
@@ -155,6 +163,28 @@ async function save(kv: KV, input: ValueInput): Promise<{ value: number | string
   }
   await kv.set(VALUE_EDITS_KEY, edits);
   return { value: next as number | string | boolean, edit };
+}
+
+/**
+ * M351: saves the English twin of a video value, apart from the block (the Arabic value and its «معدّلة» mark are not
+ * touched). An empty value or null removes it: the English app plays the Arabic video again.
+ */
+async function saveEnglish(kv: KV, input: ValueInput): Promise<{ value: number | string | boolean; edit: ValueEdit | null; en: string }> {
+  const block = CONTENT_BLOCKS.find((entry) => entry.key === input.block);
+  if (!block) throw new ContentError('هذا القسم غير موجود');
+  const current = at(await baseOf(kv, block), input.path);
+  const kind = kindOf(input.path.split('.').pop() ?? '', current);
+  if (typeof current !== 'string' || !kind || !hasEnglishTwin(input.path)) throw new ContentError('هذه القيمة ليس لها نسخة إنجليزية');
+  if (input.value !== null && typeof input.value !== 'string') throw new ContentError('نوع القيمة غير مطابق');
+  let next = (input.value ?? '').trim();
+  if (next && kind === 'youtube') {
+    const id = parseYoutubeId(next);
+    if (!id) throw new ContentError('الصق رابط الفيديو الإنجليزي من يوتيوب، أو اترك الحقل فارغًا لعرض الفيديو العربي');
+    next = id;
+  } else if (next && !(isUrl(next) && next.length <= 500)) throw new ContentError('اكتب رابطًا يبدأ بـ https://');
+  await writeEnglishValue(kv, block.key, input.path, next);
+  const edits = (await kv.get<EditsDoc>(VALUE_EDITS_KEY)) ?? {};
+  return { value: current, edit: edits[editKey(block.key, input.path)] ?? null, en: next };
 }
 
 function valueProblem(kind: ValueKind, value: number | string | boolean, lastSegment: string): string | null {

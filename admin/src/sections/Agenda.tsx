@@ -7,7 +7,7 @@ import { Async, DataTable, MemberLink, messageOf, Pill, SectionHead, sessionOver
 /** M41 «أجندة النادي»: events across the whole year, their registrations, and the members' push reminder. */
 
 const MODE_LABEL: Record<AgendaMode, string> = { hq: 'حضوري', online: 'أونلاين', both: 'حضوري وأونلاين' };
-const EMPTY: AgendaEventInput = { title: '', blurb: '', date: '', time: '', endTime: '', place: 'مقر النادي بالرياض', onlineUrl: '', imageUrl: null, coverUrl: null, mode: 'both', feeSar: 0, originalFeeSar: 0, memberFeeSar: 0, interests: [], open: true, seats: 0, recordings: [], files: [] };
+const EMPTY: AgendaEventInput = { title: '', blurb: '', date: '', time: '', endTime: '', place: 'مقر النادي بالرياض', onlineUrl: '', imageUrl: null, coverUrl: null, imageUrlEn: null, coverUrlEn: null, mode: 'both', feeSar: 0, originalFeeSar: 0, memberFeeSar: 0, interests: [], open: true, seats: 0, recordings: [], files: [] };
 const BUNNY_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const DAY_NAMES = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع'];
 
@@ -30,7 +30,7 @@ export function Agenda() {
   const [editor, setEditor] = useState<{ row: AgendaEvent | null; input: AgendaEventInput; english: { title: string; blurb: string; place: string } } | null>(null);
   const [rows, setRows] = useState<({ event: AgendaEvent } & AgendaSeats) | null>(null);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState<'imageUrl' | 'coverUrl' | 'recording' | 'file' | 'banner' | null>(null);
+  const [uploading, setUploading] = useState<'imageUrl' | 'coverUrl' | 'imageUrlEn' | 'coverUrlEn' | 'recording' | 'file' | 'banner' | null>(null);
   const [recordingProgress, setRecordingProgress] = useState(0);
   const recordingRef = useRef<HTMLInputElement>(null);
   const fileUploadRef = useRef<HTMLInputElement>(null);
@@ -184,6 +184,40 @@ export function Agenda() {
     }
   }
 
+  // M351: the English version of the card picture or the page picture; empty = the Arabic one is shown.
+  async function pickEnglishImage(input: HTMLInputElement, field: 'imageUrlEn' | 'coverUrlEn') {
+    const file = input.files?.[0];
+    if (!file || !editor || uploading) return;
+    setUploading(field);
+    try {
+      const uploaded = await uploadFile(file);
+      if (uploaded.kind !== 'image') throw new Error('اختر صورة للفعالية.');
+      edit({ [field]: uploaded.url });
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setUploading(null);
+      input.value = '';
+    }
+  }
+
+  /** M351: one English picture of the event — the uploaded one, or the Arabic one dimmed as what English readers see. */
+  function englishPicture(field: 'imageUrlEn' | 'coverUrlEn', arabic: string | null | undefined, size: { width: number; height: number }) {
+    if (!editor) return null;
+    const own = editor.input[field] ?? null;
+    const style = { ...size, objectFit: 'cover' as const, borderRadius: 8 };
+    return (
+      <>
+        <div className="row-actions" style={{ alignItems: 'center' }}>
+          {own ? <img src={own} alt="" style={style} referrerPolicy="no-referrer" /> : arabic ? <img src={arabic} alt="" style={{ ...style, opacity: 0.45 }} referrerPolicy="no-referrer" /> : null}
+          {own ? <button type="button" className="ghost" onClick={() => edit({ [field]: null })}>إزالة الصورة الإنجليزية</button> : <span className="muted hint">إن تُركت فارغة تُعرض الصورة العربية نفسها.</span>}
+        </div>
+        <input type="file" accept="image/*" disabled={uploading !== null} onChange={(event) => void pickEnglishImage(event.currentTarget, field)} />
+        {uploading === field ? <p className="muted">جارٍ رفع الصورة…</p> : null}
+      </>
+    );
+  }
+
   // M191: a workshop recording goes straight to Bunny Stream (resumable, up to 4K); the app plays it for active members only.
   async function pickRecording(file: File | undefined) {
     if (!file || !editor || uploading) return;
@@ -316,7 +350,7 @@ export function Agenda() {
                 label: '',
                 cell: (row) => (
                   <span className="row-actions">
-                    <button type="button" onClick={() => setEditor({ row, input: { title: row.title, blurb: row.blurb, date: row.date, dates: row.dates?.slice(1) ?? [], time: row.time, endTime: row.endTime, place: row.place, onlineUrl: row.onlineUrl, imageUrl: row.imageUrl ?? null, coverUrl: row.coverUrl ?? null, mode: row.mode, feeSar: row.feeSar, originalFeeSar: row.originalFeeSar ?? 0, memberFeeSar: row.memberFeeSar ?? 0, interests: row.interests ?? [], open: row.open, seats: row.seats ?? 0, recordings: row.recordings ?? [], files: row.files ?? [] }, english: { title: row.en?.title ?? '', blurb: row.en?.blurb ?? '', place: row.en?.place ?? '' } })}>تعديل</button>
+                    <button type="button" onClick={() => setEditor({ row, input: { title: row.title, blurb: row.blurb, date: row.date, dates: row.dates?.slice(1) ?? [], time: row.time, endTime: row.endTime, place: row.place, onlineUrl: row.onlineUrl, imageUrl: row.imageUrl ?? null, coverUrl: row.coverUrl ?? null, imageUrlEn: row.imageUrlEn ?? null, coverUrlEn: row.coverUrlEn ?? null, mode: row.mode, feeSar: row.feeSar, originalFeeSar: row.originalFeeSar ?? 0, memberFeeSar: row.memberFeeSar ?? 0, interests: row.interests ?? [], open: row.open, seats: row.seats ?? 0, recordings: row.recordings ?? [], files: row.files ?? [] }, english: { title: row.en?.title ?? '', blurb: row.en?.blurb ?? '', place: row.en?.place ?? '' } })}>تعديل</button>
                     <button type="button" disabled={busy} onClick={() => void push(row)}>إشعار</button>
                   </span>
                 ),
@@ -491,6 +525,17 @@ export function Agenda() {
                 المكان بالإنجليزية
                 <input dir="ltr" value={editor.english.place} maxLength={200} onChange={(event) => setEditor({ ...editor, english: { ...editor.english, place: event.target.value } })} />
               </label>
+              <div className="en-media">
+                <div className="en-pic square">
+                  <strong>صورة الكرت الإنجليزية (مربعة 1:1)</strong>
+                  {/* What stands on an English card while this is empty: the English page picture if there is one, else the Arabic card picture. */}
+                  {englishPicture('coverUrlEn', editor.input.imageUrlEn || editor.input.coverUrl || editor.input.imageUrl, { width: 80, height: 80 })}
+                </div>
+                <div className="en-pic">
+                  <strong>صورة الصفحة الإنجليزية (عرضية 16:9)</strong>
+                  {englishPicture('imageUrlEn', editor.input.imageUrl, { width: 120, height: 68 })}
+                </div>
+              </div>
             </fieldset>
             <div className="row-actions">
               <button type="submit" disabled={busy || uploading !== null}>{busy ? 'جارٍ الحفظ…' : 'حفظ'}</button>

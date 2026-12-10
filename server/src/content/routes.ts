@@ -48,6 +48,8 @@ const valueSchema = z.object({
   path: z.string().trim().min(1).max(200),
   /** `null` = back to the seed's value (M33 «القيم والأسعار»). */
   value: z.union([z.number(), z.string().max(500), z.boolean()]).nullable(),
+  /** M351: `en` saves the English twin of a video value (empty or null = the Arabic video is shown); absent = the value itself. */
+  lang: z.enum(['ar', 'en']).optional(),
 });
 
 const imageSchema = z.object({
@@ -70,7 +72,7 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
   app.get('/api/golden', async (request) => {
     const content = await getGoldenContent(kv, langOf(request));
     // M121: the owner's uploaded photo rides on the opportunity entry inside the block the app already reads.
-    return { ...content, opportunity: { ...content.opportunity, imageUrl: await opportunityImage(kv) } };
+    return { ...content, opportunity: { ...content.opportunity, imageUrl: await opportunityImage(kv, langOf(request)) } };
   });
 
   // The native offer page (PROJECT_BRIEF §5.1): blocks pulled from the company's web /offer/ page.
@@ -140,7 +142,8 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
     guard(async (request) => {
       const who = await whoIs(request);
       // M348: a service that opens a form plays the form's guide video (one field for both pages).
-      const list = publicServices(withFormVideos(await getServicesContent(kv, langOf(request)), (await getFormsContent(kv)).forms), who?.me ?? null);
+      // M351: the forms are read in the asking app's language, so an English reader gets the form's English video.
+      const list = publicServices(withFormVideos(await getServicesContent(kv, langOf(request)), (await getFormsContent(kv, langOf(request))).forms), who?.me ?? null);
       // M81 + M105: the owner's uploaded service photos ride on the services the app already reads —
       // `imageUrl` stays the first photo (older apps), `imageUrls` carries the whole rotating banner.
       const images = await serviceImages(kv, langOf(request));
@@ -153,7 +156,7 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
     '/api/services/:key',
     guard(async (request, reply) => {
       const key = String((request.params as { key?: string }).key ?? '');
-      const content = withFormVideos(await getServicesContent(kv, langOf(request)), (await getFormsContent(kv)).forms);
+      const content = withFormVideos(await getServicesContent(kv, langOf(request)), (await getFormsContent(kv, langOf(request))).forms);
       const who = await whoIs(request);
       const list = publicServices(content, who?.me ?? null);
       const service = list.services.find((entry) => entry.key === key);
