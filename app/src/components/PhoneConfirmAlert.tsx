@@ -11,6 +11,7 @@ import { PopIn, PressScale } from '@/components/motion';
 import { codeKeyboardType } from '@/components/PhoneCodeStep';
 import { SupportLink } from '@/components/SupportLink';
 import { t } from '@/i18n';
+import { useReadyMessage } from '@/lib/readyMessage';
 import { toAsciiDigits } from '@/lib/validation';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
@@ -82,6 +83,15 @@ export function PhoneConfirmAlert({ onLater, onDone, onWrongNumber, required }: 
       onDone();
     });
 
+  // M343: the member's own WhatsApp message ends the step when the code is late, undelivered or never sent.
+  const ready = useReadyMessage(step, async (word) => {
+    if (!step) return;
+    const { me } = await authApi.phoneConfirm(step.stepToken, word);
+    setMe(me);
+    onDone();
+  });
+  const noCode = step?.sent === false || ready.failed;
+
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onLater}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.backdrop}>
@@ -91,7 +101,7 @@ export function PhoneConfirmAlert({ onLater, onDone, onWrongNumber, required }: 
               <Ionicons name="logo-whatsapp" size={34} color={colors.whatsapp} />
             </View>
             <Text style={styles.title}>{t(required ? 'waGate.title' : 'phoneAlert.title')}</Text>
-            <Text style={styles.text}>{step ? t('phoneCode.sentWhatsapp', { phone: `‎${step.phone}‎` }) : t(required ? 'waGate.text' : 'phoneAlert.text')}</Text>
+            <Text style={styles.text}>{step ? (step.sent === false ? t('phoneCode.notSent') : ready.failed ? t('phoneCode.failed', { phone: `‎${step.phone}‎` }) : t('phoneCode.sentWhatsapp', { phone: `‎${step.phone}‎` })) : t(required ? 'waGate.text' : 'phoneAlert.text')}</Text>
             {step ? (
               <View style={styles.codeRow}>
                 <TextInput
@@ -122,6 +132,10 @@ export function PhoneConfirmAlert({ onLater, onDone, onWrongNumber, required }: 
                 <SupportLink problem={error} />
               </>
             ) : null}
+            {step && (ready.offered || (ready.available && error)) ? (
+              <AppButton label={t('phoneCode.replyButton')} variant={noCode ? undefined : 'outline'} icon="logo-whatsapp" onPress={() => void ready.open()} />
+            ) : null}
+            {ready.cannotOpen ? <Text style={styles.error}>{t('phoneCode.replyNoWhatsapp')}</Text> : ready.opened ? <Text style={styles.text}>{t('phoneCode.replyHint')}</Text> : null}
             {step ? (
               <View style={styles.links}>
                 <PressScale onPress={() => void resend()} disabled={cooldown > 0 || busy} accessibilityRole="button" hitSlop={12}>

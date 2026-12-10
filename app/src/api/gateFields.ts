@@ -7,7 +7,9 @@
  * interests, member type and company moved to the profile (owner, 2026-11-06).
  * M204: `waCodes` is no field either: this bundle can say that the persona-change and deletion codes went on WhatsApp.
  * M211: `phoneFirst` is no field either: this bundle confirms the number on the sign-up form, before the account exists.
+ * M343: `waReply` is no field either: this bundle draws «أرسل لنا رسالة واتساب» on the code screens and asks for the
+ * step's state, so the server may hand it a step whose code Meta refused to send.
  */
-export const GATE_FIELDS = ['name', 'phone', 'persona', 'jobTitle', 'contactEmail', 'phoneCode', 'waCodes', 'phoneFirst'] as const;
+export const GATE_FIELDS = ['name', 'phone', 'persona', 'jobTitle', 'contactEmail', 'phoneCode', 'waCodes', 'phoneFirst', 'waReply'] as const;
 
 export type GateField = (typeof GATE_FIELDS)[number];

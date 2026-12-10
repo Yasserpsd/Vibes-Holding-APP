@@ -169,7 +169,12 @@ export type DeviceSession = {
 /** M140: the account switched «حماية إضافية» on — the sign-in ends with its authenticator code. */
 export type TotpStepResult = { pending: false; totp: true; stepToken: string; seconds: number };
 /** M203: the password (or the Apple/Google identity) was right; the session starts after the WhatsApp code. */
-export type PhoneStepResult = { pending: false; phoneStep: true; stepToken: string; via: 'whatsapp' | 'email'; phone: string; email: string; seconds: number; resendAfter: number };
+/**
+ * M343: `reply` = the ready WhatsApp message the member may send instead of typing the code (`to` = the club's number,
+ * `code` = the word submitted once the step's state is `proven`); `sent: false` = the code itself could not be sent.
+ */
+export type PhoneStepResult = { pending: false; phoneStep: true; stepToken: string; via: 'whatsapp' | 'email'; phone: string; email: string; seconds: number; resendAfter: number; sent?: boolean; reply?: { to: string; text: string; code: string } };
+export type PhoneStepState = 'gone' | 'waiting' | 'failed' | 'proven';
 export type LoginResult = PendingResult | SignedInResult | TotpStepResult | PhoneStepResult;
 /** M211: a first Google/Apple sign-in: the account is created once the number is proven. M212: the provider's name and
  * e-mail fill the sign-up form. */
@@ -269,6 +274,8 @@ export const authApi = {
   codeLoginVerify: (stepToken: string, code: string) => apiRequest<SignedInResult | TotpStepResult>('POST', '/api/auth/code-login/verify', { body: { stepToken, code }, token: null }),
   // M203: the code that ends a sign-in. `fixPhone`: it came by e-mail, so the number is still unproven.
   phoneVerify: (stepToken: string, code: string) => apiRequest<SignedInResult & { fixPhone?: boolean }>('POST', '/api/auth/phone/verify', { body: { stepToken, code }, token: null }),
+  // M343: where the code step stands (asked every few seconds by the code screens).
+  phoneState: (stepToken: string) => apiRequest<{ state: PhoneStepState }>('POST', '/api/auth/phone/state', { body: { stepToken }, token: null }),
   phoneResend: (stepToken: string, via: 'whatsapp' | 'email') =>
     apiRequest<{ via: 'whatsapp' | 'email'; seconds: number; resendAfter: number }>('POST', '/api/auth/phone/resend', { body: { stepToken, via }, token: null }),
   // M203: a number is saved only after its code; with the switch off the server saves it at once (`saved`).

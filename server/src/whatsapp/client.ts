@@ -95,6 +95,28 @@ export class WhatsappClient {
     return id;
   }
 
+  /**
+   * M343: a plain text inside the 24-hour window a member opens by writing to the club first. Meta refuses it outside
+   * that window (131047), which is the wanted behaviour: nothing unasked ever leaves this way.
+   */
+  async sendText(to: string, body: string): Promise<string> {
+    const answer = await this.graph<{ messages?: { id?: string }[] }>('POST', `${encodeURIComponent(this.options.phoneId)}/messages`, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'text',
+      text: { preview_url: false, body },
+    });
+    return answer.messages?.[0]?.id ?? '';
+  }
+
+  /** M343: the number members see the club's messages come from, as digits (9665xxxxxxxx). */
+  async ownNumber(): Promise<string | null> {
+    const answer = await this.graph<{ display_phone_number?: string }>('GET', `${encodeURIComponent(this.options.phoneId)}?fields=display_phone_number`);
+    const digits = String(answer.display_phone_number ?? '').replace(/\D+/g, '');
+    return digits.length >= 8 ? digits : null;
+  }
+
   /** The WABA's templates called `name` (every language) with their real components. */
   async listTemplates(name: string): Promise<WaTemplate[]> {
     const query = new URLSearchParams({ name, fields: 'id,name,language,status,category,parameter_format,components', limit: '50' });

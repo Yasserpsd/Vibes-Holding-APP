@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import type { FastifyBaseLogger } from 'fastify';
@@ -15,7 +16,7 @@ import type { InvitesService } from '../invites/service.js';
 import type { Mailer } from '../mail/mailer.js';
 import { maskEmail, OTP_RESEND_GAP_SECONDS, type AdminOtpStore } from './adminOtp.js';
 import type { LegacyAccounts } from './legacy.js';
-import { maskNumber, PHONE_CODE_RESEND_SECONDS, PHONE_CODE_SECONDS, PHONE_PROOF_SECONDS, type PhoneCodePurpose, type PhoneCodeStore, type PhoneCodeVia, type PhoneCodeWaiver } from './phoneCode.js';
+import { maskNumber, PHONE_CODE_RESEND_SECONDS, PHONE_CODE_SECONDS, PHONE_PROOF_SECONDS, type PhoneCodeBegin, type PhoneCodePurpose, type PhoneCodeState, type PhoneCodeStore, type PhoneCodeVia, type PhoneCodeWaiver } from './phoneCode.js';
 import { otpauthUri, TOTP_TOKEN_SECONDS, type TotpStatus, type TotpStore } from './totp.js';
 import type { SessionDevice } from './device.js';
 import type { SessionRecord, SessionStore } from './sessions.js';
@@ -134,6 +135,18 @@ export const PHONE_FIRST_CAPABILITY = 'phoneFirst';
 
 /** M204: the bundle shows «أرسلنا الرمز على واتساب» for the persona-change and deletion codes. */
 export const ACTION_CODE_CAPABILITY = 'waCodes';
+
+/**
+ * M343 (owner, 2026-12-10: «واتس اب فقط… شوف طريقة بديلة تبقي برده واتس اب»): the bundle draws «أرسل لنا رسالة واتساب» on
+ * the code screen and asks for the step's state. Only such a bundle gets a step whose code Meta refused to send.
+ */
+export const WA_REPLY_CAPABILITY = 'waReply';
+
+/** What the calling bundle can draw, for the code steps born deep inside a request (set by the auth routes' hook). */
+export const bundleScope = new AsyncLocalStorage<{ waReply: boolean }>();
+
+/** The ready message the app opens WhatsApp with. The word must stay in it; the rest is for the member's eye. */
+export const readyMessage = (lang: string, word: string): string => (lang === 'en' ? `Confirming my number for Investors Club: ${word}` : `تأكيد رقمي في Investors Club: ${word}`);
 
 export function bundleKnows(header: unknown, word: string): boolean {
   const raw = Array.isArray(header) ? header.join(',') : typeof header === 'string' ? header : '';
@@ -297,7 +310,11 @@ export type TotpStepResult = { pending: false; totp: true; stepToken: string; se
 /** M140: a dashboard account without an authenticator yet (ADMIN_TOTP=1) enrols one before its first session. */
 export type TotpSetupResult = { pending: false; totpSetup: true; setupToken: string; secret: string; uri: string; seconds: number };
 /** M203: the password (or the Google/Apple identity) was right; the session starts after the WhatsApp code. */
-export type PhoneStepResult = { pending: false; phoneStep: true; stepToken: string; via: PhoneCodeVia; phone: string; email: string; seconds: number; resendAfter: number };
+/**
+ * M343: `reply` = the ready WhatsApp message (`to` = the club's number, `code` = the word the app submits once the
+ * state says `proven`); `sent: false` = Meta refused the code itself, so that message is the only road.
+ */
+export type PhoneStepResult = { pending: false; phoneStep: true; stepToken: string; via: PhoneCodeVia; phone: string; email: string; seconds: number; resendAfter: number; sent?: boolean; reply?: { to: string; text: string; code: string } };
 /** M211: a first Google/Apple sign-in: no account until the number is proven on WhatsApp. M212: the provider's name and
  * e-mail ride along so the sign-up form opens filled. */
 export type PhoneFirstResult = { pending: false; phoneFirst: true; signupToken: string; seconds: number; name: string; email: string };
@@ -382,7 +399,7 @@ export function toMe(contact: HubContact): Me {
   };
 }
 
-type Deps = { hub: HubClient; sessions: SessionStore; config: Config; log: FastifyBaseLogger; otp?: AdminOtpStore; mailer?: Mailer; invites?: InvitesService; totp?: TotpStore; nameJudge?: NameJudge | null; /** M203: absent or disabled WhatsApp = no code step. */ phoneCodes?: PhoneCodeStore | null; whatsappEnabled?: () => boolean; /** M204: the accounts from before the WhatsApp sign-up. */ legacy?: LegacyAccounts; /** M260: a new account was just created with a proven number (the day-later membership reminder hangs on it). */ onRegistered?: (contact: HubContact, lang: string) => void; /** M288: an account that already existed has just proven its number on WhatsApp (the management's mail). */ onPhoneProven?: (contact: HubContact, how: 'signin' | 'app') => void };
+type Deps = { hub: HubClient; sessions: SessionStore; config: Config; log: FastifyBaseLogger; otp?: AdminOtpStore; mailer?: Mailer; invites?: InvitesService; totp?: TotpStore; nameJudge?: NameJudge | null; /** M203: absent or disabled WhatsApp = no code step. */ phoneCodes?: PhoneCodeStore | null; whatsappEnabled?: () => boolean; /** M204: the accounts from before the WhatsApp sign-up. */ legacy?: LegacyAccounts; /** M260: a new account was just created with a proven number (the day-later membership reminder hangs on it). */ onRegistered?: (contact: HubContact, lang: string) => void; /** M288: an account that already existed has just proven its number on WhatsApp (the management's mail). */ onPhoneProven?: (contact: HubContact, how: 'signin' | 'app') => void; /** M343: the club's own WhatsApp number (digits), for the ready message; null = not known, no such road. */ clubWhatsapp?: () => Promise<string | null>; /** M343: a plain answer inside the chat the member has just opened. */ answerOnWhatsapp?: (to: string, text: string) => Promise<unknown> };
 
 export class AuthService {
   private readonly meCache = new Map<string, { me: Me; at: number }>();
@@ -1299,9 +1316,9 @@ export class AuthService {
     }
     const dial = COUNTRIES.find((item) => item.code === country)?.dial.replace(/\D+/g, '') ?? '';
     const target = typeof known.phone_local === 'string' && known.phone_local ? known.phone_local : `${dial}${digits}`;
-    const begun = await store.begin({ purpose: 'codelogin', uuid: newUuid(), contactId: known.contact_id, phone: target, newPhone: digits, country, email: '', lang: typeof known.lang === 'string' ? known.lang : '' });
+    const begun = await store.begin({ keepUnsent: (await this.readyMessageTo()) !== null, purpose: 'codelogin', uuid: newUuid(), contactId: known.contact_id, phone: target, newPhone: digits, country, email: '', lang: typeof known.lang === 'string' ? known.lang : '' });
     if (!begun.ok) throw phoneCodeProblem(begun);
-    return this.phoneStepAnswer(begun.token, begun.via, target, '');
+    return this.phoneStepAnswer(begun, target, '');
   }
 
   /**
@@ -1356,9 +1373,9 @@ export class AuthService {
       throw new AuthError('phone_proof_busy', 'تعذر إرسال الرمز الآن، حاول لاحقًا أو تواصل مع الدعم', 503);
     }
     // No account yet: the store's hourly budget hangs on the number itself, as a negative id no contact can have.
-    const begun = await store.begin({ purpose: 'signup', uuid: newUuid(), contactId: -Number(`${dial}${digits}`.slice(-15)), phone: target, newPhone: digits, country, email: '', lang });
+    const begun = await store.begin({ keepUnsent: (await this.readyMessageTo()) !== null, purpose: 'signup', uuid: newUuid(), contactId: -Number(`${dial}${digits}`.slice(-15)), phone: target, newPhone: digits, country, email: '', lang });
     if (!begun.ok) throw phoneCodeProblem(begun);
-    const step: PhoneStepResult = { pending: false, phoneStep: true, stepToken: begun.token, via: 'whatsapp', phone: maskNumber(target), email: '', seconds: PHONE_CODE_SECONDS, resendAfter: PHONE_CODE_RESEND_SECONDS };
+    const step = await this.phoneStepAnswer(begun, target, '');
     return { step, emailOptional: known?.email_optional === 1 };
   }
 
@@ -1469,9 +1486,9 @@ export class AuthService {
     const contact = await this.contact(session);
     if (!this.phoneCodeOn || !String(contact.phone ?? '').trim()) throw new AuthError('phone_code_off', 'رمز واتساب غير مفعّل', 404);
     const email = mailAddressOf(contact);
-    const begun = await this.requirePhoneCodes().begin({ purpose: 'number', uuid: session.uuid, contactId: contact.id, phone: contact.phone, email, lang: contact.lang ?? '' });
+    const begun = await this.requirePhoneCodes().begin({ keepUnsent: (await this.readyMessageTo()) !== null, purpose: 'number', uuid: session.uuid, contactId: contact.id, phone: contact.phone, email, lang: contact.lang ?? '' });
     if (!begun.ok) throw phoneCodeProblem(begun);
-    return this.phoneStepAnswer(begun.token, begun.via, contact.phone, email);
+    return this.phoneStepAnswer(begun, contact.phone, email);
   }
 
   private requirePhoneCodes(): PhoneCodeStore {
@@ -1479,18 +1496,68 @@ export class AuthService {
     return this.deps.phoneCodes;
   }
 
-  private phoneStepAnswer(stepToken: string, via: PhoneCodeVia, phone: string, email: string): PhoneStepResult {
-    return { pending: false, phoneStep: true, stepToken, via, phone: maskNumber(phone), email: maskEmail(email), seconds: PHONE_CODE_SECONDS, resendAfter: PHONE_CODE_RESEND_SECONDS };
+  private async phoneStepAnswer(begun: Extract<PhoneCodeBegin, { ok: true }>, phone: string, email: string): Promise<PhoneStepResult> {
+    const to = await this.readyMessageTo();
+    return {
+      pending: false,
+      phoneStep: true,
+      stepToken: begun.token,
+      via: begun.via,
+      phone: maskNumber(phone),
+      email: maskEmail(email),
+      seconds: PHONE_CODE_SECONDS,
+      resendAfter: PHONE_CODE_RESEND_SECONDS,
+      ...(to ? { sent: begun.sent, reply: { to, text: readyMessage(begun.lang, begun.reply), code: begun.reply } } : {}),
+    };
+  }
+
+  /** M343: the club's WhatsApp number, for a bundle that draws the ready-message button. Null = the code is the only road. */
+  private async readyMessageTo(): Promise<string | null> {
+    if (bundleScope.getStore()?.waReply !== true) return null;
+    return (await this.deps.clubWhatsapp?.().catch(() => null)) ?? null;
+  }
+
+  /** M343 «أكواد واتساب»: the code steps of the last days, counts only. */
+  async phoneCodeTally(days: number) {
+    return (await this.deps.phoneCodes?.tally(days)) ?? null;
+  }
+
+  /** M343: what the code screen asks every few seconds. A step that is gone answers `gone`, never an error. */
+  async phoneStepState(stepToken: string): Promise<{ state: PhoneCodeState }> {
+    return { state: await this.requirePhoneCodes().state(stepToken) };
+  }
+
+  /**
+   * M343: Meta's webhook handed over a member's own WhatsApp message. One that carries the word of that number's
+   * live step proves the number; the member is told so in the chat he has just opened (a plain answer inside the
+   * service window, no template and no charge). A message that looks like the ready one but fits no live step is told
+   * to ask again; every other message is left to the people who read the club's WhatsApp.
+   */
+  async phoneInbound(from: string, text: string): Promise<boolean> {
+    const hit = await this.deps.phoneCodes?.inbound(from, text);
+    // Only the app's own message, as it was written: a member who names the club in a question gets no machine answer.
+    const ready = /Investors Club:\s*[\d٠-٩۰-۹]{4}\s*$/i.test(text);
+    if (!hit?.matched && !ready) return false;
+    const english = hit ? hit.lang === 'en' : !/[؀-ۿ]/.test(text);
+    const answer = hit?.matched
+      ? english
+        ? 'Your number is confirmed ✅ Go back to the Investors Club app to continue. If you did not ask for this, ignore this message.'
+        : 'تم تأكيد رقمك ✅ عُد إلى تطبيق Investors Club لإكمال الدخول. إذا لم تطلب ذلك، تجاهل هذه الرسالة.'
+      : english
+        ? 'This request has expired or the number in the message was changed. Open the Investors Club app and tap the WhatsApp message button again.'
+        : 'انتهت مهلة هذا الطلب أو تغيّر الرقم الذي في الرسالة. افتح تطبيق Investors Club واضغط زر رسالة واتساب من جديد.';
+    await this.deps.answerOnWhatsapp?.(from, answer)?.catch((error: unknown) => this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'the answer to a ready WhatsApp message did not leave'));
+    return hit?.matched === true;
   }
 
   private async beginPhoneStep(uuid: string, contact: HubContact): Promise<PhoneStepResult> {
     const email = mailAddressOf(contact);
-    const begun = await this.requirePhoneCodes().begin({ purpose: 'signin', uuid, contactId: contact.id, phone: contact.phone, email, lang: contact.lang ?? '' });
+    const begun = await this.requirePhoneCodes().begin({ keepUnsent: (await this.readyMessageTo()) !== null, purpose: 'signin', uuid, contactId: contact.id, phone: contact.phone, email, lang: contact.lang ?? '' });
     if (!begun.ok) {
       await this.dropVisitor(uuid);
       throw phoneCodeProblem(begun);
     }
-    return this.phoneStepAnswer(begun.token, begun.via, contact.phone, email);
+    return this.phoneStepAnswer(begun, contact.phone, email);
   }
 
   /**
@@ -1521,9 +1588,9 @@ export class AuthService {
     const dry = await this.deps.hub.call('profile', { uuid: session.uuid, phone, country, dry_run: 1 });
     const target = typeof dry.phone_local === 'string' && dry.phone_local ? dry.phone_local : phone;
     const email = mailAddressOf(contact);
-    const begun = await this.requirePhoneCodes().begin({ purpose: 'number', uuid: session.uuid, contactId: contact.id, phone: target, newPhone: phone, country, email, lang: contact.lang ?? '' });
+    const begun = await this.requirePhoneCodes().begin({ keepUnsent: (await this.readyMessageTo()) !== null, purpose: 'number', uuid: session.uuid, contactId: contact.id, phone: target, newPhone: phone, country, email, lang: contact.lang ?? '' });
     if (!begun.ok) throw phoneCodeProblem(begun);
-    return this.phoneStepAnswer(begun.token, begun.via, target, email);
+    return this.phoneStepAnswer(begun, target, email);
   }
 
   async confirmPhoneChange(session: SessionRecord, stepToken: string, code: string, source?: AppSource): Promise<Me> {

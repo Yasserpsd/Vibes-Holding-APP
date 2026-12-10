@@ -442,6 +442,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     mailOff: new Set((config.WHATSAPP_MAIL_OFF ?? '').split(',').map((kind) => kind.trim()).filter((kind) => kind && kind !== 'invoice')),
     // M204: Meta could not deliver a sign-in/number code; a new one goes to the account's e-mail by itself.
     onCodeFailed: (messageId) => phoneCodes.deliveryFailed(messageId),
+    // M343: a member's own message with the word of his live code step proves the number (WhatsApp only, no e-mail).
+    onInbound: (from, text) => auth.phoneInbound(from, text),
     // M251: the address for a management-message notice WhatsApp refused on every try (the hub's, rule 2).
     emailOf: async (contactId) => {
       const { contact } = await hubClient.call('member_status', { contact_id: contactId });
@@ -478,8 +480,9 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const totp = new TotpStore(kv);
   // M156: the AI pass on display names (rules run without it); fails open on any model trouble.
   const nameJudge = config.OPENAI_API_KEY ? new NameJudge({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl }) : null;
-  // M203: the WhatsApp code at sign-in and on a new number. M204: WhatsApp first; the e-mail carries it by itself only
-  // when Meta refuses the send or reports it undelivered (`onCodeFailed` above), never as the member's choice.
+  // M203: the WhatsApp code at sign-in and on a new number. M343 (owner, 2026-12-10: «واتس اب فقط»): the store asks for
+  // WhatsApp only, the M204 e-mail fallback is closed (the `email` branch stays for the type, nothing calls it); a code
+  // that does not arrive is replaced by the member's own WhatsApp message (`onInbound` above).
   const phoneCodes = new PhoneCodeStore(kv, async (via, step, code) => {
     if (via === 'email') return { sent: await auth.mailPhoneCode(step.email, code, step.lang) };
     const out = await whatsapp.sendCode({ phone: step.phone, lang: step.lang, code });
@@ -515,6 +518,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     nameJudge,
     phoneCodes,
     whatsappEnabled: () => whatsapp.enabled,
+    clubWhatsapp: () => whatsapp.ownNumber(),
+    answerOnWhatsapp: (to, text) => whatsapp.answer(to, text),
     legacy,
     onRegistered: (contact, lang) => void membershipReminder.note({ phone: contact.phone, name: contact.name, lang }),
     onPhoneProven: (contact, how) => notifier.phoneProven({ name: contact.name ?? '', phone: contact.phone ?? '', email: contact.email ?? '', contactId: contact.id, how }),

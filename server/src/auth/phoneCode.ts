@@ -1,6 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 
 import type { KV } from '../store.js';
+import { normalizePhone } from '../whatsapp/phone.js';
 import { newToken } from './sessions.js';
 
 /**
@@ -11,7 +12,10 @@ import { newToken } from './sessions.js';
  */
 /** M259 adds `codelogin`: the code IS the sign-in (no password before it). WhatsApp only, like a number's proof. */
 export type PhoneCodePurpose = 'signin' | 'number' | 'signup' | 'codelogin';
-/** M204: WhatsApp first, always. `email` = WhatsApp did not carry this code, so it went to the account's address by itself. */
+/**
+ * M343 (owner, 2026-12-10: «واتس اب فقط زي ما اتفقنا»): every code travels on WhatsApp and nowhere else. `email` stays in
+ * the type only for the bundles and callers that still read it; no step is born or turned to it any more.
+ */
 export type PhoneCodeVia = 'whatsapp' | 'email';
 
 export type PhoneCodeStep = {
@@ -32,8 +36,14 @@ export type PhoneCodeStep = {
   salt?: string;
   /** Meta's id of the WhatsApp message that carries the live code. */
   waMessageId?: string;
-  /** Meta reported this number unreachable: the next codes go straight to the e-mail. */
+  /** Meta reported this number unreachable: no further code is paid for; the member's own message can still finish the step. */
   unreachable?: boolean;
+  /** M343: Meta refused the send itself (no balance, a block); the step lives only for the member's own message. */
+  unsent?: boolean;
+  /** M343: the word the app puts in the ready WhatsApp message. Arriving FROM this number, it stands for the code. */
+  replyWord?: string;
+  /** M343: when that message arrived. */
+  repliedAt?: string;
   codeExpiresAt: string;
   attempts: number;
   sends: number;
@@ -49,13 +59,25 @@ export type PhoneCodeWaiver = { by: string; at: string };
 
 type PhoneCodeAccount = { windowStart: string; steps: number; wrong: number; liveKey: string | null };
 
-export type PhoneCodeBegin = { ok: true; token: string; via: PhoneCodeVia } | { ok: false; reason: 'cooldown'; waitSeconds: number } | { ok: false; reason: 'send_failed' };
+export type PhoneCodeBegin = { ok: true; token: string; via: PhoneCodeVia; reply: string; sent: boolean; lang: string } | { ok: false; reason: 'cooldown'; waitSeconds: number } | { ok: false; reason: 'send_failed' };
 export type PhoneCodeResend = { ok: true; via: PhoneCodeVia } | { ok: false; reason: 'gone' | 'too_many' | 'send_failed' } | { ok: false; reason: 'too_soon'; waitSeconds: number };
 /** M211: a number proven before the account exists. The sign-up carries the token; it dies with the account's creation. */
 export type PhoneProof = { phone: string; country: string; local: string; expiresAt: string };
 
 /** M211: a first Google/Apple sign-in, held until its number is proven. The account does not exist yet. */
 export type SocialSignup = { identity: { provider: string; sub: string; email: string; name: string }; lang: string; source: string; expiresAt: string };
+
+/** M343: what the code screen asks every few seconds. `failed` = the code did not reach the number; `proven` = the member's own message arrived. */
+export type PhoneCodeState = 'gone' | 'waiting' | 'failed' | 'proven';
+/** M343: an incoming WhatsApp message against the live step of its number. Null = that number has no live step. */
+export type PhoneCodeInbound = { matched: boolean; lang: string } | null;
+
+/**
+ * M343: what happened to the day's code steps, counts only. `unsent` = Meta refused the send; `undelivered` = Meta
+ * accepted it and reported later that it did not arrive; `byMessage` = finished by the member's own WhatsApp message.
+ */
+export type PhoneCodeTally = { started: number; unsent: number; undelivered: number; finished: number; byMessage: number };
+const NO_TALLY: PhoneCodeTally = { started: 0, unsent: 0, undelivered: 0, finished: 0, byMessage: 0 };
 
 export type PhoneCodeCheck = { ok: true; step: PhoneCodeStep } | { ok: false; reason: 'gone' | 'locked' | 'code_expired' } | { ok: false; reason: 'bad_code'; attemptsLeft: number };
 
@@ -78,6 +100,8 @@ const proofKey = (token: string): string => `phone-proof:${createHash('sha256').
 const socialSignupKey = (token: string): string => `social-signup:${createHash('sha256').update(token).digest('hex')}`;
 const dailyKey = (): string => `phone-proof-day:${new Date().toISOString().slice(0, 10)}`;
 const waiverKey = (contactId: number): string => `phone-code-waived:${contactId}`;
+const replyKey = (digits: string): string => `phone-code-reply:${createHash('sha256').update(digits).digest('hex')}`;
+const tallyKey = (day: string): string => `phone-code-tally:${day}`;
 const messageKey = (messageId: string): string => `phone-code-message:${createHash('sha256').update(messageId).digest('hex')}`;
 const hashCode = (token: string, code: string): string => createHash('sha256').update(`${token}:${code}`).digest('hex');
 
@@ -87,13 +111,11 @@ function sameHash(left: string, right: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/**
- * Only the sign-in code may fall to the e-mail. A number proving itself, the registered one or a new one, is the step
- * the e-mail cannot stand in for (a mailed code proves nothing about the number). Owner, 2026-11-06: the member may
- * change his number himself whenever he likes, «اهم حاجه لما يغير الرقم يجيله كود علي واتس اب»: when WhatsApp cannot
- * carry that code the step fails, and he types another number or reaches support.
- */
-const mayMail = (step: Pick<PhoneCodeStep, 'purpose'>): boolean => step.purpose === 'signin';
+/** Four digits standing alone in a message, whatever numerals the keyboard typed them in. */
+function wordsOf(text: string): string[] {
+  const latin = text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  return latin.match(/(?<!\d)\d{4}(?!\d)/g) ?? [];
+}
 
 /** `•••123`: what the app shows of a number. */
 export function maskNumber(phone: string): string {
@@ -101,11 +123,12 @@ export function maskNumber(phone: string): string {
 }
 
 /**
- * The code is kept hashed, works once and dies after five wrong tries. M204 (owner, 2026-11-06: «خلي اوتوماتيك اي عملية
- * عموما متنفذتش واتس اب تتبعت ايميل… في حالات ضيقة جدا»): it always goes to WhatsApp first and the member has no e-mail
- * button; the e-mail carries it BY ITSELF only when Meta refuses the send or reports later that the message was not
- * delivered (`deliveryFailed`). The step remembers the channel, because only a code that travelled on WhatsApp proves
- * the number. An admin can also vouch for a number (`waive`). An account has one live step and an hourly budget, so a
+ * The code is kept hashed, works once and dies after five wrong tries. It travels on WhatsApp only (M343, owner,
+ * 2026-12-10; the M204 e-mail fallback is closed). When it does not arrive, the member proves the number the other way
+ * round: the app opens WhatsApp on the club's number with a ready message that carries the step's `replyWord`, and a
+ * message with that word arriving FROM the step's number (`inbound`, fed by Meta's webhook) lets the word stand for
+ * the code. That road needs no template, no balance and no delivery, and it is the stronger proof: Meta itself names
+ * the sender. An admin can also vouch for a number (`waive`). An account has one live step and an hourly budget, so a
  * right password cannot buy endless paid messages. The code itself is never logged.
  */
 export class PhoneCodeStore {
@@ -117,7 +140,11 @@ export class PhoneCodeStore {
     private readonly send: PhoneCodeSend,
   ) {}
 
-  async begin(input: Pick<PhoneCodeStep, 'purpose' | 'uuid' | 'contactId' | 'phone' | 'newPhone' | 'country' | 'email' | 'lang'>): Promise<PhoneCodeBegin> {
+  /**
+   * `keepUnsent` (M343, a bundle that draws the ready-message button): when Meta refuses the send itself the step is
+   * born all the same, marked `unsent`, so the member's own WhatsApp message can still finish it.
+   */
+  async begin({ keepUnsent, ...input }: Pick<PhoneCodeStep, 'purpose' | 'uuid' | 'contactId' | 'phone' | 'newPhone' | 'country' | 'email' | 'lang'> & { keepUnsent?: boolean }): Promise<PhoneCodeBegin> {
     return this.exclusive(accountKey(input.contactId), async () => {
       const account = await this.loadAccount(input.contactId);
       if (account.steps >= MAX_STEPS_PER_WINDOW || account.wrong >= MAX_WRONG_PER_WINDOW) {
@@ -129,14 +156,21 @@ export class PhoneCodeStore {
       const token = newToken();
       const code = this.newCode();
       const sent = await this.deliver(input, code);
-      if (!sent) return { ok: false, reason: 'send_failed' };
-      const via = sent.via;
+      if (!sent && !keepUnsent) return { ok: false, reason: 'send_failed' };
+      const via: PhoneCodeVia = 'whatsapp';
+      // Never the code itself: a member who typed the word by mistake must not have guessed the code.
+      let replyWord = this.newCode();
+      while (replyWord === code) replyWord = this.newCode();
       const now = Date.now();
-      if (sent.messageId) await this.kv.set(messageKey(sent.messageId), { key: keyFor(token) });
+      if (sent?.messageId) await this.kv.set(messageKey(sent.messageId), { key: keyFor(token) });
+      const digits = normalizePhone(input.phone);
+      if (digits) await this.kv.set(replyKey(digits), { key: keyFor(token) });
       await this.kv.set(keyFor(token), {
         ...input,
         via,
-        ...(sent.messageId ? { waMessageId: sent.messageId } : {}),
+        ...(sent?.messageId ? { waMessageId: sent.messageId } : {}),
+        ...(sent ? {} : { unsent: true }),
+        replyWord,
         codeHash: hashCode(token, code),
         codeExpiresAt: new Date(now + PHONE_CODE_SECONDS * 1000).toISOString(),
         attempts: 0,
@@ -145,7 +179,8 @@ export class PhoneCodeStore {
         expiresAt: new Date(now + PHONE_CODE_SECONDS * 1000).toISOString(),
       } satisfies PhoneCodeStep);
       await this.kv.set(accountKey(input.contactId), { ...spent, liveKey: keyFor(token) });
-      return { ok: true, token, via };
+      await this.count(sent ? ['started'] : ['started', 'unsent']);
+      return { ok: true, token, via, reply: replyWord, sent: sent !== null, lang: input.lang };
     });
   }
 
@@ -161,11 +196,11 @@ export class PhoneCodeStore {
       const code = this.newCode();
       const sent = await this.deliver(step, code);
       if (!sent) return { ok: false, reason: 'send_failed' };
-      const via = sent.via;
+      const via: PhoneCodeVia = 'whatsapp';
       const now = Date.now();
       if (step.waMessageId) await this.kv.delete(messageKey(step.waMessageId));
       if (sent.messageId) await this.kv.set(messageKey(sent.messageId), { key: keyFor(token) });
-      const { salt: _salt, waMessageId: _old, ...kept } = step;
+      const { salt: _salt, waMessageId: _old, unsent: _unsent, ...kept } = step;
       await this.kv.set(keyFor(token), {
         ...kept,
         via,
@@ -185,9 +220,12 @@ export class PhoneCodeStore {
       const step = await this.load(token);
       if (!step) return { ok: false, reason: 'gone' };
       if (Date.parse(step.codeExpiresAt) <= Date.now()) return { ok: false, reason: 'code_expired' };
-      if (sameHash(step.codeHash, hashCode(step.salt ?? token, code))) {
+      // M343: once the member's own message arrived from the number, the word the app holds stands for the code.
+      const byMessage = Boolean(step.repliedAt && step.replyWord && code === step.replyWord);
+      if (byMessage || sameHash(step.codeHash, hashCode(step.salt ?? token, code))) {
         await this.drop(keyFor(token));
         await this.updateAccount(step.contactId, (account) => ({ ...account, liveKey: null }));
+        await this.count(byMessage ? ['finished', 'byMessage'] : ['finished']);
         return { ok: true, step };
       }
       const account = await this.updateAccount(step.contactId, (current) => ({ ...current, wrong: current.wrong + 1 }));
@@ -208,7 +246,8 @@ export class PhoneCodeStore {
 
   /**
    * Meta's webhook: the WhatsApp message with a live code was not delivered (no WhatsApp on the number, 131026…).
-   * A NEW code goes to the account's e-mail by itself and the step turns to `email`. True = a code was mailed.
+   * The step is marked `unreachable`: the screen says so at once (`state`), no second code is paid for, and the
+   * member's own message stays open. True = a live step was marked.
    */
   async deliveryFailed(messageId: string): Promise<boolean> {
     const link = await this.kv.get<{ key: string }>(messageKey(messageId));
@@ -217,41 +256,77 @@ export class PhoneCodeStore {
     return this.exclusive(link.key, async () => {
       const step = await this.kv.get<PhoneCodeStep>(link.key);
       if (!step || step.waMessageId !== messageId || Date.parse(step.expiresAt) <= Date.now()) return false;
-      const code = this.newCode();
-      const salt = newToken();
       const { waMessageId: _old, ...kept } = step;
-      if (!mayMail(step) || !(await this.send('email', step, code)).sent) {
-        await this.kv.set(link.key, { ...kept, unreachable: true } satisfies PhoneCodeStep);
-        return false;
-      }
-      const now = Date.now();
-      await this.kv.set(link.key, {
-        ...kept,
-        via: 'email',
-        unreachable: true,
-        salt,
-        codeHash: hashCode(salt, code),
-        codeExpiresAt: new Date(now + PHONE_CODE_SECONDS * 1000).toISOString(),
-        expiresAt: new Date(now + PHONE_CODE_SECONDS * 1000).toISOString(),
-      } satisfies PhoneCodeStep);
+      await this.kv.set(link.key, { ...kept, unreachable: true } satisfies PhoneCodeStep);
+      await this.count(['undelivered']);
       return true;
     });
   }
 
-  /** WhatsApp first; the e-mail only when it refuses, or when Meta already said the number is unreachable. Null = nothing left. */
-  private async deliver(step: Pick<PhoneCodeStep, 'purpose' | 'newPhone' | 'phone' | 'email' | 'lang' | 'unreachable'>, code: string): Promise<{ via: PhoneCodeVia; messageId?: string } | null> {
-    if (!step.unreachable) {
-      const onWhatsapp = await this.send('whatsapp', step, code);
-      if (onWhatsapp.sent) return { via: 'whatsapp', ...(onWhatsapp.messageId ? { messageId: onWhatsapp.messageId } : {}) };
-    }
-    if (!mayMail(step)) return null;
-    return (await this.send('email', step, code)).sent ? { via: 'email' } : null;
+  /** The day's tally never breaks a step: a count that cannot be saved is dropped. */
+  private async count(fields: (keyof PhoneCodeTally)[]): Promise<void> {
+    const key = tallyKey(new Date().toISOString().slice(0, 10));
+    await this.exclusive(key, async () => {
+      const tally = { ...NO_TALLY, ...((await this.kv.get<PhoneCodeTally>(key)) ?? {}) };
+      for (const field of fields) tally[field] += 1;
+      await this.kv.set(key, tally);
+    }).catch(() => undefined);
   }
 
-  /** Removes a step together with the link from its WhatsApp message. */
+  /** M343: the last `days` days added up, today included. `since` = the first of those days that has a tally. */
+  async tally(days: number): Promise<PhoneCodeTally & { since: string | null }> {
+    const sum = { ...NO_TALLY };
+    let since: string | null = null;
+    for (let back = days - 1; back >= 0; back -= 1) {
+      const day = new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+      const tally = await this.kv.get<PhoneCodeTally>(tallyKey(day));
+      if (!tally) continue;
+      since ??= day;
+      for (const field of Object.keys(NO_TALLY) as (keyof PhoneCodeTally)[]) sum[field] += tally[field] ?? 0;
+    }
+    return { ...sum, since };
+  }
+
+  /** M343: where the step stands, for the code screen. It never changes the step. */
+  async state(token: string): Promise<PhoneCodeState> {
+    const step = await this.load(token);
+    if (!step) return 'gone';
+    if (step.repliedAt) return 'proven';
+    return step.unreachable || step.unsent ? 'failed' : 'waiting';
+  }
+
+  /**
+   * M343: a WhatsApp message arrived from `from`. When that number has a live step and the message carries the step's
+   * word, the step is proven: `check` then takes the word in the code's place. Any other message leaves it untouched,
+   * so a member who happens to write to support cannot open somebody else's waiting step.
+   */
+  async inbound(from: string, text: string): Promise<PhoneCodeInbound> {
+    const raw = from.replace(/\D+/g, '');
+    const link = (await this.kv.get<{ key: string }>(replyKey(normalizePhone(`+${raw}`) ?? raw))) ?? (await this.kv.get<{ key: string }>(replyKey(raw)));
+    if (!link) return null;
+    return this.exclusive(link.key, async () => {
+      const step = await this.kv.get<PhoneCodeStep>(link.key);
+      if (!step?.replyWord || Date.parse(step.expiresAt) <= Date.now()) return null;
+      if (!wordsOf(text).includes(step.replyWord)) return { matched: false, lang: step.lang };
+      if (!step.repliedAt) await this.kv.set(link.key, { ...step, repliedAt: new Date().toISOString() } satisfies PhoneCodeStep);
+      return { matched: true, lang: step.lang };
+    });
+  }
+
+  /** WhatsApp only. Null = the code did not leave (Meta refused it, or already reported the number unreachable). */
+  private async deliver(step: Pick<PhoneCodeStep, 'phone' | 'email' | 'lang' | 'unreachable'>, code: string): Promise<{ messageId?: string } | null> {
+    if (step.unreachable) return null;
+    const onWhatsapp = await this.send('whatsapp', step, code);
+    return onWhatsapp.sent ? { ...(onWhatsapp.messageId ? { messageId: onWhatsapp.messageId } : {}) } : null;
+  }
+
+  /** Removes a step together with the links from its WhatsApp message and from its number. */
   private async drop(key: string): Promise<void> {
     const step = await this.kv.get<PhoneCodeStep>(key);
     if (step?.waMessageId) await this.kv.delete(messageKey(step.waMessageId));
+    const digits = step ? normalizePhone(step.phone) : null;
+    // A newer step of the same number owns the link by now; only the step's own link goes with it.
+    if (digits && (await this.kv.get<{ key: string }>(replyKey(digits)))?.key === key) await this.kv.delete(replyKey(digits));
     await this.kv.delete(key);
   }
 

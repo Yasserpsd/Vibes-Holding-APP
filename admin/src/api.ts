@@ -677,6 +677,20 @@ export type RefusalReport = {
   steps: { step: 'register' | 'login' | 'reset'; label: string; opened: number; passed: number; refused: number; reasons: { code: string; field: string; label: string; count: number; ios: number; android: number }[] }[];
 };
 
+/** M343 «أكواد واتساب» — mirrors GET /api/admin/auth/codes. Counts only. */
+export type CodeReport = {
+  days: number;
+  on: boolean;
+  /** The club's number is known, so the app can offer «أرسل لنا رسالة واتساب». */
+  readyMessage: boolean;
+  steps: { started: number; unsent: number; undelivered: number; finished: number; byMessage: number; since: string | null } | null;
+  logFrom: string | null;
+  codes: { sent: number; delivered: number; read: number; failed: number; waiting: number } | null;
+  reasons: { reason: string; count: number }[];
+  countries: { dial: string; name: string; nameEn: string; sent: number; delivered: number; failed: number }[];
+  inbound: number;
+};
+
 /** M304 «مسار الاشتراك» — mirrors server/src/funnel/service.ts. Counts only. */
 export type FunnelStepKey = 'opened' | 'number' | 'proved' | 'form' | 'membership' | 'bought';
 export type FunnelReport = {
@@ -1020,6 +1034,7 @@ export const api = {
   // M341 «تجربة العضو»: the home steps card and the satisfaction answers.
   journey: () => call<JourneyReport>('GET', '/api/admin/journey'),
   saveJourney: (config: JourneyConfig) => call<{ config: JourneyConfig }>('PUT', '/api/admin/journey/config', config),
+  authCodes: (days: number) => call<CodeReport>('GET', `/api/admin/auth/codes?days=${days}`),
   authRefusals: (days: number) => call<RefusalReport>('GET', `/api/admin/auth/refusals?days=${days}`),
   funnel: (days: number) => call<FunnelReport>('GET', `/api/admin/funnel?days=${days}`),
   bannerTaps: (days: number) => call<BannerTaps>('GET', `/api/admin/banner-taps?days=${days}`),

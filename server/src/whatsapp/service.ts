@@ -1,3 +1,4 @@
+import { COUNTRIES } from '../hub/phone.js';
 import { ACCOUNT_WIDE, refusalOf, type Refusal } from './reasons.js';
 import { randomUUID } from 'node:crypto';
 
@@ -106,6 +107,8 @@ type Deps = {
   mailOff?: ReadonlySet<string>;
   /** M204: Meta reported a `code` message as failed; the owner of the code sends it another way. */
   onCodeFailed?: (messageId: string) => Promise<unknown>;
+  /** M343: a member wrote to the club's number; the code steps look for their ready message in it. */
+  onInbound?: (from: string, text: string) => Promise<unknown>;
   /** M251: the e-mail of an account (the hub's, rule 2), for the message WhatsApp refused on every try. */
   emailOf?: (contactId: number) => Promise<string | null>;
 };
@@ -120,6 +123,36 @@ export class WhatsappService {
 
   /** M312: the screen a management message's button opens (the dashboard's choice on the post); set once the posts exist. */
   postLink: ((postId: string) => Promise<string | null>) | null = null;
+
+  private ownNumberAsked: Promise<string | null> | null = null;
+
+  /**
+   * M343: the club's own WhatsApp number, read once from Meta (the phone id alone cannot be dialled). A failed read is
+   * asked again on the next call; null = unknown, and the app then draws no ready-message button.
+   */
+  ownNumber(): Promise<string | null> {
+    if (!this.enabled || !this.deps.client) return Promise.resolve(null);
+    this.ownNumberAsked ??= this.deps.client.ownNumber().catch((error: unknown) => {
+      this.ownNumberAsked = null;
+      this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'the club WhatsApp number could not be read');
+      return null;
+    });
+    return this.ownNumberAsked;
+  }
+
+  /** M343: a plain answer to a member who has just written to the club. False = it did not leave. Never throws. */
+  async answer(to: string, text: string): Promise<boolean> {
+    const phone = normalizePhone(`+${to.replace(/\D+/g, '')}`);
+    if (!this.enabled || !this.deps.client || !phone) return false;
+    try {
+      await this.deps.client.sendText(phone, text);
+      this.deps.log.info({ to: maskPhone(phone) }, 'whatsapp answer sent');
+      return true;
+    } catch (error) {
+      this.deps.log.warn({ to: maskPhone(phone), err: error instanceof Error ? error.message : 'error' }, 'whatsapp answer refused');
+      return false;
+    }
+  }
 
   get enabled(): boolean {
     return this.deps.enabled && this.deps.client !== null;
@@ -436,6 +469,46 @@ export class WhatsappService {
     });
   }
 
+  /**
+   * M343 «أكواد واتساب»: what Meta did with the codes of the last `days` days, counts only (no number leaves here).
+   * The log keeps the newest records of every kind, so `logFrom` says how far back it really reaches.
+   */
+  async codeReport(days: number): Promise<{ logFrom: string | null; codes: { sent: number; delivered: number; read: number; failed: number; waiting: number }; reasons: { reason: Refusal; count: number }[]; countries: { dial: string; sent: number; delivered: number; failed: number }[]; inbound: number }> {
+    const records = await this.records();
+    const since = (this.deps.now ?? Date.now)() - days * 86_400_000;
+    const inWindow = records.filter((record) => Date.parse(record.createdAt) >= since);
+    const codes = { sent: 0, delivered: 0, read: 0, failed: 0, waiting: 0 };
+    const reasons = new Map<Refusal, number>();
+    const countries = new Map<string, { dial: string; sent: number; delivered: number; failed: number }>();
+    for (const record of inWindow) {
+      if (record.kind !== 'code') continue;
+      const dial = dialOf(record.to);
+      const country = countries.get(dial) ?? { dial, sent: 0, delivered: 0, failed: 0 };
+      countries.set(dial, country);
+      codes.sent += 1;
+      country.sent += 1;
+      if (record.status === 'failed') {
+        codes.failed += 1;
+        country.failed += 1;
+        const reason = refusalOf(record.error);
+        reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+      } else if (record.status === 'delivered' || record.status === 'read') {
+        codes.delivered += 1;
+        country.delivered += 1;
+        if (record.status === 'read') codes.read += 1;
+      } else {
+        codes.waiting += 1;
+      }
+    }
+    return {
+      logFrom: records[0]?.createdAt.slice(0, 10) ?? null,
+      codes,
+      reasons: [...reasons].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+      countries: [...countries.values()].sort((a, b) => b.sent - a.sent).slice(0, 8),
+      inbound: inWindow.filter((record) => record.kind === 'inbound').length,
+    };
+  }
+
   async recent(limit = 20): Promise<WaRecord[]> {
     return (await this.records()).slice(-limit).reverse();
   }
@@ -632,6 +705,9 @@ export class WhatsappService {
           counts.inbound += 1;
         }
       });
+      for (const item of inbound) {
+        await this.deps.onInbound?.(item.from, item.text).catch((error: unknown) => this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'an incoming message could not be matched to a code step'));
+      }
       for (const messageId of failedCodes) {
         await this.deps.onCodeFailed?.(messageId).catch((error: unknown) => this.deps.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'undelivered code could not be re-sent'));
       }
@@ -641,6 +717,10 @@ export class WhatsappService {
     return counts;
   }
 }
+
+/** The country code a stored number starts with (the longest one the club's country list knows). */
+const DIALS = [...new Set(COUNTRIES.map((country) => country.dial.replace(/\D+/g, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
+const dialOf = (phone: string): string => DIALS.find((dial) => phone.startsWith(dial)) ?? '';
 
 const asObject = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);

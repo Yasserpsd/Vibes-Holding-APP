@@ -24,10 +24,19 @@ class CaptureMailer implements Mailer {
 }
 
 /** Meta on the wire: the template list, and every code as it left. `refuse` makes Meta answer an error. */
-const wa = { codes: [] as { to: string; code: string }[], refuse: false };
+const wa = { codes: [] as { to: string; code: string }[], answers: [] as { to: string; text: string }[], refuse: false };
+/** M343: a bundle that draws the ready-message button. */
+const REPLY_BUNDLE = `${NEW_BUNDLE},waReply`;
+const CLUB_NUMBER = '966550001234';
 const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
   if (String(url).includes('message_templates')) {
     return new Response(JSON.stringify({ data: [{ name: 'club_login_code', language: 'ar', status: 'APPROVED', category: 'AUTHENTICATION', components: [{ type: 'BODY', text: 'رمزك {{1}}' }] }] }), { status: 200 });
+  }
+  if (String(url).includes('display_phone_number')) return new Response(JSON.stringify({ display_phone_number: '+966 55 000 1234' }), { status: 200 });
+  if (String(url).includes('/messages') && (JSON.parse(String(init?.body)) as { type?: string }).type === 'text') {
+    const body = JSON.parse(String(init?.body)) as { to: string; text: { body: string } };
+    wa.answers.push({ to: body.to, text: body.text.body });
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.answer.${wa.answers.length}` }] }), { status: 200 });
   }
   if (String(url).includes('/messages')) {
     if (wa.refuse) return new Response(JSON.stringify({ error: { code: 131026, message: 'undeliverable' } }), { status: 400 });
@@ -169,42 +178,106 @@ test('m204: WhatsApp is the only channel: a bundle from before M204 asking for t
   assert.equal(mailer.sent.length, 0);
 });
 
-const mailedCode = (): string => /\d{4}/.exec(mailer.sent.at(-1)?.text ?? '')?.[0] ?? '';
+/** Meta's webhook, as the app's own number receives it. */
+const hook = (value: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/whatsapp/webhook', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ entry: [{ changes: [{ value }] }] }) });
+const wrote = (sender: string, body: string) => hook({ messages: [{ from: sender, type: 'text', text: { body } }] });
+const stateOf = async (stepToken: string): Promise<string> => (await call('POST', '/api/auth/phone/state', { stepToken })).json().state as string;
 
-test('m204: Meta refused the send: the code goes to the e-mail by itself, signs in and proves nothing about the number', async () => {
+test('m343: WhatsApp only — Meta refused the send: an older bundle is told so, and nothing is mailed', async () => {
   const account = await member();
   wa.refuse = true;
   mailer.sent.length = 0;
   const signIn = await call('POST', '/api/auth/login', { login: account.email, password: account.password });
   wa.refuse = false;
-  assert.equal(signIn.statusCode, 200, signIn.body);
-  assert.equal(signIn.json().via, 'email');
-  assert.equal(signIn.json().token, undefined);
-  assert.equal(mailer.sent.length, 1);
-  assert.deepEqual(mailer.sent[0]?.to, [account.email]);
-  const done = await call('POST', '/api/auth/phone/verify', { stepToken: signIn.json().stepToken, code: mailedCode() });
-  assert.equal(done.statusCode, 200, done.body);
-  assert.equal(done.json().fixPhone, true);
-  assert.equal(done.json().me.phoneVerified, false);
+  assert.equal(signIn.statusCode, 503, signIn.body);
+  assert.equal(signIn.json().error.code, 'phone_code_send_failed');
+  assert.equal(mailer.sent.length, 0);
 });
 
-test('m204: Meta accepted the code and then reported it undelivered: a new code is mailed once and ends the sign-in', async () => {
+test('m343: Meta refused the send: a bundle with the ready message gets the step, and the member\'s own message signs him in and proves the number', async () => {
+  const account = await member();
+  wa.refuse = true;
+  mailer.sent.length = 0;
+  wa.answers.length = 0;
+  const signIn = await call('POST', '/api/auth/login', { login: account.email, password: account.password }, undefined, REPLY_BUNDLE);
+  wa.refuse = false;
+  assert.equal(signIn.statusCode, 200, signIn.body);
+  const step = signIn.json();
+  assert.equal(step.via, 'whatsapp');
+  assert.equal(step.sent, false);
+  assert.equal(step.reply.to, CLUB_NUMBER);
+  assert.match(step.reply.code, /^\d{4}$/);
+  assert.ok(step.reply.text.includes(step.reply.code) && step.reply.text.includes('Investors Club'));
+  assert.equal(await stateOf(step.stepToken), 'failed');
+  // The word alone opens nothing: the message has to arrive first.
+  const early = await call('POST', '/api/auth/phone/verify', { stepToken: step.stepToken, code: step.reply.code });
+  assert.equal(early.statusCode, 400, early.body);
+
+  const sender = `966${account.phone.slice(1)}`;
+  assert.equal((await wrote(sender, step.reply.text)).json().inbound, 1);
+  assert.equal(await stateOf(step.stepToken), 'proven');
+  assert.deepEqual(wa.answers.map((item) => item.to), [sender]);
+  const done = await call('POST', '/api/auth/phone/verify', { stepToken: step.stepToken, code: step.reply.code });
+  assert.equal(done.statusCode, 200, done.body);
+  assert.equal(done.json().fixPhone, false);
+  assert.equal(done.json().me.phoneVerified, true);
+  assert.equal(mailer.sent.length, 0);
+  assert.equal(await stateOf(step.stepToken), 'gone');
+});
+
+test('m343: Meta reported the code undelivered: the screen learns it, nothing is mailed, and only the right word from the right number proves it', async () => {
   const account = await member();
   mailer.sent.length = 0;
+  const step = (await call('POST', '/api/auth/login', { login: account.email, password: account.password }, undefined, REPLY_BUNDLE)).json();
+  assert.equal(step.sent, true);
+  assert.equal(await stateOf(step.stepToken), 'waiting');
+  const failed = { statuses: [{ id: `wamid.${wa.codes.length}`, status: 'failed', recipient_id: wa.codes.at(-1)?.to, errors: [{ code: 131026, title: 'Message undeliverable' }] }] };
+  assert.equal((await hook(failed)).json().statuses, 1);
+  await hook(failed);
+  assert.equal(await stateOf(step.stepToken), 'failed');
+  assert.equal(mailer.sent.length, 0);
+  // No second paid code to a number Meta called unreachable.
+  const sentBefore = wa.codes.length;
+  const sender = `966${account.phone.slice(1)}`;
+
+  wa.answers.length = 0;
+  // Somebody else's number with the right word.
+  await wrote('966500000009', step.reply.text);
+  assert.equal(await stateOf(step.stepToken), 'failed');
+  // The right number, the word changed.
+  const other = step.reply.code === '1234' ? '4321' : '1234';
+  await wrote(sender, step.reply.text.replace(step.reply.code, other));
+  assert.equal(await stateOf(step.stepToken), 'failed');
+  // The right number asking support something else: no answer from the machine, the step stays.
+  await wrote(sender, 'السلام عليكم، عندي استفسار');
+  assert.equal(await stateOf(step.stepToken), 'failed');
+  assert.equal(wa.answers.length, 2);
+  // A keyboard that types Arabic-Indic numerals.
+  const eastern = step.reply.code.replace(/\d/g, (digit: string) => String.fromCharCode(0x0660 + Number(digit)));
+  await wrote(sender, `تأكيد رقمي في Investors Club: ${eastern}`);
+  assert.equal(await stateOf(step.stepToken), 'proven');
+  assert.equal(wa.codes.length, sentBefore);
+  const done = await call('POST', '/api/auth/phone/verify', { stepToken: step.stepToken, code: step.reply.code });
+  assert.equal(done.statusCode, 200, done.body);
+  assert.equal(done.json().me.phoneVerified, true);
+});
+
+test('m343: the day keeps count of what happened to its code steps', async () => {
+  const tally = await new PhoneCodeStore(kv, async () => ({ sent: true })).tally(2);
+  assert.equal(tally.since, new Date().toISOString().slice(0, 10));
+  // The three tests above: one send refused for an older bundle (no step), one kept unsent, one reported undelivered.
+  assert.equal(tally.unsent, 1);
+  assert.equal(tally.undelivered, 1);
+  assert.equal(tally.byMessage, 2);
+  assert.ok(tally.started >= 2 && tally.finished >= tally.byMessage && tally.finished <= tally.started);
+});
+
+test('m343: an older bundle gets no ready message, and its step looks as it always did', async () => {
+  const account = await member();
   const step = (await call('POST', '/api/auth/login', { login: account.email, password: account.password })).json();
   assert.equal(step.via, 'whatsapp');
-  assert.equal(mailer.sent.length, 0);
-  const failed = JSON.stringify({ entry: [{ changes: [{ value: { statuses: [{ id: `wamid.${wa.codes.length}`, status: 'failed', recipient_id: wa.codes.at(-1)?.to, errors: [{ code: 131026, title: 'Message undeliverable' }] }] } }] }] });
-  const hook = () => app.inject({ method: 'POST', url: '/api/whatsapp/webhook', headers: { 'content-type': 'application/json' }, payload: failed });
-  assert.equal((await hook()).json().statuses, 1);
-  assert.equal(mailer.sent.length, 1);
-  assert.deepEqual(mailer.sent[0]?.to, [account.email]);
-  // Meta repeats a status: no second mail.
-  await hook();
-  assert.equal(mailer.sent.length, 1);
-  const done = await call('POST', '/api/auth/phone/verify', { stepToken: step.stepToken, code: mailedCode() });
-  assert.equal(done.statusCode, 200, done.body);
-  assert.equal(done.json().fixPhone, true);
+  assert.equal(step.reply, undefined);
+  assert.equal(step.sent, undefined);
 });
 
 test('m203: the WhatsApp resend waits a minute', async () => {

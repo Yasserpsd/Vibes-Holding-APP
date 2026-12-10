@@ -24,7 +24,7 @@ import type { MemberNotices } from '../requests/notices.js';
 import { RateLimiter } from './rateLimit.js';
 import type { WhatsappService } from '../whatsapp/service.js';
 import { maskNumber } from './phoneCode.js';
-import { ACTION_CODE_CAPABILITY, accountStateOf, refusalDetailOf, AuthError, bundleKnows, canPhoneCode, canPhoneFirst, forBundle, gateFieldsOf, PERSONAS, type AuthService } from './service.js';
+import { ACTION_CODE_CAPABILITY, accountStateOf, refusalDetailOf, AuthError, bundleKnows, bundleScope, canPhoneCode, canPhoneFirst, forBundle, gateFieldsOf, PERSONAS, WA_REPLY_CAPABILITY, type AuthService } from './service.js';
 import type { SessionRecord } from './sessions.js';
 import type { SocialIdentity, SocialVerifier } from './social.js';
 
@@ -129,6 +129,7 @@ const totpSetupStartSchema = z.object({ code: totpCodeSchema.optional() });
 // M203: the bundle that can name WhatsApp sends `channel`; `mail` is the member asking for the e-mail instead.
 const resetRequestSchema = z.object({ login: loginFieldSchema, country: countrySchema, channel: z.enum(['whatsapp', 'mail']).optional() });
 const phoneStepSchema = z.object({ stepToken: pendingTokenSchema, code: codeSchema });
+const phoneStateSchema = z.object({ stepToken: pendingTokenSchema });
 const phoneResendSchema = z.object({ stepToken: pendingTokenSchema, via: z.enum(['whatsapp', 'email']).default('whatsapp') });
 const phoneStartSchema = z.object({ phone: z.string().trim().min(5).max(40), country: z.string().trim().toLowerCase().max(5).default('sa') });
 const phoneProofConfirmSchema = z.object({ stepToken: pendingTokenSchema, code: codeSchema });
@@ -534,6 +535,25 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
       if (!body) return;
       const result = await service.confirmCodeLogin(body.stepToken, body.code, request.ip, sourceOf(request));
       return result.pending || 'totp' in result || 'phoneStep' in result ? result : { ...result, me: await withEnglish(request, result.me) };
+    }),
+  );
+
+  // M343: the code steps are born deep inside the service; this is how they learn what the calling bundle can draw.
+  // preHandler, not onRequest: the body is parsed by then, so the scope reaches the handler unbroken.
+  app.addHook('preHandler', (request, _reply, done) => {
+    bundleScope.run({ waReply: bundleKnows(request.headers['x-app-gate'], WA_REPLY_CAPABILITY) }, done);
+  });
+
+  // M343: the code screen asks this every few seconds: did the code fail to arrive, did the member's own WhatsApp
+  // message come in. Members behind one carrier address share the budget, so it is wide; the token is the real key.
+  app.post(
+    '/api/auth/phone/state',
+    guard(async (request, reply) => {
+      if (limited('phone-state', 1500, request, reply)) return;
+      const body = parse(phoneStateSchema, request.body, reply);
+      if (!body) return;
+      void reply.header('cache-control', 'no-store');
+      return service.phoneStepState(body.stepToken);
     }),
   );
 
@@ -977,6 +997,32 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
       if (!query) return;
       void reply.header('cache-control', 'no-store');
       return refusals.report(query.days);
+    }),
+  );
+
+  // M343 «أكواد واتساب» (owner, 2026-12-10: «عايز ضروري جدا نشوف ليه في ناس كتير تشتكي ان الكود مش بيوصل»): how many code
+  // steps started and finished, what Meta did with the codes and why it refused some, by country. Counts only.
+  app.get(
+    '/api/admin/auth/codes',
+    guard(async (request, reply) => {
+      const admin = await requireDashboard(request, reply);
+      if (!admin) return;
+      const query = parse(z.object({ days: z.coerce.number().int().min(1).max(90).default(7) }), request.query, reply);
+      if (!query) return;
+      void reply.header('cache-control', 'no-store');
+      const meta = whatsapp ? await whatsapp.codeReport(query.days) : null;
+      const names = new Map(COUNTRIES.map((country) => [country.dial.replace(/\D+/g, ''), { name: country.name, nameEn: country.nameEn }]));
+      return {
+        days: query.days,
+        on: Boolean(whatsapp?.enabled),
+        readyMessage: Boolean(await whatsapp?.ownNumber()),
+        steps: await service.phoneCodeTally(query.days),
+        logFrom: meta?.logFrom ?? null,
+        codes: meta?.codes ?? null,
+        reasons: meta?.reasons ?? [],
+        countries: (meta?.countries ?? []).map((row) => ({ ...row, name: names.get(row.dial)?.name ?? 'دول أخرى', nameEn: names.get(row.dial)?.nameEn ?? 'Other countries' })),
+        inbound: meta?.inbound ?? 0,
+      };
     }),
   );
 

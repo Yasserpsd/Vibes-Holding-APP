@@ -7,6 +7,7 @@ import { AppButton } from '@/components/AppButton';
 import { FormField } from '@/components/FormField';
 import { Notice } from '@/components/Notice';
 import { t } from '@/i18n';
+import { useReadyMessage } from '@/lib/readyMessage';
 import { toAsciiDigits } from '@/lib/validation';
 import { themedStyles } from '@/theme/styles';
 import { spacing } from '@/theme/tokens';
@@ -36,6 +37,8 @@ type Props = {
  * M203 (owner, 2026-11-06): the one code screen of the WhatsApp proof, used by the sign-in, the completion
  * form and the profile editor. M204 (owner, 2026-11-06): no e-mail button; the server mails the code by itself only
  * when WhatsApp did not carry it (`via` then says `email`), and the support line stays under the error.
+ * M343 (owner, 2026-12-10: «واتس اب فقط»): no e-mail at all. A code that is late, undelivered or never sent brings
+ * «لم يصلك الرمز؟ أرسل لنا رسالة واتساب»: the member's own message proves the number and the step ends by itself.
  */
 export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, inputRef }: Props) {
   const [via, setVia] = useState(step.via);
@@ -44,6 +47,20 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  // M343: the code never left (Meta refused the send) until a resend goes through.
+  const [unsent, setUnsent] = useState(step.sent === false);
+  const ready = useReadyMessage(step, async (word) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(word);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      throw cause;
+    } finally {
+      setBusy(false);
+    }
+  });
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -77,6 +94,7 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
     try {
       const result = await authApi.phoneResend(step.stepToken, 'whatsapp');
       setVia(result.via);
+      setUnsent(false);
       setCode('');
       setCooldown(result.resendAfter);
     } catch (cause) {
@@ -88,11 +106,18 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
 
   return (
     <View style={styles.wrap}>
-      <Notice
-        tone="success"
-        text={via === 'whatsapp' ? t('phoneCode.sentWhatsapp', { phone: `‎${step.phone}‎` }) : t('phoneCode.sentEmail', { email: `‎${step.email}‎` })}
-      />
-      <FormField
+      {unsent ? (
+        <Notice tone="warning" text={t('phoneCode.notSent')} />
+      ) : ready.failed ? (
+        <Notice tone="warning" text={t('phoneCode.failed', { phone: `‎${step.phone}‎` })} />
+      ) : (
+        <Notice
+          tone="success"
+          text={via === 'whatsapp' ? t('phoneCode.sentWhatsapp', { phone: `‎${step.phone}‎` }) : t('phoneCode.sentEmail', { email: `‎${step.email}‎` })}
+        />
+      )}
+      {unsent ? null : (
+        <FormField
         label={t('auth.verify.code')}
         latin
         keyboardType={codeKeyboardType}
@@ -111,8 +136,19 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
         onSubmitEditing={() => void submit()}
         error={error}
       />
-      {error ? <Notice tone="warning" text={helpText ?? t('phoneCode.help')} support /> : null}
-      <AppButton label={submitLabel ?? t('auth.verify.submit')} icon="checkmark-circle-outline" loading={busy} onPress={() => void submit()} />
+      )}
+      {error ? <Notice tone="warning" text={ready.available ? t('phoneCode.helpReply') : (helpText ?? t('phoneCode.help'))} support /> : null}
+      {unsent ? null : <AppButton label={submitLabel ?? t('auth.verify.submit')} icon="checkmark-circle-outline" loading={busy} onPress={() => void submit()} />}
+      {ready.offered || (ready.available && error) ? (
+        <AppButton
+          label={t('phoneCode.replyButton')}
+          variant={unsent || ready.failed ? undefined : 'outline'}
+          icon="logo-whatsapp"
+          loading={unsent && busy}
+          onPress={() => void ready.open()}
+        />
+      ) : null}
+      {ready.cannotOpen ? <Notice tone="warning" text={t('phoneCode.replyNoWhatsapp')} support /> : ready.opened ? <Notice tone="info" text={t('phoneCode.replyHint')} /> : null}
       <AppButton
         label={cooldown > 0 ? t('auth.verify.resendIn', { seconds: cooldown }) : t('phoneCode.resendWhatsapp')}
         variant="outline"
