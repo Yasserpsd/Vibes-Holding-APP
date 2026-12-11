@@ -116,6 +116,13 @@ export type ActivationLike = {
   cardNumber?: string;
 };
 
+/**
+ * The annual membership price as the admins read it on a store-activation mail (owner, 2026-12-11).
+ * Fixed wording: the store charges each member in his own currency and the server never receives
+ * the paid amount. Admin mail only — never on a member-facing surface (CLAUDE.md rule 3).
+ */
+const ANNUAL_PRICE_LINE = '1,900 ريال بدلًا من 3,900 ريال';
+
 export type NotifierDeps = { mailer: Mailer; recipients: string[]; log: FastifyBaseLogger; appEnv: 'test' | 'production'; publicUrl?: string };
 
 /** The store as a member reads it on his mail. */
@@ -1122,6 +1129,7 @@ export class Notifier {
       ...(activation.cardNumber ? [{ label: 'رقم العضوية', value: activation.cardNumber }] : []),
       { label: 'المنتج', value: activation.productId },
       { label: 'المتجر', value: `${storeLabel(activation.store, 'ar')}${sandbox ? ' (بيئة اختبار)' : ''}` },
+      { label: 'السعر', value: ANNUAL_PRICE_LINE },
       { label: 'المدة', value: `${activation.days} يومًا${activation.expiresAt ? ` · تنتهي في ${riyadhDateTime(activation.expiresAt)}` : ''}` },
       { label: 'مرجع العملية', value: activation.reference },
     ];
@@ -1144,6 +1152,7 @@ export class Notifier {
         activation.contactEmail ? `بريد التواصل: ${activation.contactEmail}` : null,
         `المنتج: ${activation.productId}`,
         `المتجر: ${activation.store}${sandbox ? ' (بيئة اختبار)' : ''}`,
+        `السعر: ${ANNUAL_PRICE_LINE}`,
         `المدة: ${activation.days} يومًا${activation.expiresAt ? ` · تنتهي في ${riyadhDateTime(activation.expiresAt)}` : ''}`,
         `مرجع العملية: ${activation.reference}`,
       ],
