@@ -11,6 +11,7 @@ import { ASK_ADVISOR_CLEARANCE, useAdvisorScreen, useAskAdvisor } from '@/compon
 import { Chip } from '@/components/Chip';
 import { QuietBackdrop } from '@/components/QuietBackdrop';
 import { entranceDelay, FadeInView, PressScale, useCountUp } from '@/components/motion';
+import { Notice } from '@/components/Notice';
 import { ProjectCard } from '@/components/ProjectCard';
 import { ProjectFiltersSheet } from '@/components/ProjectFiltersSheet';
 import { ActiveSectorBanner, SectorStrip } from '@/components/SectorStrip';
@@ -128,6 +129,9 @@ export default function ProjectsScreen() {
           </PressScale>
         </View>
       </FadeInView>
+
+      {/* M354 (owner, 2026-12-12): every project shown is a Saudi one, inside the Kingdom, with its commercial register. */}
+      <Notice text={t('projects.saudiNote')} />
 
       <FadeInView delay={entranceDelay(1)}>
         <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>

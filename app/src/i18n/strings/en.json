@@ -552,6 +552,7 @@
   "stats.paidSar": "Total paid (SAR)",
   "projects.empty": "No matching projects",
   "projects.updatedAt": "Bank updated {time}",
+  "projects.saudiNote": "Every project shown is a Saudi venture, operating inside the Kingdom of Saudi Arabia, with Saudi official documents.",
   "project.goldenBadge": "Golden",
   "project.golden": "Golden project",
   "project.number": "No. {number}",

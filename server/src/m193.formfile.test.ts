@@ -89,7 +89,12 @@ test('a deck is uploaded, attached to the submission and reachable by the manage
 
   // Any other link is refused; ours goes through.
   assert.equal((await post('/api/forms/success-partners', { answers: { ...ANSWERS, deckFile: 'https://example.com/deck.pdf' } }, token)).statusCode, 400);
-  const sent = await post('/api/forms/success-partners', { answers: { ...ANSWERS, deckFile: url } }, token);
+  // M354: the commercial register is a second required attachment, uploaded the same way.
+  const second = await post('/api/forms/success-partners/upload', { filename: 'cr.pdf', contentType: 'application/pdf', size: PDF.length }, token);
+  const register = second.json() as { url: string; upload: { url: string; headers: Record<string, string> } };
+  assert.equal((await app.inject({ method: 'PUT', url: register.upload.url.slice(PUBLIC_URL.length), headers: register.upload.headers, payload: PDF })).statusCode, 204);
+  assert.equal((await post('/api/forms/success-partners', { answers: { ...ANSWERS, deckFile: url } }, token)).statusCode, 400);
+  const sent = await post('/api/forms/success-partners', { answers: { ...ANSWERS, deckFile: url, crFile: register.url } }, token);
   assert.equal(sent.statusCode, 201, sent.body);
 
   const listed = await app.inject({ method: 'GET', url: '/api/admin/forms', headers: bearer(adminToken) });

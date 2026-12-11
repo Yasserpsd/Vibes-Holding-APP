@@ -205,6 +205,8 @@ export default function ServiceScreen() {
       {/* M176 (owner: «بعض الأماكن الكلام Bulk»): the description as tidy blocks — sub-headings, fact rows, bullets. */}
       {/* M268 (owner: «وضح اوي قوة برنامج شركاء النجاح… بشكل مميز جدا»): a programme reads as its showcase — the
           strengths, the stores line and the choices — and the plain description stays for the builds without it. */}
+      {/* M354 (owner, 2026-12-12): the same line the Projects Bank opens with, on the programme that feeds it. */}
+      {service.key === 'success-partners' ? <Notice text={t('projects.saudiNote')} /> : null}
       {service.program ? (
         <FadeInView delay={entranceDelay(2)}>
           <ServiceProgramCard

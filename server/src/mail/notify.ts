@@ -971,11 +971,14 @@ export class Notifier {
    */
   private successPartnerSubmitted(submission: { formTitle: string; name: string; phone: string; email: string; personaLabel: string; contactId: number | null; answers: { key?: string; label: string; value: string }[]; id: string }): void {
     const answer = (key: string) => submission.answers.find((entry) => entry.key === key)?.value.trim() ?? '';
-    const file = submission.answers.find((entry) => /^https?:\/\/\S+\/forms\/files\//.test(entry.value))?.value.trim() ?? '';
+    const isFile = (value: string) => /^https?:\/\/\S+\/forms\/files\//.test(value);
+    // M354: the form carries two attachments now — the pitch file keeps the button, the commercial register gets its own row.
+    const crFile = isFile(answer('crFile')) ? answer('crFile') : '';
+    const file = isFile(answer('deckFile')) ? answer('deckFile') : (submission.answers.find((entry) => entry.key !== 'crFile' && isFile(entry.value))?.value.trim() ?? '');
     const company = answer('company') || 'بدون اسم شركة';
     const name = submission.name || [answer('firstName'), answer('lastName')].filter(Boolean).join(' ') || '—';
     const wants = [answer('wantWebsite') ? 'موقع إلكتروني تعريفي' : '', answer('wantApp') ? 'تطبيق على Google Play و App Store' : ''].filter(Boolean);
-    const known = new Set(['firstName', 'lastName', 'country', 'city', 'whatsapp', 'email', 'company', 'stage', 'sector', 'summary', 'deckFile', 'website', 'wantWebsite', 'wantApp']);
+    const known = new Set(['firstName', 'lastName', 'country', 'city', 'whatsapp', 'email', 'company', 'stage', 'sector', 'summary', 'deckFile', 'crFile', 'website', 'wantWebsite', 'wantApp']);
     const row = (label: string, value: string, ltr?: boolean): RoyalRow[] => (value ? [{ label, value, ...(ltr ? { ltr } : {}) }] : []);
     const dashboard = `${DASHBOARD_URL}/#success`;
     const mail: RoyalMail = {
@@ -1006,6 +1009,7 @@ export class Notifier {
             ...row('الموقع الإلكتروني', answer('website'), true),
             ...row('يرغب ضمن البرنامج في', wants.join(' + ')),
             { label: 'ملف العرض', value: file ? 'مرفق: افتحه من الزر أدناه' : 'لم يُرفق ملف' },
+            crFile ? { label: 'السجل التجاري أو عقد التأسيس', value: crFile, ltr: true } : { label: 'السجل التجاري أو عقد التأسيس', value: 'لم يُرفق' },
           ],
         },
         {

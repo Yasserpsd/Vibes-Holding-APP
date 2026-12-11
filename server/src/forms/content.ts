@@ -52,6 +52,16 @@ export type FormDef = {
    * the page stays open to everyone, the project waits for the membership. Empty/absent = nothing.
    */
   nonMemberNotice?: string;
+  /**
+   * M354 (owner, 2026-12-12: «نتعامل فقط مع المشاريع داخل المملكة… حاجة واضحة جدا»): shown to EVERYONE above the form,
+   * before the first field. Empty/absent = nothing.
+   */
+  scopeNotice?: string;
+  /**
+   * M354 («لو رقمه من خارج السعودية تطلع له النوت دي… وهو بيكتب بياناته»): shown under the phone field while the number
+   * typed there is not a Saudi one — the same rule again, where he fills his data. Empty/absent = nothing.
+   */
+  abroadNotice?: string;
   /** M291: with `once`, a new request is taken again once the earlier one is closed (done, rejected or cancelled). */
   reopen?: boolean;
   /**
@@ -77,6 +87,21 @@ export const FORMS_CONTENT_KEY = 'content:forms';
 /** M348: the guide video of شركاء النجاح (youtu.be/4xFJ5ha5ys0) — the seed's value; the owner changes or removes it from the dashboard. */
 export const SUCCESS_PARTNERS_VIDEO = '4xFJ5ha5ys0';
 
+/**
+ * M354 (owner, 2026-12-12): the programme works with ventures INSIDE Saudi Arabia only — said above the form, and again
+ * under the phone field of a number from abroad. Formal Arabic with the Saudi word «جوال».
+ */
+export const SUCCESS_PARTNERS_SCOPE =
+  'نتعامل فقط مع المشاريع داخل المملكة العربية السعودية.\nيمكنك التقديم من أي دولة، بشرط أن يكون مشروعك قائمًا في المملكة أو أن يكون هدفك تأسيسه فيها.\nالمشاريع خارج المملكة لا نتعامل معها.';
+export const SUCCESS_PARTNERS_ABROAD =
+  'رقم جوالك من خارج المملكة، ونرحّب بطلبك.\nللتذكير: نتعامل فقط مع المشاريع داخل المملكة العربية السعودية، أو التي يعتزم أصحابها تأسيسها فيها.';
+/**
+ * M354 (owner: «ما بنقبلش اي مشروع غير لما بيكون رافع السجل التجاري… موجودة في السايت وما لقيتهاش في الابليكيشن»): the
+ * commercial register as a required attachment, right after the pitch file. Same day: «خليها السجل التجاري أو عقد
+ * التأسيس» — the articles of association are taken in its place.
+ */
+export const CR_FILE_FIELD: FormFieldDef = { key: 'crFile', label: 'السجل التجاري أو عقد التأسيس: ملف PDF أو صورة', type: 'file', required: true };
+
 export const FORMS_SEED: FormsContent = {
   forms: [
     {
@@ -98,6 +123,8 @@ export const FORMS_SEED: FormsContent = {
         'انتبه: لن يُنشر مشروعك في بنك المشاريع ولن يُعرض على أي من الشركاء المحتملين إلا بعد اشتراكك في العضوية السنوية. فعّل عضويتك الآن ليدخل مشروعك دائرة العرض على مستثمري النادي.',
       nonMemberNotice:
         'يبدو أنك غير عضو مفعّل بعضوية سنوية: سيُراجَع تسجيلك بدون رسوم، لكن لن يُنشر مشروعك ولن يُعرض في بنك المشاريع على الشركاء المحتملين إلا بعد تفعيل العضوية السنوية.',
+      scopeNotice: SUCCESS_PARTNERS_SCOPE,
+      abroadNotice: SUCCESS_PARTNERS_ABROAD,
       // M348 (owner, 2026-12-10: «الي يدخل علي شركاء النجاح خليه يشوف الفيديو ده… بدل الصورة… للكل سواء عضو او غير عضو»).
       video: SUCCESS_PARTNERS_VIDEO,
       fields: [
@@ -146,6 +173,7 @@ export const FORMS_SEED: FormsContent = {
           type: 'file',
           required: true,
         },
+        CR_FILE_FIELD,
         { key: 'website', label: 'الموقع الإلكتروني لشركتك أو مشروعك (اختياري)', type: 'text', required: false, latin: true },
         // M268 (owner, 2026-11-22): the two things the programme can build for the venture. Optional tick boxes; each
         // says plainly that choosing it opens a negotiation on the percentage, above the 10% of the line below.
@@ -367,8 +395,10 @@ export const FORMS_SEED: FormsContent = {
   // v12 (M324, 2026-12-02): the شركاء النجاح pitch file is required — PATCHED into a stored block (see ensureFormsSeed).
   // v13 (M338, 2026-12-08): شركاء النجاح takes one request at a time (once + reopen) — PATCHED into a stored block.
   // v14 (M348, 2026-12-10): شركاء النجاح opens on its guide video — PATCHED into a stored block that has none.
-  version: 14,
-  updatedAt: '2026-12-10T00:00:00.000Z',
+  // v15 (M354, 2026-12-12): شركاء النجاح says «inside Saudi Arabia only» (two notices) and asks for the commercial
+  // register — PATCHED into a stored block that has none of them.
+  version: 15,
+  updatedAt: '2026-12-12T00:00:00.000Z',
 };
 
 /** The seed versions whose stored block only lacks the forms added since: those are appended, the rest is kept. */
@@ -400,6 +430,25 @@ function guideVideo(form: FormDef): FormDef {
   return form.key === 'success-partners' && typeof form.video !== 'string' ? { ...form, video: SUCCESS_PARTNERS_VIDEO } : form;
 }
 
+/**
+ * M354: the stored شركاء النجاح form gains the two «inside Saudi Arabia only» notices and the commercial-register
+ * attachment (after the pitch file) — each only while the block does not carry it, so the owner's own wording, an
+ * emptied notice or an edited field is never written over.
+ */
+function saudiOnly(form: FormDef): FormDef {
+  if (form.key !== 'success-partners') return form;
+  const fields = form.fields.some((field) => field.key === CR_FILE_FIELD.key)
+    ? form.fields
+    : form.fields.flatMap((field) => (field.key === 'deckFile' ? [field, CR_FILE_FIELD] : [field]));
+  return {
+    ...form,
+    scopeNotice: typeof form.scopeNotice === 'string' ? form.scopeNotice : SUCCESS_PARTNERS_SCOPE,
+    abroadNotice: typeof form.abroadNotice === 'string' ? form.abroadNotice : SUCCESS_PARTNERS_ABROAD,
+    // A block whose pitch-file field was removed still gets the register, at the end of the typed fields.
+    fields: fields.some((field) => field.key === CR_FILE_FIELD.key) ? fields : [...fields, CR_FILE_FIELD],
+  };
+}
+
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<FormsContent>(FORMS_CONTENT_KEY);
@@ -414,7 +463,9 @@ export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {})
     // M338: the one change v13 makes to a stored form.
     const held = (existing.version ?? 0) >= 13 ? deckDone : deckDone.map(holdUntilReply);
     // M348: the one change v14 makes to a stored form.
-    const kept = (existing.version ?? 0) >= 14 ? held : held.map(guideVideo);
+    const guided = (existing.version ?? 0) >= 14 ? held : held.map(guideVideo);
+    // M354: the one change v15 makes to a stored form.
+    const kept = (existing.version ?? 0) >= 15 ? guided : guided.map(saudiOnly);
     await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...kept, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
     return true;
   }

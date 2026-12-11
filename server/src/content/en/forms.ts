@@ -17,6 +17,10 @@ export const FORMS_EN: Translation<FormsContent> = {
         'Note: your venture will not be published in the Projects Bank and will not be presented to any potential partners until you subscribe to the annual membership. Activate your membership now so your venture enters the circle shown to the club’s investors.',
       nonMemberNotice:
         'It looks like you do not hold an active annual membership: your registration will be reviewed at no charge, but your venture will not be published or presented to potential partners in the Projects Bank until the annual membership is activated.',
+      scopeNotice:
+        'We work only with ventures inside the Kingdom of Saudi Arabia.\nYou may apply from any country, provided your venture operates in the Kingdom or you aim to establish it there.\nWe do not work with ventures outside the Kingdom.',
+      abroadNotice:
+        'Your mobile number is from outside the Kingdom, and your request is welcome.\nA reminder: we work only with ventures inside the Kingdom of Saudi Arabia, or ones whose owners intend to establish them there.',
       fields: [
         { key: 'firstName', label: 'First name' },
         { key: 'lastName', label: 'Last name' },
@@ -53,6 +57,7 @@ export const FORMS_EN: Translation<FormsContent> = {
         },
         { key: 'summary', label: 'A brief description of the company, the idea or the proposed partnership' },
         { key: 'deckFile', label: 'Pitch deck or feasibility summary: PDF, PowerPoint, Word or an image' },
+        { key: 'crFile', label: 'Commercial registration or articles of association: PDF or an image' },
         { key: 'website', label: "Your company's or venture's website (optional)" },
         { key: 'wantWebsite', label: 'I would like an introductory website built for my venture within the programme, and I understand that the offered percentage will be negotiated and will go above 10% (optional).' },
         {

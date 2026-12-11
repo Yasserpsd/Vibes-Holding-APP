@@ -93,7 +93,7 @@ test('m348: a stored block gains the video and keeps everything the owner change
   assert.equal(await ensureFormsSeed(store), true);
   const now = await store.get<FormsContent>(FORMS_CONTENT_KEY);
   const partners = now?.forms.find((entry) => entry.key === 'success-partners');
-  assert.deepEqual([now?.version, partners?.video, partners?.title, partners?.once], [14, '4xFJ5ha5ys0', 'عنوان كتبه المالك', true]);
+  assert.deepEqual([now?.version, partners?.video, partners?.title, partners?.once], [FORMS_SEED.version, '4xFJ5ha5ys0', 'عنوان كتبه المالك', true]);
   // No other form is touched: the workshop gets no video and stays closed, the founder keeps his own.
   const workshop = now?.forms.find((entry) => entry.key === 'workshop');
   assert.deepEqual([workshop?.video, workshop?.open], [undefined, false]);
@@ -107,7 +107,7 @@ test('m348: a stored form that already carries a video field — another one, or
     await store.set(FORMS_CONTENT_KEY, { ...FORMS_SEED, version: 13, forms: FORMS_SEED.forms.map((entry) => (entry.key === 'success-partners' ? { ...entry, video: kept } : entry)) });
     assert.equal(await ensureFormsSeed(store), true);
     const now = await store.get<FormsContent>(FORMS_CONTENT_KEY);
-    assert.deepEqual([now?.version, now?.forms.find((entry) => entry.key === 'success-partners')?.video], [14, kept]);
+    assert.deepEqual([now?.version, now?.forms.find((entry) => entry.key === 'success-partners')?.video], [FORMS_SEED.version, kept]);
   }
 });
 

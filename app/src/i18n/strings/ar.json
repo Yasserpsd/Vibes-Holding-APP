@@ -552,6 +552,7 @@
   "stats.paidSar": "إجمالي المدفوع (ريال)",
   "projects.empty": "لا توجد مشاريع مطابقة",
   "projects.updatedAt": "آخر تحديث للبنك {time}",
+  "projects.saudiNote": "جميع المشاريع المعروضة مشاريع سعودية، قائمة داخل المملكة العربية السعودية، ولها مستندات نظامية سعودية.",
   "project.goldenBadge": "ذهبي",
   "project.golden": "مشروع ذهبي",
   "project.number": "رقم {number}",

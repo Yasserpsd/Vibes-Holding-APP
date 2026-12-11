@@ -33,6 +33,10 @@ export type FormDef = {
   memberNudge?: string;
   /** M170 (owner, 2026-10-31): the condition a signed-in non-member reads BEFORE the form; an older server sends none. */
   nonMemberNotice?: string;
+  /** M354: «inside Saudi Arabia only», above the form for everyone; an older server sends none. */
+  scopeNotice?: string;
+  /** M354: the same rule under the phone field while the number typed there is not a Saudi one. */
+  abroadNotice?: string;
   /** M291: a YouTube video id the form's own page plays (the founder's page). */
   video?: string;
   /** M291/M338: with `once`, the form opens again once the management closed the earlier request. */

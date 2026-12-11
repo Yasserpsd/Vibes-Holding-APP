@@ -67,6 +67,11 @@ export function FormEmbed({ formKey, scrollRef, ticks }: { formKey: string | und
   if (form.access !== 'everyone' && !signedIn) {
     return (
       <>
+        {form.scopeNotice ? (
+          <FadeInView>
+            <Notice text={form.scopeNotice} />
+          </FadeInView>
+        ) : null}
         <FadeInView>
           <Notice tone="warning" text={t('form.guest')} />
         </FadeInView>
@@ -96,6 +101,12 @@ export function FormEmbed({ formKey, scrollRef, ticks }: { formKey: string | und
     <>
       {/* M170 (owner, 2026-10-31): a signed-in NON-MEMBER reads the condition before he fills the form —
           the page stays open to everyone, the project simply waits for the membership. Guests see nothing extra. */}
+      {/* M354 (owner, 2026-12-12): «نتعامل فقط مع المشاريع داخل المملكة» — everyone reads it before the first field. */}
+      {form.scopeNotice ? (
+        <FadeInView>
+          <Notice text={form.scopeNotice} />
+        </FadeInView>
+      ) : null}
       {form.nonMemberNotice && me && me.membership.status !== 'active' ? <MemberNotice text={form.nonMemberNotice} /> : null}
       {/* M345: the form opened again after the management answered — the answer stays one tap away. */}
       {signedIn && form.once && form.reopen ? <PreviousReply formKey={form.key} /> : null}
@@ -163,6 +174,16 @@ function startAnswers(form: FormDef, me: Me | null, ticks: string[] | undefined,
       return [field.key, kept];
     }),
   );
+}
+
+/**
+ * M354: a phone number that is complete enough to judge and is not a Saudi one («+966…», «00966…», «05XXXXXXXX»,
+ * «5XXXXXXXX»). A number still being typed says nothing.
+ */
+function fromAbroad(phone: string): boolean {
+  const digits = phone.replace(/\D+/g, '').replace(/^00/, '');
+  if (digits.length < 9) return false;
+  return !(digits.startsWith('966') || /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits));
 }
 
 /** The anchor of the step header: «التالي» brings the screen back to it. */
@@ -389,6 +410,14 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
           ) : (
             <Field field={field} value={answers[field.key] ?? ''} onChange={(value) => setAnswer(field.key, value)} error={marks.errors[field.key]} anchorRef={marks.anchor(field.key)} />
           )}
+          {/* M354 (owner: «لو رقمه من خارج السعودية تطلع له النوت دي… وهو بيكتب بياناته»). */}
+          {form.abroadNotice && field.prefill === 'phone' && fromAbroad(answers[field.key] ?? '') ? (
+            // On the paper sheet, in the sheet's own ink: the dark-theme notice colours do not read there.
+            <View style={styles.abroad}>
+              <Ionicons name="information-circle-outline" size={18} color={colors.paperGold} />
+              <Text style={styles.abroadText}>{form.abroadNotice}</Text>
+            </View>
+          ) : null}
         </FadeInView>
       ))}
       {problem ? (
@@ -522,6 +551,18 @@ const styles = themedStyles(() => ({
   paperAgreeOn: { borderColor: colors.paperGold },
   agreeError: { borderColor: colors.danger },
   fileBox: { gap: spacing.xs },
+  abroad: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+    padding: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.paperGold,
+    backgroundColor: colors.paperCard,
+  },
+  abroadText: { ...typography.caption, color: colors.paperInk, flex: 1, textAlign: textStart },
   paperAgreeLabel: { color: colors.paperInk },
   paperSelectLabel: { color: colors.paperInkSoft },
   agreeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
