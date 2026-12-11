@@ -16,6 +16,7 @@ const BY_EXTENSION: Record<string, string> = {
   mp4: 'video/mp4',
   mov: 'video/quicktime',
   webm: 'video/webm',
+  pdf: 'application/pdf',
 };
 const LABELS: Record<string, string> = {
   'image/jpeg': 'JPG',
@@ -25,6 +26,7 @@ const LABELS: Record<string, string> = {
   'video/mp4': 'MP4',
   'video/quicktime': 'MOV',
   'video/webm': 'WebM',
+  'application/pdf': 'PDF',
 };
 
 export const megabytes = (bytes: number) => Math.max(1, Math.round(bytes / (1024 * 1024)));

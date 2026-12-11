@@ -18,12 +18,15 @@ import { chevronForward, textStart } from '@/i18n/direction';
 import { formatArabicDate } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
+import { useScreenShield } from '@/lib/screenShield';
 
 /**
  * M295 «طلبات التعارف»: what reached the member (accept or decline) and what he sent. A request he sent reads
  * «بانتظار الرد» until it is accepted — the server never says that it was declined.
  */
 export default function IntroRequestsScreen() {
+  // M357 (owner, 2026-12-12: «دليل الأعضاء… ممنوع فيه سكرين شوت خالص… بدون ما نكتب… يطلع شاشه سودا»): silent, no notice.
+  useScreenShield('directory-requests');
   const router = useRouter();
   const { status } = useAuth();
   const requests = useIntroRequests(status === 'signedIn');

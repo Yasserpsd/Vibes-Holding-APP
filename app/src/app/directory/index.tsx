@@ -18,6 +18,7 @@ import { formatNumber } from '@/lib/format';
 import { useDebounced } from '@/lib/useDebounced';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { useScreenShield } from '@/lib/screenShield';
 
 /** M315: the grid draws pictures, so it opens with this many tiles and grows by the same step on «عرض المزيد». */
 const PAGE = 40;
@@ -41,6 +42,8 @@ const FILTERS: { key: string; count: keyof DirectoryCounts; label: StringKey }[]
  * M308: a card here is the name and the category only, so the search is by those and the interest chips are gone.
  */
 export default function DirectoryScreen() {
+  // M357 (owner, 2026-12-12: «دليل الأعضاء… ممنوع فيه سكرين شوت خالص… بدون ما نكتب… يطلع شاشه سودا»): silent, no notice.
+  useScreenShield('directory-list');
   const router = useRouter();
   const { status } = useAuth();
   const [text, setText] = useState('');

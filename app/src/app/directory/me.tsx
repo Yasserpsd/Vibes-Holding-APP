@@ -24,6 +24,7 @@ import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
+import { useScreenShield } from '@/lib/screenShield';
 
 const HEADLINE_MAX = 160;
 const MAX_INTERESTS = 3;
@@ -36,6 +37,8 @@ const MAX_INTERESTS = 3;
  * text for a later return; deleting the card stays a separate button at the foot.
  */
 export default function MyDirectoryScreen() {
+  // M357 (owner, 2026-12-12: «دليل الأعضاء… ممنوع فيه سكرين شوت خالص… بدون ما نكتب… يطلع شاشه سودا»): silent, no notice.
+  useScreenShield('directory-me');
   const router = useRouter();
   const { status } = useAuth();
   const mine = useMyDirectory(status === 'signedIn');

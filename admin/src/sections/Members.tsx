@@ -46,7 +46,7 @@ const FILTERS: { value: AccountFilter; label: string }[] = [
   { value: 'member', label: 'أعضاء مدفوعون' },
   { value: 'honorary', label: 'العضوية الشرفية' },
   // M342 (owner, 2026-12-08): the two halves of «لم يدفع», each with its own number; the two may be held together.
-  { value: 'unpaid', label: 'لم يدفع أبدًا' },
+  { value: 'unpaid', label: 'غير دافع' },
   { value: 'expired', label: 'انتهت عضويتهم' },
   { value: 'publisher', label: 'موديريتور' },
   { value: 'admin', label: 'الإدارة' },
@@ -55,7 +55,7 @@ const FILTERS: { value: AccountFilter; label: string }[] = [
 
 const STATES: Record<Account['state'], { label: string; tone: Tone }> = {
   member: { label: 'مدفوع ✓', tone: 'gold' },
-  unpaid: { label: 'لم يدفع', tone: 'muted' },
+  unpaid: { label: 'غير دافع', tone: 'muted' },
   expired: { label: 'انتهت العضوية', tone: 'danger' },
   lead: { label: 'عميل محتمل', tone: 'muted' },
 };
@@ -167,7 +167,7 @@ export function MemberRow({ account }: { account: AccountRow }) {
 }
 
 /**
- * M342: the management message whose audience is this selection — a category, «أعضاء مدفوعون», «لم يدفع أبدًا»,
+ * M342: the management message whose audience is this selection — a category, «أعضاء مدفوعون», «غير دافع»,
  * «انتهت عضويتهم» (or the two together), the Success Partners, the honorary members, or the numbers not proven on
  * WhatsApp. Null when no message audience says the same (a search, the staff, the leads, an ending date): nothing is
  * offered then rather than a near miss. `note` says where the message's audience is not the list's, in the owner's words.
@@ -192,7 +192,7 @@ export function audienceOfView(view: MembersView, q: string): { audience: PostAu
   const honoraryOut = 'أصحاب العضوية الشرفية لا تصلهم رسائل الإدارة، فليسوا ضمن جمهور الرسالة.';
   if (view.persona === 'partners') return open ? { audience: { type: 'partners' }, note: null } : null;
   if (view.state === 'honorary') return view.persona === 'all' ? { audience: { type: 'groups', groups: ['honorary'] }, note: null } : null;
-  // The chip and the message audience are the same people: «لم يدفع أبدًا» = never, «انتهت عضويتهم» = expired, both = unpaid.
+  // The chip and the message audience are the same people: «غير دافع» = never, «انتهت عضويتهم» = expired, both = unpaid.
   const PAID: Partial<Record<AccountFilter, PostPaid>> = { member: 'paid', unpaid: 'never', expired: 'expired', unpaid_expired: 'unpaid' };
   const paid = PAID[view.state] ?? null;
   if (!paid && !open) return null;
@@ -225,7 +225,7 @@ function SelectionReach({ view, q, total }: { view: MembersView; q: string; tota
     };
   }, [key]);
   if (!target) {
-    return <p className="reach-foot">الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «لم يدفع أبدًا»، أو «انتهت عضويتهم».</p>;
+    return <p className="reach-foot">الوصول الفعلي يظهر عند اختيار جمهور رسالة: فئة، أو «أعضاء مدفوعون»، أو «غير دافع»، أو «انتهت عضويتهم».</p>;
   }
   const channels = answer?.key === key ? (answer.reach?.channels ?? null) : undefined;
   const differs = channels?.audience != null && total !== null && channels.audience !== total;
@@ -285,7 +285,7 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
             const on = stateOn(entry.value, filter);
             const count = counted?.state[entry.value];
             return (
-              <button key={entry.value} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} title={PAIR.includes(entry.value) ? 'يمكن اختيار «لم يدفع أبدًا» و«انتهت عضويتهم» معًا' : undefined} onClick={() => setFilter(stateAfter(entry.value, filter))}>
+              <button key={entry.value} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} title={PAIR.includes(entry.value) ? 'يمكن اختيار «غير دافع» و«انتهت عضويتهم» معًا' : undefined} onClick={() => setFilter(stateAfter(entry.value, filter))}>
                 {entry.label}
                 {typeof count === 'number' ? <span className="num">{formatNumber(count)}</span> : null}
               </button>

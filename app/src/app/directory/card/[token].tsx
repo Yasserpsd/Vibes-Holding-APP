@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useScannedCard } from '@/api/directory';
 import { useAuth } from '@/auth/AuthProvider';
 import { CardPage } from '@/components/directory/CardPage';
+import { useScreenShield } from '@/lib/screenShield';
 
 /**
  * M295: where a scanned QR lands (`<scheme>://directory/card/<token>`, handed over by the server's `/c/<token>`
@@ -11,6 +12,8 @@ import { CardPage } from '@/components/directory/CardPage';
  * session before it asks.
  */
 export default function ScannedCardScreen() {
+  // M357 (owner, 2026-12-12: «دليل الأعضاء… ممنوع فيه سكرين شوت خالص… بدون ما نكتب… يطلع شاشه سودا»): silent, no notice.
+  useScreenShield('directory-card');
   const { token } = useLocalSearchParams<{ token: string }>();
   const { status } = useAuth();
   const query = useScannedCard(typeof token === 'string' ? token : undefined, status !== 'loading');

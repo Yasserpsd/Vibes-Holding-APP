@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { api, newRequestId } from '../api';
+import { api, ApiError, newRequestId, uploadFile, type PostLink, type UploadConfig } from '../api';
+import { capturePoster, DEFAULT_UPLOAD_CONFIG, fileProblem, typedFile } from '../media';
 import { activeText, formatCents, formatDateTime, formatDay, formatDays, formatLooseDate, formatNumber, formatProjects } from '../format';
 import type { Account, GrantAction, MemberDetail, MemberEvent, ProjectRef } from '../types';
 import { Async, Chips, ErrorCard, Field, Intent, messageOf, Pill, sessionOver, Sheet, useLoad, useShell } from '../ui';
@@ -396,9 +397,89 @@ function PhoneWaiver({ contactId, phone, waiver, onStart, onChanged }: { contact
  * it opens with his name in his inbox, his devices hear the notification, and WhatsApp tells him by name that a
  * message waits for him (M235). Its follow-up (opened or not) sits with the other messages in «أدوات التواصل».
  */
+/**
+ * M356 (owner, 2026-12-12: «لما ابعت رسالة خاصة للعضو من بطاقة العضوية اقدر احط صورة مثلا او فيديو… ارفق اي شئ»): the
+ * private message is a post to one member, and a post already carries pictures, one uploaded video and link buttons —
+ * so the attachments ride in those fields and today's app builds show them. A PDF travels as a link button.
+ */
+const NOTE_MAX_IMAGES = 6;
+const NOTE_MAX_FILES = 3;
+type NoteKind = 'image' | 'video' | 'document';
+
 function PrivateMessage({ account, open, setOpen }: { account: Account; open: boolean; setOpen: (open: boolean) => void }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [config, setConfig] = useState<UploadConfig>(DEFAULT_UPLOAD_CONFIG);
+  const [images, setImages] = useState<string[]>([]);
+  const [video, setVideo] = useState<{ url: string; poster: string | null } | null>(null);
+  const [files, setFiles] = useState<PostLink[]>([]);
+  const [link, setLink] = useState('');
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    api.uploadsConfig().then((loaded) => (alive ? setConfig(loaded) : undefined)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
+  /** One file after the other, each with its percentage; a refused file is named and the rest still go. */
+  const attach = async (picked: File[], kind: NoteKind) => {
+    if (uploading) return;
+    const limits = kind === 'image' ? config.images : kind === 'video' ? config.videos : config.documents;
+    if (!limits) return setNotes(['رفع ملفات PDF غير متاح على هذا الخادم.']);
+    const problems: string[] = [];
+    let room = kind === 'image' ? NOTE_MAX_IMAGES - images.length : kind === 'video' ? 1 : NOTE_MAX_FILES - files.length;
+    for (const raw of picked) {
+      const file = typedFile(raw);
+      const problem = fileProblem(file, limits);
+      if (problem) {
+        problems.push(problem);
+        continue;
+      }
+      if (room <= 0) {
+        problems.push(kind === 'image' ? `الحد الأقصى ${NOTE_MAX_IMAGES} صور في الرسالة.` : kind === 'video' ? 'فيديو واحد في الرسالة.' : `الحد الأقصى ${NOTE_MAX_FILES} ملفات في الرسالة.`);
+        break;
+      }
+      room -= 1;
+      try {
+        setUploading(`${file.name} · 0%`);
+        const [done, frame] = await Promise.all([
+          uploadFile(file, (fraction) => setUploading(`${file.name} · ${Math.round(fraction * 100)}%`)),
+          kind === 'video' ? capturePoster(file) : Promise.resolve(null),
+        ]);
+        if (kind === 'image') setImages((current) => [...current, done.url]);
+        else if (kind === 'document') setFiles((current) => [...current, { label: `ملف: ${file.name}`.slice(0, 80), url: done.url }]);
+        else {
+          // No frame, or a poster that failed to upload, only means the app shows the video without its own poster.
+          const poster = frame ? await uploadFile(new File([frame], 'poster.jpg', { type: 'image/jpeg' })).then((result) => result.url, () => null) : null;
+          setVideo({ url: done.url, poster });
+        }
+      } catch (failure) {
+        problems.push(failure instanceof ApiError ? failure.message : `«${file.name}»: تعذر رفع الملف.`);
+      }
+    }
+    setUploading(null);
+    setNotes(problems);
+  };
+  const pick = (kind: NoteKind) => (event: React.ChangeEvent<HTMLInputElement>) => {
+    // Copy first: clearing the value (so the same file can be picked again) empties the live list.
+    const picked = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (picked.length > 0) void attach(picked, kind);
+  };
+  const clearAttachments = () => {
+    setImages([]);
+    setVideo(null);
+    setFiles([]);
+    setLink('');
+    setNotes([]);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
@@ -407,16 +488,21 @@ function PrivateMessage({ account, open, setOpen }: { account: Account; open: bo
     event.preventDefault();
     if (busy) return;
     if (!title.trim() || !body.trim()) return setError('اكتب عنوان الرسالة ونصها.');
+    if (uploading) return setError('انتظر حتى يكتمل رفع المرفق.');
+    const typed = link.trim();
+    if (typed && !/^https?:\/\/\S+$/i.test(typed)) return setError('اكتب الرابط كاملًا، ويبدأ بـ https://');
+    const links: PostLink[] = [...files, ...(typed ? [{ label: 'فتح الرابط', url: typed }] : [])];
     const channels = account.phone ? 'مع إشعار التطبيق، وتنبيه على واتساب باسمه بأن له إشعارًا جديدًا في بريد الوارد.' : 'مع إشعار التطبيق. لا يوجد رقم جوال، فلن يصله تنبيه واتساب.';
     if (!window.confirm(`إرسال هذه الرسالة إلى ${name} وحده؟ تصله في «بريد وارد» باسمه ${channels}`)) return;
     setBusy(true);
     setError(null);
     setSent(null);
     try {
-      await api.createPost({ title: title.trim(), body: body.trim(), links: [], cover: null, images: [], video: null, videoFile: null, status: 'published', pinned: false, kind: 'post', event: null, poll: null, audience: { type: 'member', contactId: account.id, name: account.name } });
+      await api.createPost({ title: title.trim(), body: body.trim(), links, cover: images[0] ?? null, images: images.slice(1), video: null, videoFile: video, status: 'published', pinned: false, kind: 'post', event: null, poll: null, audience: { type: 'member', contactId: account.id, name: account.name } });
       setOpen(false);
       setTitle('');
       setBody('');
+      clearAttachments();
       setSent(`أُرسلت الرسالة الخاصة إلى ${name}. متابعتها (فتحها أم لا) في «أدوات التواصل».`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر الإرسال الآن');
@@ -441,9 +527,52 @@ function PrivateMessage({ account, open, setOpen }: { account: Account; open: bo
             <textarea value={body} rows={5} maxLength={6000} onChange={(event) => setBody(event.target.value)} />
           </label>
           <p className="muted hint">تبدأ الرسالة باسمه تلقائيًا («الأستاذ/ …»)، فلا تكتب الاسم بنفسك.</p>
+          <div className="note-attach">
+            <strong>المرفقات (اختياري)</strong>
+            <input ref={imageInput} type="file" accept="image/*" multiple hidden onChange={pick('image')} />
+            <input ref={videoInput} type="file" accept={config.videos.types.join(',')} hidden onChange={pick('video')} />
+            <input ref={fileInput} type="file" accept="application/pdf" multiple hidden onChange={pick('document')} />
+            <div className="actions">
+              <button type="button" disabled={busy || uploading !== null || images.length >= NOTE_MAX_IMAGES} onClick={() => imageInput.current?.click()}>📷 صورة</button>
+              <button type="button" disabled={busy || uploading !== null || video !== null} onClick={() => videoInput.current?.click()}>🎬 فيديو</button>
+              {config.documents ? <button type="button" disabled={busy || uploading !== null || files.length >= NOTE_MAX_FILES} onClick={() => fileInput.current?.click()}>📎 ملف PDF</button> : null}
+            </div>
+            {uploading ? <p className="muted hint" role="status">{`جارٍ الرفع: ${uploading}`}</p> : null}
+            {notes.map((note) => <p key={note} className="warn" role="alert">{note}</p>)}
+            {images.length > 0 ? (
+              <ul className="thumbs">
+                {images.map((url, index) => (
+                  <li key={url} className="thumb">
+                    <img src={url} alt="" />
+                    {index === 0 ? <span className="order">الغلاف</span> : null}
+                    <div className="thumb-actions">
+                      <button type="button" disabled={busy} onClick={() => setImages((current) => current.filter((entry) => entry !== url))}>حذف</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {video ? (
+              <p className="note-file">
+                <span>🎬 فيديو مرفق</span>
+                <button type="button" className="link" disabled={busy} onClick={() => setVideo(null)}>حذف</button>
+              </p>
+            ) : null}
+            {files.map((file) => (
+              <p key={file.url} className="note-file">
+                <span dir="auto">📎 {file.label}</span>
+                <button type="button" className="link" disabled={busy} onClick={() => setFiles((current) => current.filter((entry) => entry.url !== file.url))}>حذف</button>
+              </p>
+            ))}
+            <label>
+              رابط يُفتح من الرسالة (اختياري)
+              <input dir="ltr" value={link} maxLength={500} placeholder="https://" onChange={(event) => setLink(event.target.value)} />
+            </label>
+            <p className="muted hint">الصورة الأولى تظهر غلافًا للرسالة والباقي داخلها، والفيديو يُشغَّل داخل الرسالة، وملف PDF والرابط يظهران أزرارًا تحت النص.</p>
+          </div>
           {error ? <p className="muted hint" role="alert">{error}</p> : null}
           <div className="actions">
-            <button type="submit" className="primary" disabled={busy}>{busy ? 'جارٍ الإرسال…' : 'إرسال الآن'}</button>
+            <button type="submit" className="primary" disabled={busy || uploading !== null}>{busy ? 'جارٍ الإرسال…' : 'إرسال الآن'}</button>
             <button type="button" disabled={busy} onClick={() => setOpen(false)}>إلغاء</button>
           </div>
         </form>

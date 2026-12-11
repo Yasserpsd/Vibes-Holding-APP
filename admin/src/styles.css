@@ -962,3 +962,7 @@ details.fold > form { margin-block-start: 12px; display: grid; gap: 10px; }
 .photo-zoom { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; align-content: center; gap: 14px; padding: 20px; background: rgba(0, 0, 0, 0.88); cursor: zoom-out; }
 .photo-zoom img { max-inline-size: min(92vw, 512px); max-block-size: 78dvh; border-radius: 18px; border: 2px solid var(--gold); box-shadow: var(--shadow); }
 @media (max-width: 480px) { .picture-large { inline-size: 104px; block-size: 104px; } }
+
+/* M356: the attachments of a private message in the member sheet. */
+.note-attach { display: grid; gap: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.note-file { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; overflow-wrap: anywhere; }
