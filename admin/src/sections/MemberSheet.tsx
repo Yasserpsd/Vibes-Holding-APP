@@ -7,7 +7,7 @@ import { Async, Chips, ErrorCard, Field, Intent, messageOf, Pill, sessionOver, S
 import { dailyLeft, memberLeft, PERSONA_ICON, personaLabel, StatePill, WaPill } from './Members';
 import { LinkedProject, ProjectPicker, projectName } from './SuccessPartners';
 
-type ActionKind = GrantAction | 'pb' | 'publisher' | 'unpublisher' | 'honorary' | 'unhonorary' | 'partner' | 'partnerProject' | 'unpartner' | 'delete';
+type ActionKind = GrantAction | 'pb' | 'publisher' | 'unpublisher' | 'honorary' | 'unhonorary' | 'partner' | 'partnerProject' | 'unpartner' | 'delete' | 'ban30' | 'banForever' | 'unban';
 /** What the owner filled in, frozen for the confirm step together with the id that makes the write idempotent. */
 type Draft = { kind: ActionKind; amount: number; note: string; requestId: string; tellMember: boolean; project: ProjectRef | null };
 
@@ -28,6 +28,10 @@ const ACTIONS: Record<ActionKind, { button: string; title: string; danger?: bool
   partnerProject: { button: 'ربط بمشروع', title: 'مشروع شريك النجاح' },
   unpartner: { button: 'سحب عضوية شركاء النجاح', title: 'سحب عضوية شركاء النجاح', danger: true },
   delete: { button: 'حذف الحساب', title: 'حذف الحساب نهائيًا', danger: true },
+  // M353: the club's ban for breaking the community standards — 30 days first, for good at a repeat.
+  ban30: { button: 'حظر 30 يومًا', title: 'حظر الحساب 30 يومًا', danger: true },
+  banForever: { button: 'حظر دائم', title: 'حظر الحساب حظرًا دائمًا', danger: true },
+  unban: { button: 'رفع الحظر', title: 'رفع الحظر عن الحساب' },
   publisher: { button: 'ترقية إلى موديريتور', title: 'صلاحية النشر (موديريتور)' },
   unpublisher: { button: 'سحب صلاحية الموديريتور', title: 'سحب صلاحية الموديريتور', danger: true },
 };
@@ -43,9 +47,12 @@ const deletedAccount = (account: Account): boolean => account.name === 'حساب
 /** The typed word that unlocks the final button: a deletion cannot be undone. */
 const DELETE_WORD = 'حذف';
 
-function actionsFor(account: Account): ActionKind[] {
+function actionsFor(account: Account, ban: MemberDetail['ban']): ActionKind[] {
   if (deletedAccount(account)) return [];
   const list = membershipActions(account);
+  // M353: a confirmed account that is not a manager's can be banned; a running ban can be lifted or made permanent.
+  // `ban` is absent on a server older than the ban: no button then.
+  if (ban && account.state !== 'lead' && account.role !== 'admin') list.push(...(ban.active ? (ban.active.permanent ? (['unban'] as const) : (['unban', 'banForever'] as const)) : (['ban30', 'banForever'] as const)));
   // M216: any account can go, pending or lead too, except a manager's (the server and the hub refuse it as well).
   if (account.role !== 'admin') list.push('delete');
   return list;
@@ -77,6 +84,9 @@ const PREFILLED_NOTES: Partial<Record<ActionKind, string>> = {
   partner: 'منح عضوية شركاء النجاح لمدة 360 يومًا',
   partnerProject: 'ربط شريك النجاح بمشروع',
   unpartner: 'سحب عضوية شركاء النجاح',
+  ban30: 'حظر 30 يومًا: مخالفة معايير المجتمع',
+  banForever: 'حظر دائم: تكرار مخالفة معايير المجتمع',
+  unban: 'رفع الحظر',
 };
 
 /** One sentence that says exactly what the confirm button will do. */
@@ -102,6 +112,12 @@ function summary(draft: Draft, name: string): string {
       return `تُسحب عضوية شركاء النجاح من «${name}» الآن. إن كان له اشتراك مدفوع سارٍ يبقى عضوًا حتى نهايته، وإلا يفقد مزايا الأعضاء. يصله إشعار داخل التطبيق وبالبريد، ويصل الإدارة بريد بالإجراء.`;
     case 'delete':
       return `سيُحذف حساب «${name}» نهائيًا الآن: تُمسح بياناته ومحادثاته وعضويته، وتُغلق جلساته على جميع الأجهزة، ويفقد ما فتحه في بنك المشاريع. لا يمكن التراجع عن ذلك، وتبقى الفواتير وسجلات الدفع محفوظة.`;
+    case 'ban30':
+      return `يُحظر حساب «${name}» 30 يومًا تبدأ من الآن: يبقى الحساب مفتوحًا، وتُغلق عليه جميع مزايا العضوية، ويخرج من دليل الأعضاء، ويظهر له في التطبيق أن حسابه محظور مع عدد الأيام المتبقية. أيام عضويته تستمر في العدّ ولا تُعوَّض. يُرفع الحظر وحده بعد 30 يومًا.`;
+    case 'banForever':
+      return `يُحظر حساب «${name}» حظرًا دائمًا من الآن: يبقى الحساب مفتوحًا بلا أي مزايا عضوية، ويخرج من دليل الأعضاء، ويظهر له في التطبيق أن حسابه محظور حظرًا دائمًا دون استرداد رسوم العضوية. لا ينتهي هذا الحظر إلا برفعه من هنا.`;
+    case 'unban':
+      return `يُرفع الحظر عن حساب «${name}» الآن، وتعود له مزايا عضويته السارية فورًا.`;
     case 'publisher':
       return `سيصبح «${name}» موديريتور: يدخل اللوحة وينشر «رسائل الإدارة» فقط، بلا أي تحكم آخر.`;
     case 'unpublisher':
@@ -113,11 +129,12 @@ function run(contactId: number, draft: Draft) {
   const meta = { note: draft.note, requestId: draft.requestId };
   if (draft.kind === 'delete') return api.deleteAccount(contactId, { tellMember: draft.tellMember, ...meta });
   if (draft.kind === 'pb') return api.pbGrant(contactId, { amount: draft.amount, ...meta });
+  if (draft.kind === 'ban30' || draft.kind === 'banForever' || draft.kind === 'unban') return api.ban(contactId, { kind: draft.kind === 'ban30' ? 'days' : draft.kind === 'banForever' ? 'permanent' : 'lift', ...meta });
   if (draft.kind === 'honorary' || draft.kind === 'unhonorary') return api.honorary(contactId, { on: draft.kind === 'honorary', ...meta });
   if (draft.kind === 'partnerProject') return api.setPartnerProject(contactId, { projectId: draft.project?.id ?? 0, ...meta });
   if (draft.kind === 'partner' || draft.kind === 'unpartner') return api.partner(contactId, { on: draft.kind === 'partner', ...(draft.project ? { projectId: draft.project.id } : {}), ...meta });
   if (draft.kind === 'publisher' || draft.kind === 'unpublisher') return api.setRole(contactId, { role: draft.kind === 'publisher' ? 'publisher' : 'member', ...meta });
-  return api.grant(contactId, { action: draft.kind, days: draft.kind === 'revoke' ? null : draft.amount, ...meta });
+  return api.grant(contactId, { action: draft.kind as GrantAction, days: draft.kind === 'revoke' ? null : draft.amount, ...meta });
 }
 
 /** Step one: the numbers and the required note. Step two: the sentence and «تأكيد». Nothing is sent before the second tap. */
@@ -498,7 +515,7 @@ function PersonaChange({ account, onStart, onChanged }: { account: Account; onSt
 }
 
 /** M279: the sensitive actions wait closed at the bottom of the sheet; the rest sit in the membership card. */
-const SENSITIVE: ActionKind[] = ['publisher', 'unpublisher', 'delete'];
+const SENSITIVE: ActionKind[] = ['publisher', 'unpublisher', 'ban30', 'banForever', 'unban', 'delete'];
 
 /**
  * M350 (owner, 2026-12-10: «الصور بتاعة الأعضاء المرفوعة اقدر اشوف من داشبورد… اعرف مين اللي رافع صورته وأشوفها»):
@@ -590,7 +607,7 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
   const messageBlock = useRef<HTMLDivElement>(null);
   const { account, pb } = detail;
   const everMember = account.state === 'member' || account.state === 'expired';
-  const allowed = actionsFor(account);
+  const allowed = actionsFor(account, detail.ban);
   // A reload can change what the account allows: a panel left open for an action that no longer applies closes.
   const open = action !== null && allowed.includes(action) ? action : null;
   const inbox = account.state === 'member' || account.state === 'unpaid' || account.state === 'expired';
@@ -711,6 +728,14 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
         )}
         {detail.pbError ? <ErrorCard error={{ code: detail.pbError.code, message: `رصيد بنك المشاريع غير متاح الآن: ${detail.pbError.message}` }} /> : null}
         {account.partner && !detail.partnerProject ? <p className="warn">شريك النجاح هذا غير مرتبط بمشروع: اربطه من «ربط بمشروع».</p> : null}
+        {detail.ban?.active ? (
+          <p className="warn">
+            {detail.ban.active.permanent ? 'هذا الحساب محظور حظرًا دائمًا' : `هذا الحساب محظور حتى ${formatDay(detail.ban.active.until?.slice(0, 10) ?? '')}`}
+            {` · بدأ الحظر ${formatDay(detail.ban.active.startedAt.slice(0, 10))} · ${detail.ban.active.by}`}
+            {detail.ban.active.note ? ` · ${detail.ban.active.note}` : ''}
+          </p>
+        ) : null}
+        {detail.ban && detail.ban.earlier > 0 ? <p className="muted hint">{`سبق حظر هذا الحساب: ${formatNumber(detail.ban.earlier)}`}</p> : null}
         {detail.deletionRequest ? (
           <p className="warn">
             طلب العضو حذف حسابه في {formatDay(detail.deletionRequest.requestedAt.slice(0, 10))}، وموعد الحذف {formatDay(detail.deletionRequest.dueAt.slice(0, 10))}.

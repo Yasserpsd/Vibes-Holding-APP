@@ -133,7 +133,7 @@ const cardIdOf = async (key: string): Promise<string> => ((await as(key, 'GET', 
 const tokenOf = async (key: string): Promise<string> => ((await as(key, 'GET', '/api/directory/me')).json().card as { url: string }).url.split('/c/')[1] as string;
 /** M308: a request as it is sent — it waits for the team and reaches nobody yet. */
 const askOnly = async (from: string, to: string, over: Record<string, unknown> = {}) => as(from, 'POST', '/api/directory/requests', { to: await cardIdOf(to), ...over });
-type AdminRequest = { id: string; fromName: string; toName: string; state: string; review: string; reviewedBy: string | null; reviewedAt: string | null; decidedAt: string | null };
+type AdminRequest = { id: string; fromName: string; toName: string; state: string; review: string; reviewedBy: string | null; reviewedAt: string | null; decidedAt: string | null; pledgedAt: string | null };
 /** The dashboard's own list. Read with `raw`: it is the team's answer (it names accounts), not a member's. */
 const adminRequests = async (): Promise<AdminRequest[]> => (await raw('GET', '/api/admin/directory', undefined, who('admin').token)).json().requests as AdminRequest[];
 const review = (id: string, action: 'approve' | 'reject') => raw('POST', `/api/admin/directory/requests/${id}/${action}`, {}, who('admin').token);
@@ -682,6 +682,8 @@ test('m308: a request waits for the team — approved, it reaches the member wit
   // Sent: the team is mailed and asked to decide; the listed member is told nothing and sees nothing.
   assert.equal((await askOnly('p2', 'p1', { note: 'أودّ عرض منصتنا عليك' })).statusCode, 201);
   await settle();
+  // M352: a build older than the business-only notice sends no pledge — the request is taken, with no pledge time.
+  assert.equal((await adminRequests()).find((row) => row.fromName === 'سعود البقمي')?.pledgedAt, null);
   assert.equal(pushesTo('p1').length, 0);
   assert.equal(requestMails().length, asks + 1);
   const mail = requestMails().at(-1) as Mail;
@@ -721,7 +723,9 @@ test('m308: a request waits for the team — approved, it reaches the member wit
   assert.deepEqual([pushesTo('p2').length, teamMails().length], [1, accepts + 1]);
 
   // Rejected: «p3» ticked his e-mail; his request never reaches «p1» and nobody is told anything.
-  assert.equal((await askOnly('p3', 'p1', { note: 'عرض استثماري', share: { email: true } })).statusCode, 201);
+  assert.equal((await askOnly('p3', 'p1', { note: 'عرض استثماري', share: { email: true }, pledge: true })).statusCode, 201);
+  // M352: the pledge he tapped on the notice is kept with its time, for the team to read in the dashboard.
+  assert.match((await adminRequests()).find((row) => row.fromName === 'راشد الخالدي')?.pledgedAt ?? '', /^\d{4}-\d{2}-\d{2}T/);
   const waitingSentence = (await askOnly('p3', 'p1')).json().error.message as string;
   const picture = async () => {
     const line = (await requestsFor('p3')).outgoing.find((entry) => entry.member.name === 'عادل القحطاني') as Line;

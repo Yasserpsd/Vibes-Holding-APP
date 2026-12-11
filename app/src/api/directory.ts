@@ -113,7 +113,8 @@ export const directoryApi = {
   /** Deletes the card and its QR for good (hiding keeps them). */
   leave: () => apiRequest<MyDirectory>('DELETE', '/api/directory/me'),
   renewCode: () => apiRequest<MyDirectory>('POST', '/api/directory/me/token'),
-  ask: (to: string, note: string, share: ShareChoice) => apiRequest<{ ok: true }>('POST', '/api/directory/requests', { body: { to, note, share } }),
+  // M352: `pledge` = he read the business-only notice and tapped its pledge; the server keeps the moment with the request.
+  ask: (to: string, note: string, share: ShareChoice) => apiRequest<{ ok: true }>('POST', '/api/directory/requests', { body: { to, note, share, pledge: true } }),
   decide: (id: string, accept: boolean) => apiRequest<IntroRequests>('POST', `/api/directory/requests/${encodeURIComponent(id)}/${accept ? 'accept' : 'decline'}`),
 };
 

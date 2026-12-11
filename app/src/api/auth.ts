@@ -22,6 +22,9 @@ export type Membership = {
   aiDailyLeft: number | null;
 };
 
+/** M353: the club's ban on this account. `until` = when a 30-day ban ends; null on a permanent one. */
+export type AccountBan = { permanent: boolean; startedAt: string; until: string | null };
+
 export type Me = {
   id: number;
   name: string;
@@ -59,6 +62,8 @@ export type Me = {
   verified: boolean;
   isAdmin: boolean;
   membership: Membership;
+  /** M353: set while the club's ban runs (the server then answers the membership as not active). Absent on an older server. */
+  ban?: AccountBan | null;
   /** M30: the number on the membership card; an older server sends none and the card hides it. */
   cardNumber?: string;
   /** M109e: the same data in English (name transliterated) when the app asks in English; an older server sends none. */

@@ -6,6 +6,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Config } from '../config.js';
 import { COUNTRIES, hubNumber, nationalDigits, normLogin } from '../hub/phone.js';
 import { HubError, type HubClient, type HubContact, type HubResponse } from '../hub/types.js';
+import { activeBanOf, type MeBan } from '../bans/store.js';
 import { isHonorary } from '../membership/honorary.js';
 import { isPartner } from '../membership/partner.js';
 import { interestLabel, isInterestKey } from '../interests/types.js';
@@ -90,6 +91,12 @@ export type Me = {
   isAdmin: boolean;
   isModerator: boolean;
   membership: Membership;
+  /**
+   * M353: the club banned this account for breaking the community standards. While it is set, `membership.status`
+   * is answered «unactivated» whatever the hub holds — every members-only gate closes by its own rule — and the app
+   * shows the ban with the days left instead of the subscribe door. null = no ban; absent on an older server.
+   */
+  ban?: MeBan | null;
   /** M30: the number on the membership card, derived from the category and the contact id. */
   cardNumber: string;
   /** M109e: filled per-request when the app asks in English; absent otherwise (display only). */
@@ -377,6 +384,10 @@ function membershipOf(contact: HubContact): Membership {
 export function toMe(contact: HubContact): Me {
   // M281: an account the hub still holds without a category is «محايد» (hub 2.35.0 writes the same).
   const persona = PERSONAS.find((item) => item.key === contact.persona) ?? PERSONAS.find((item) => item.key === 'neutral');
+  // M353: a banned account keeps its sign-in and its data; its membership reads as not active until the ban ends
+  // (the hub's own dates are left as they are, so nothing has to be restored afterwards).
+  const ban = activeBanOf(contact.id);
+  const membership = membershipOf(contact);
   return {
     id: contact.id,
     inviteOpen: !contact.is_member && contact.referred_by === 0,
@@ -398,7 +409,8 @@ export function toMe(contact: HubContact): Me {
     verified: contact.verified === 1,
     isAdmin: contact.is_admin === 1,
     isModerator: contact.role === 'publisher',
-    membership: membershipOf(contact),
+    membership: ban ? { ...membership, status: 'unactivated', daysLeft: null } : membership,
+    ban,
     cardNumber: membershipNumber({ id: contact.id, persona: persona?.key ?? '' }),
     profileMissing: profileMissingOf(contact),
     hubInterests: Boolean(contact.interests?.trim()),
@@ -1081,7 +1093,8 @@ export class AuthService {
       throw new AuthError('session_expired', 'انتهت الجلسة، سجّل الدخول من جديد', 401);
     }
     this.remember(session.uuid, result.contact);
-    return result.contact;
+    // M353: the callers that read the hub's own flag (Projects Bank) meet a banned account as a non-member too.
+    return activeBanOf(result.contact.id) ? { ...result.contact, is_member: 0 } : result.contact;
   }
 
   async updateProfile(session: SessionRecord, patch: ProfilePatch, source?: AppSource, _lang: AppLang = 'ar'): Promise<Me> {

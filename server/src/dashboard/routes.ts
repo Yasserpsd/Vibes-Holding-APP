@@ -53,6 +53,8 @@ const roleSchema = z.object({ role: z.enum(['member', 'publisher']), note, confi
 const personaSchema = z.strictObject({ persona: z.enum(['neutral', 'entrepreneur', 'investor']), note, confirm, requestId });
 // M205 «عضوية شرفية»: on = give, off = take back. No days: it has no duration.
 const honorarySchema = z.strictObject({ on: z.boolean(), note, confirm, requestId });
+// M353: the club's ban — 30 days, for good, or lifting the running one.
+const banSchema = z.strictObject({ kind: z.enum(['days', 'permanent', 'lift']), note, confirm, requestId });
 // M271: «عضوية شركاء النجاح» (the 360 days are the hub's, never sent). M275: a grant names its Projects Bank project.
 const projectId = z.number('اختر المشروع من القائمة').int().positive('اختر المشروع من القائمة');
 const partnerSchema = z
@@ -319,6 +321,20 @@ export const dashboardRoutes: FastifyPluginAsync<DashboardRoutesOptions> = async
       const body = parse(honorarySchema, request.body, reply);
       if (!body) return;
       return service.honorary(admin, params.id, { on: body.on, note: body.note, requestId: body.requestId ?? null });
+    }),
+  );
+
+  // M353: admins only (requireAdmin refuses a moderator).
+  app.post(
+    '/api/admin/accounts/:id/ban',
+    guard(async (request, reply) => {
+      const admin = await requireAdmin(request, reply);
+      if (!admin) return;
+      const params = parse(idSchema, request.params, reply);
+      if (!params) return;
+      const body = parse(banSchema, request.body, reply);
+      if (!body) return;
+      return service.ban(admin, params.id, { kind: body.kind, note: body.note, requestId: body.requestId ?? null });
     }),
   );
 

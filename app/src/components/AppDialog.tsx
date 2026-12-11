@@ -1,9 +1,11 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSyncExternalStore } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { GlassCard } from '@/components/lux';
 import { PopIn, PressScale } from '@/components/motion';
 import { t } from '@/i18n';
+import { textStart } from '@/i18n/direction';
 import { usePopupHold } from '@/lib/popupGate';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
@@ -25,7 +27,12 @@ export type AppDialogAction = {
   style?: 'default' | 'cancel' | 'destructive';
 };
 
-export type AppDialogOptions = { title: string; message?: string; actions: AppDialogAction[] };
+/**
+ * M352: `tone` turns the question into a notice the member must read before he answers — a large mark above the
+ * title, and the text set from the reading side and scrollable (it is several paragraphs). `warning` = the rules
+ * and their penalties (red mark); `notice` = a word of care (gold mark). Without it the dialog is as before.
+ */
+export type AppDialogOptions = { title: string; message?: string; actions: AppDialogAction[]; tone?: 'warning' | 'notice' };
 
 let current: AppDialogOptions | null = null;
 const listeners = new Set<() => void>();
@@ -83,10 +90,21 @@ export function AppDialogHost() {
         <Pressable style={StyleSheet.absoluteFill} onPress={cancel} accessibilityRole="button" accessibilityLabel={t('common.close')} />
         <PopIn style={styles.wrap}>
           <GlassCard golden radius={radii.xxl} style={styles.card}>
-            <Text style={styles.title} accessibilityRole="header">
+            {dialog.tone ? (
+              <View style={styles.mark}>
+                <Ionicons name={dialog.tone === 'warning' ? 'warning' : 'shield-checkmark'} size={44} color={dialog.tone === 'warning' ? colors.danger : colors.gold} />
+              </View>
+            ) : null}
+            <Text style={[styles.title, dialog.tone === 'warning' && styles.titleWarning]} accessibilityRole="header">
               {dialog.title}
             </Text>
-            {dialog.message ? <Text style={styles.message}>{dialog.message}</Text> : null}
+            {dialog.message && dialog.tone ? (
+              <ScrollView style={styles.scroll} showsVerticalScrollIndicator>
+                <Text style={styles.messageLong}>{dialog.message}</Text>
+              </ScrollView>
+            ) : dialog.message ? (
+              <Text style={styles.message}>{dialog.message}</Text>
+            ) : null}
             <View style={styles.actions}>
               {dialog.actions.map((action, index) => (
                 <DialogButton key={`${index}-${action.label}`} action={action} onPress={() => choose(action)} />
@@ -121,6 +139,10 @@ const styles = themedStyles(() => ({
   card: { padding: spacing.lg, gap: spacing.sm, alignItems: 'stretch', flexShrink: 1 },
   title: { fontFamily: fonts.semiBold, fontSize: 18, lineHeight: 28, color: colors.textPrimary, textAlign: 'center' },
   message: { ...typography.body, color: colors.textMuted, textAlign: 'center' },
+  mark: { alignItems: 'center' },
+  titleWarning: { fontFamily: fonts.bold, fontSize: 20, color: colors.danger },
+  scroll: { flexShrink: 1 },
+  messageLong: { ...typography.body, color: colors.textPrimary, textAlign: textStart },
   actions: { gap: spacing.sm, marginTop: spacing.xs },
   // An answer: a lit golden outline, 48 pt tall.
   button: {

@@ -16,7 +16,9 @@ const joinSchema = z.object({
   interests: z.array(z.string().trim().max(40)).max(10).default([]),
   share: shareSchema,
 });
-const askSchema = z.object({ to: z.string().uuid(), note: z.string().trim().max(NOTE_MAX).default(''), share: shareSchema });
+// M352: `pledge` = the app showed the business-only notice and he tapped its pledge. Optional: a build older than
+// the notice sends none, and its request is still taken (kept without a pledge time).
+const askSchema = z.object({ to: z.string().uuid(), note: z.string().trim().max(NOTE_MAX).default(''), share: shareSchema, pledge: z.boolean().optional() });
 const browseSchema = z.object({ q: z.string().trim().max(80).optional(), interest: z.string().trim().max(40).optional(), persona: z.string().trim().max(40).optional() });
 const idSchema = z.object({ id: z.string().uuid() });
 const tokenSchema = z.object({ token: z.string().trim().max(64) });

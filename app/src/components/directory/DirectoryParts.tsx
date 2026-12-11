@@ -14,6 +14,7 @@ import { PressScale } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { t } from '@/i18n';
 import { chevronForward, textStart } from '@/i18n/direction';
+import { SUPPORT_WHATSAPP } from '@/lib/support';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
@@ -169,6 +170,11 @@ export function EmailShare({ label, value, onChange }: { label: string; value: S
   );
 }
 
+/** M352: the member's own WhatsApp message to the club's support line about another member (he sends it himself). */
+function reportMember(name: string) {
+  void openWhatsApp(SUPPORT_WHATSAPP, t('directory.report.opener', { other: name }));
+}
+
 /** After an acceptance: the detail the other member chose to pass, or the management's introduction. */
 export function ContactActions({ contact, viaManagement, name }: { contact: SharedContact | null; viaManagement: boolean; name: string }) {
   const { me } = useAuth();
@@ -180,6 +186,10 @@ export function ContactActions({ contact, viaManagement, name }: { contact: Shar
         <AppButton label={t('directory.requests.whatsapp')} variant="whatsapp" icon="logo-whatsapp" onPress={() => void openWhatsApp(contact.whatsapp ?? '', t('directory.requests.waText', { name: me?.name ?? '', other: name }))} />
       ) : null}
       {contact.email ? <AppButton label={t('directory.requests.email')} variant="outline" icon="mail-outline" onPress={() => void Linking.openURL(`mailto:${contact.email}`).catch(() => undefined)} /> : null}
+      {/* M352: the way to the club's team stays beside the opened contact for as long as it is open. */}
+      <PressScale onPress={() => reportMember(name)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('directory.report.link')}>
+        <Text style={styles.report}>{t('directory.report.link')}</Text>
+      </PressScale>
     </View>
   );
 }
@@ -218,11 +228,27 @@ export function useDecide(after?: () => void, onDeclined?: () => void) {
 
   const decide = (id: string, name: string, accept: boolean) => {
     const passes = sharedWords(mine.data);
+    if (!accept) {
+      showAppDialog({
+        title: t('directory.requests.declineTitle'),
+        message: t('directory.requests.declineText'),
+        actions: [
+          { label: t('directory.requests.decline'), style: 'destructive', onPress: () => void run(id, false) },
+          { label: t('common.cancel'), style: 'cancel' },
+        ],
+      });
+      return;
+    }
+    // M352 (owner, 2026-12-11, after a member's complaint): before he accepts he reads that the contact is for
+    // business only and where to report a breach — the support number in words, and a button that opens it.
+    const what = passes ? t('directory.requests.acceptPasses', { name, what: passes }) : t('directory.requests.acceptNothing', { name });
     showAppDialog({
-      title: accept ? t('directory.requests.acceptTitle') : t('directory.requests.declineTitle'),
-      message: accept ? (passes ? t('directory.requests.acceptPasses', { name, what: passes }) : t('directory.requests.acceptNothing', { name })) : t('directory.requests.declineText'),
+      tone: 'notice',
+      title: t('directory.requests.acceptTitle'),
+      message: `${what}\n\n${t('directory.requests.acceptNotice', { number: `\u200E${SUPPORT_WHATSAPP}\u200E` })}`,
       actions: [
-        { label: accept ? t('directory.requests.accept') : t('directory.requests.decline'), style: accept ? 'default' : 'destructive', onPress: () => void run(id, accept) },
+        { label: t('directory.requests.accept'), style: 'default', onPress: () => void run(id, true) },
+        { label: t('directory.report.button'), style: 'destructive', onPress: () => reportMember(name) },
         { label: t('common.cancel'), style: 'cancel' },
       ],
     });
@@ -259,6 +285,19 @@ export function IntroAction({ view }: { view: CardView }) {
     }
   };
 
+  // M352 (owner, 2026-12-11: «يظهر له تحذير كده كبير»): no request leaves without the business-only notice. Its
+  // only way forward is the pledge button; the back key and a tap outside send nothing.
+  const confirm = () =>
+    showAppDialog({
+      tone: 'warning',
+      title: t('directory.pledge.title'),
+      message: t('directory.pledge.text'),
+      actions: [
+        { label: t('directory.pledge.confirm'), style: 'default', onPress: () => void send() },
+        { label: t('common.cancel'), style: 'cancel' },
+      ],
+    });
+
   if (view.relation === 'accepted') {
     return (
       <View style={styles.actions}>
@@ -291,7 +330,7 @@ export function IntroAction({ view }: { view: CardView }) {
       ) : null}
       {/* M295b: said before he sends, always in sight — an acceptance passes his WhatsApp number without a tick. */}
       {mine.data ? <Text style={styles.passes}>{t(mine.data.numberPasses ? 'directory.ask.numberNote' : 'directory.ask.numberMissing')}</Text> : null}
-      <AppButton label={t('directory.card.ask')} icon="people-outline" loading={busy} onPress={() => void send()} />
+      <AppButton label={t('directory.card.ask')} icon="people-outline" loading={busy} onPress={confirm} />
       {extras ? null : (
         <PressScale onPress={() => setExtras(true)} accessibilityRole="button" accessibilityLabel={t('directory.ask.more')}>
           <Text style={styles.more}>{t('directory.ask.more')}</Text>
@@ -340,4 +379,5 @@ const styles = themedStyles(() => ({
   passes: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
   more: { ...typography.caption, fontFamily: fonts.medium, color: colors.goldLightText, textAlign: 'center', paddingVertical: spacing.xs },
   left: { ...typography.caption, color: colors.textMuted, textAlign: 'center' },
+  report: { ...typography.caption, fontFamily: fonts.medium, color: colors.danger, textAlign: 'center', paddingVertical: spacing.xs },
 }));

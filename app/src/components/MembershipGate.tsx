@@ -9,6 +9,7 @@ import { usePhotoSetOrStandin } from '@/api/images';
 import { useStoreConfig } from '@/api/membership';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
+import { BanCard } from '@/components/BanNotice';
 import { FadingPhotos } from '@/components/FadingPhotos';
 import { GlassCard, GoldGradient } from '@/components/lux';
 import { PopIn, PressScale } from '@/components/motion';
@@ -243,6 +244,22 @@ export function MembershipGateHost() {
   };
 
   if (!visible) return null;
+  // M353: a banned account's tap on anything members-only is answered with the ban and its days left — never with
+  // the subscribe door (a payment does not end a ban).
+  if (signedIn && me.ban) {
+    return (
+      <Modal transparent statusBarTranslucent animationType="fade" visible onRequestClose={() => setVisible(false)}>
+        <View style={styles.backdrop}>
+          <PopIn style={styles.popWrap}>
+            <ScrollView contentContainerStyle={styles.banBody} bounces={false} showsVerticalScrollIndicator={false}>
+              <BanCard ban={me.ban} />
+              <AppButton label={t('common.close')} variant="outline" onPress={() => setVisible(false)} />
+            </ScrollView>
+          </PopIn>
+        </View>
+      </Modal>
+    );
+  }
   return (
     <Modal transparent statusBarTranslucent animationType="fade" visible={visible} onRequestClose={dismiss}>
       <View style={styles.backdrop}>
@@ -352,6 +369,8 @@ export function MembershipHomeCard() {
     };
   }, [contactId, config, offer]);
 
+  // M353: the home of a banned account opens on the ban, where the subscribe card stands for everyone else.
+  if (signedIn && me.ban) return <BanCard ban={me.ban} />;
   if (!nonMember && !guest) return null;
   return (
     <PressScale onPress={guest ? () => router.push('/membership') : showMembershipGate} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={t('gate.activateNow')}>
@@ -386,6 +405,7 @@ const styles = themedStyles(() => ({
   popWrap: { alignSelf: 'stretch', maxHeight: '100%' },
   card: { flexShrink: 1 },
   cardBody: { gap: spacing.sm, padding: spacing.md, alignItems: 'stretch' },
+  banBody: { gap: spacing.sm, padding: spacing.md, borderRadius: radii.xxl, backgroundColor: colors.surface },
   legal: { ...typography.caption, fontSize: 11, lineHeight: 16, color: colors.textMuted, textAlign: 'center' },
   lockRing: {
     width: 56,

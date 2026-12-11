@@ -176,7 +176,7 @@ export type PersonaChangeRequest = {
 /** M295: the members directory as the dashboard reads it — names of the chosen details, never the details. */
 export type DirectoryAdmin = {
   members: { contactId: number; name: string; photo?: string; ownPhoto?: boolean; woman?: boolean; country?: string; vip?: boolean; personaLabel: string; jobTitle: string; headline: string; interests: string[]; share: { email: boolean }; joinedAt: string; visible: boolean; lapsed: boolean; paused?: boolean; hidden: boolean; hiddenBy: string | null; hiddenAt: string | null }[];
-  requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null; review?: 'waiting' | 'approved' | 'rejected'; reviewedAt?: string | null; reviewedBy?: string | null }[];
+  requests: { id: string; fromId: number; fromName: string; fromCardNumber: string; toId: number; toName: string; toCardNumber: string; note: string; state: 'pending' | 'accepted' | 'declined'; createdAt: string; decidedAt: string | null; fromShared: string[]; toShared: string[]; introducedAt: string | null; introducedBy: string | null; pledgedAt?: string | null; review?: 'waiting' | 'approved' | 'rejected'; reviewedAt?: string | null; reviewedBy?: string | null }[];
   dailyLimit: number;
 };
 
@@ -954,6 +954,8 @@ export const api = {
   // M205 «عضوية شرفية»: given and taken back by the administration only; no days.
   setPersona: (id: number, input: { persona: 'neutral' | 'entrepreneur' | 'investor' } & WriteMeta) => call<{ ok: true; already: boolean }>('POST', `/api/admin/accounts/${id}/persona`, { ...input, confirm: true }),
   deleteAccount: (id: number, input: { tellMember: boolean } & WriteMeta) => call<{ ok: true; already: boolean }>('POST', `/api/admin/accounts/${id}/delete`, { ...input, confirm: true }),
+  // M353: the club's ban — 30 days, for good, or lifting the running one.
+  ban: (id: number, input: { kind: 'days' | 'permanent' | 'lift' } & WriteMeta) => call<{ ok: true; already: boolean }>('POST', `/api/admin/accounts/${id}/ban`, { ...input, confirm: true }),
   honorary: (id: number, input: { on: boolean } & WriteMeta) => call<{ ok: true; already: boolean }>('POST', `/api/admin/accounts/${id}/honorary`, { ...input, confirm: true }),
   // M271 «عضوية شركاء النجاح»: the hub gives it for 360 days. M275: a grant names its Projects Bank project.
   partner: (id: number, input: { on: boolean; projectId?: number } & WriteMeta) => call<{ ok: true; already: boolean }>('POST', `/api/admin/accounts/${id}/partner`, { ...input, confirm: true }),

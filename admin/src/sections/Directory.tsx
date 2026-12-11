@@ -146,7 +146,17 @@ export function Directory({ only }: { only: View }) {
                 { key: 'from', label: 'صاحب الطلب', cell: (row) => <MemberLink id={row.fromId} name={row.fromName} /> },
                 { key: 'to', label: 'إلى العضو', cell: (row) => <MemberLink id={row.toId} name={row.toName} /> },
                 { key: 'note', label: 'رسالته', cell: (row) => (row.note ? <span lang="ar">{row.note}</span> : '—') },
-                { key: 'at', label: 'أُرسل', cell: (row) => formatDateTime(row.createdAt) },
+                {
+                  key: 'at',
+                  label: 'أُرسل',
+                  cell: (row) => (
+                    <>
+                      {formatDateTime(row.createdAt)}
+                      {/* M352: he tapped the business-only pledge before sending (absent on a request of an older build). */}
+                      {row.pledgedAt ? <div className="muted">تعهّد بالتواصل لأغراض الأعمال فقط</div> : null}
+                    </>
+                  ),
+                },
                 {
                   key: 'state',
                   label: 'الحالة',

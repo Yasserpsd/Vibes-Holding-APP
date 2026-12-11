@@ -8,6 +8,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
 import { ClampText } from '@/components/ClampText';
+import { BanCard } from '@/components/BanNotice';
 import { MembershipStatusCard } from '@/components/MembershipStatusCard';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
 import { PaperCard } from '@/components/paper';
@@ -83,13 +84,14 @@ export default function MembershipScreen() {
       <FadeInView delay={entranceDelay(1)}>
         {/* No `activationNote` here: the store card right below says where the subscription stands on THIS device
             (the price and the button, «يتوفر قريبًا», «حدّث التطبيق», an error) — the note said the same thing twice. */}
-        <MembershipStatusCard membership={status === 'signedIn' ? (me?.membership ?? null) : null} texts={data.statusTexts} title={data.title} />
+        {/* M353: a banned account reads the ban here, and no purchase card under it. */}
+        {status === 'signedIn' && me?.ban ? <BanCard ban={me.ban} /> : <MembershipStatusCard membership={status === 'signedIn' ? (me?.membership ?? null) : null} texts={data.statusTexts} title={data.title} />}
       </FadeInView>
       {/* M299: in the membership's last weeks, the door to «حصاد عضويتك» (renders nothing otherwise). */}
       <RecapDoor />
       {/* M305: once the membership is a few months old, the door to «عامك مع النادي» (renders nothing otherwise). */}
       <YearDoor />
-      {status === 'signedIn' ? (
+      {status === 'signedIn' && !me?.ban ? (
         <FadeInView delay={entranceDelay(2)}>
           <StorePurchaseCard title={data.title} />
         </FadeInView>

@@ -8,6 +8,7 @@ import { nameRuleIssue } from '../auth/name.js';
 import { countryOfPhone, flagUrl, previewFaces } from '../avatars/library.js';
 import { normalizePhone } from '../whatsapp/phone.js';
 import { membershipNumber, PERSONAS, type Me } from '../auth/service.js';
+import { activeBanOf } from '../bans/store.js';
 import { interestLabel, isInterestKey, MAX_INTERESTS, type InterestKey } from '../interests/types.js';
 import type { AppLang } from '../lang.js';
 import type { PushMessage } from '../push/service.js';
@@ -174,6 +175,11 @@ type IntroRequest = {
   /** The dashboard's mark: the team made the introduction itself. */
   introducedAt: string | null;
   introducedBy: string | null;
+  /**
+   * M352: when the requester tapped «أتعهد بأن تواصلي لأغراض الأعمال فقط» on the notice shown before sending — the
+   * team's record that he was told the rule and its penalties. Absent / null = sent by a build older than the notice.
+   */
+  pledgedAt?: string | null;
   /** M308: absent on a request stored before the team's gate — that one had already reached its member (approved). */
   review?: IntroReview;
   reviewedAt?: string | null;
@@ -256,7 +262,7 @@ export type MyDirectory = {
 };
 
 export type JoinInput = { headline: string; interests: string[]; share: ShareChoice };
-export type AskInput = { to: string; note: string; share: ShareChoice };
+export type AskInput = { to: string; note: string; share: ShareChoice; pledge?: boolean };
 
 export type AdminDirectory = {
   members: {
@@ -301,6 +307,8 @@ export type AdminDirectory = {
     toShared: string[];
     introducedAt: string | null;
     introducedBy: string | null;
+    /** M352: when the requester pledged business-only contact; null = an older build sent it without the notice. */
+    pledgedAt: string | null;
     /** M308: the team's own decision, before the member's. */
     review: IntroReview;
     reviewedAt: string | null;
@@ -641,6 +649,8 @@ export class DirectoryService {
 
   private shown(state: State, profile: Profile, now: number): boolean {
     if (profile.paused || state.hidden.some((mark) => mark.contactId === profile.contactId)) return false;
+    // M353: a banned account is out of the directory for as long as the ban runs — nobody sees it or can ask it.
+    if (activeBanOf(profile.contactId, now)) return false;
     return profile.memberUntil === null || profile.memberUntil > now;
   }
 
@@ -970,6 +980,7 @@ export class DirectoryService {
         decidedAt: null,
         introducedAt: null,
         introducedBy: null,
+        pledgedAt: input.pledge === true ? new Date(now).toISOString() : null,
         review: 'waiting',
         reviewedAt: null,
         reviewedBy: null,
@@ -1205,6 +1216,7 @@ export class DirectoryService {
           toShared: sharedNames(entry.toContact),
           introducedAt: entry.introducedAt,
           introducedBy: entry.introducedBy,
+          pledgedAt: entry.pledgedAt ?? null,
           review: reviewOf(entry),
           reviewedAt: entry.reviewedAt ?? null,
           reviewedBy: entry.reviewedBy ?? null,

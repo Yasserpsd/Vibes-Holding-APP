@@ -15,6 +15,7 @@ import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
 import { GlassCard, GoldGradient } from '@/components/lux';
 import { legalUrl } from '@/components/StorePurchaseCard';
+import { BanCard } from '@/components/BanNotice';
 import { MembershipStatusCard } from '@/components/MembershipStatusCard';
 import { entranceDelay, FadeInView, PopIn, PressScale, SkeletonCards } from '@/components/motion';
 import { Notice } from '@/components/Notice';
@@ -132,7 +133,8 @@ export default function AccountScreen() {
       {/* M117: the 30-day deletion countdown with its «تراجع» door — only while a deletion is scheduled. */}
       {me ? <DeletionBanner account={String(me.id)} /> : null}
       <FadeInView delay={entranceDelay(1, 90)}>
-        <MembershipStatusCard membership={me?.membership ?? null} texts={content?.statusTexts} activationNote={content?.activationNote} title={content?.title} subscribeCta />
+        {/* M353: a banned account reads the ban with its days left, where the membership card stands. */}
+        {me?.ban ? <BanCard ban={me.ban} /> : <MembershipStatusCard membership={me?.membership ?? null} texts={content?.statusTexts} activationNote={content?.activationNote} title={content?.title} subscribeCta />}
       </FadeInView>
       {!hasSecureStorage() ? <Notice tone="warning" text={t('account.noSecureStorage')} /> : null}
 

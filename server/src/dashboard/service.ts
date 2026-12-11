@@ -5,6 +5,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { AccountDeletionStore } from '../auth/deletion.js';
 import { RequestError } from '../auth/guard.js';
 import { BACKUP_ADMIN_UUID_KEY } from '../backup/service.js';
+import { BanStore } from '../bans/store.js';
 import type { AuthService, Me, Persona } from '../auth/service.js';
 import type { AvatarService, OwnPhoto } from '../avatars/service.js';
 import type { SessionRecord } from '../auth/sessions.js';
@@ -63,11 +64,15 @@ export type SectionError = { code: string; message: string };
 export type BridgeInfo = { hub: { version: string | null; ok: boolean }; pb: { version: string | null; ok: boolean } };
 export type PbBeside = Pick<PbBalanceLite, 'left' | 'used' | 'granted'>;
 
+/** M353: the ban as the member's sheet shows it — the running one, and how many this account had before it. */
+export type AccountBan = { active: { permanent: boolean; startedAt: string; until: string | null; by: string; note: string } | null; earlier: number };
+const BAN_NOTES = { days: 'حظر 30 يومًا: مخالفة معايير المجتمع', permanent: 'حظر دائم: تكرار مخالفة معايير المجتمع', lift: 'رفع الحظر' } as const;
+
 export type AuditEntry = {
   id: string;
   at: string;
   actor: { id: number; name: string; email: string };
-  action: 'grant' | 'role' | 'pb_grant' | 'reply' | 'honorary' | 'partner' | 'partner_project' | 'delete' | 'persona';
+  action: 'grant' | 'role' | 'pb_grant' | 'reply' | 'honorary' | 'partner' | 'partner_project' | 'delete' | 'persona' | 'ban';
   contactId: number;
   params: Record<string, unknown>;
   note: string;
@@ -261,6 +266,8 @@ export class DashboardService {
   }
 
   private readonly links: PartnerProjectStore;
+  /** M353: the club's bans. app.ts loads it once at start, so the first request already meets a banned account as one. */
+  readonly bans: BanStore;
 
   /** M350: the members' own photos (who uploaded one, and when). Set by app.ts once both exist. */
   private pictures: Pick<AvatarService, 'ownPhotos' | 'sheet'> | null = null;
@@ -280,6 +287,7 @@ export class DashboardService {
 
   constructor(private readonly deps: Deps) {
     this.links = new PartnerProjectStore(deps.kv);
+    this.bans = new BanStore(deps.kv);
   }
 
   /** Webhooks and writes drop what they made stale: `hub`, `threads`, `pb` or everything. */
@@ -493,7 +501,7 @@ export class DashboardService {
     return { ...result, items: result.items.map((account) => ({ ...account, pb: beside(account), ...(active ? { lastActiveAt: active.get(account.id) ?? null } : {}) })), pbError };
   }
 
-  async account(admin: AdminActor, contactId: number): Promise<HubResults['admin_member'] & { pb: PbBalance | null; pbError: SectionError | null; deletionRequest: { requestedAt: string; dueAt: string; reason: string } | null; partnerProject: ShownProject | null }> {
+  async account(admin: AdminActor, contactId: number): Promise<HubResults['admin_member'] & { pb: PbBalance | null; pbError: SectionError | null; deletionRequest: { requestedAt: string; dueAt: string; reason: string } | null; partnerProject: ShownProject | null; ban: AccountBan }> {
     const result = await this.hub(admin, 'admin_member', { contact_id: contactId });
     let pb: PbBalance | null = null;
     let pbError: SectionError | null = null;
@@ -509,7 +517,38 @@ export class DashboardService {
     const scheduled = await this.deps.deletion?.scheduledOf(contactId);
     // M275: only a running Success Partners membership shows its project.
     const link = isPartner(result.account) ? await this.links.of(contactId) : null;
-    return { ...result, pb, pbError, deletionRequest: scheduled ? { requestedAt: scheduled.requestedAt, dueAt: scheduled.dueAt, reason: scheduled.reason } : null, partnerProject: link ? this.currentProject(link.project) : null };
+    return { ...result, pb, pbError, deletionRequest: scheduled ? { requestedAt: scheduled.requestedAt, dueAt: scheduled.dueAt, reason: scheduled.reason } : null, partnerProject: link ? this.currentProject(link.project) : null, ban: await this.banOf(contactId) };
+  }
+
+  private async banOf(contactId: number, now = Date.now()): Promise<AccountBan> {
+    const history = await this.bans.historyOf(contactId);
+    const active = history.find((ban) => ban.liftedAt === null && (ban.until === null || Date.parse(ban.until) > now)) ?? null;
+    return { active: active ? { permanent: active.kind === 'permanent', startedAt: active.startedAt, until: active.until, by: active.by, note: active.note } : null, earlier: history.length - (active ? 1 : 0) };
+  }
+
+  /**
+   * M353 (owner, 2026-12-11: «حظر لمدة 30 يوم… حسابه شغال عادي ولكن محروم من كل مزايا العضوية», admins only): bans the
+   * account for 30 days or for good, or lifts the running ban. The hub is not touched — the ban is the server's own
+   * mark, and `toMe` answers the account without an active membership while it runs. The member's next request
+   * already meets it (his cached account is dropped here).
+   */
+  ban(admin: AdminActor, contactId: number, input: { kind: 'days' | 'permanent' | 'lift'; note: string; requestId: string | null }) {
+    const note = input.note.trim() || BAN_NOTES[input.kind];
+    return this.write(admin, 'ban', contactId, { params: { kind: input.kind }, note, requestId: input.requestId }, async () => {
+      const by = admin.me.name || admin.me.email;
+      if (input.kind === 'lift') {
+        if (!(await this.bans.lift(contactId, by))) throw new RequestError('not_banned', 'هذا الحساب غير محظور', 409);
+      } else {
+        if (contactId === admin.me.id) throw new RequestError('self_ban', 'لا يمكن حظر حسابك من لوحة التحكم', 403);
+        const account = await this.accountNow(admin, contactId);
+        if (!account) throw new RequestError('not_found', 'هذا الحساب غير موجود', 404);
+        if (account.role === 'admin') throw new RequestError('admin_account', 'لا يمكن حظر حساب مدير', 403);
+        await this.bans.ban({ contactId, name: account.name || account.email, kind: input.kind, note, by });
+      }
+      this.deps.auth.forget(contactId);
+      this.bust('hub');
+      return { ok: true as const, ban: await this.banOf(contactId) };
+    });
   }
 
   /**
@@ -989,6 +1028,7 @@ export class DashboardService {
       await this.deps.deletion?.cancel(contactId);
       await this.deps.postOpens?.forgetContact(contactId);
       await this.directory?.forgetContact(contactId);
+      await this.bans.forgetContact(contactId);
       await this.freeProject(contactId);
       this.bust('hub', 'pb');
       if (!result.already) {

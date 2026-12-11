@@ -244,6 +244,8 @@ export type MemberDetail = {
   pbError: SectionError | null;
   /** M216: the member's own 30-day deletion request, executed from this sheet. Absent on an older server. */
   deletionRequest?: { requestedAt: string; dueAt: string; reason: string } | null;
+  /** M353: the club's ban — the running one, and how many this account had before it. Absent on an older server. */
+  ban?: { active: { permanent: boolean; startedAt: string; until: string | null; by: string; note: string } | null; earlier: number };
   /** M116: the member's interests as ready Arabic labels. */
   interests?: string[];
   /** M350: the picture the account wears — `own` = his uploaded photo with its date, else the club's face (`library` = he picked it, `auto` = by his country). Absent on an older server. */
@@ -366,7 +368,7 @@ export type SuccessPartners = {
   projects: ProjectChoice[];
 };
 
-export type AuditAction = 'grant' | 'role' | 'pb_grant' | 'reply' | 'honorary' | 'partner' | 'partner_project' | 'delete' | 'persona';
+export type AuditAction = 'grant' | 'role' | 'pb_grant' | 'reply' | 'honorary' | 'partner' | 'partner_project' | 'delete' | 'persona' | 'ban';
 export type AuditEntry = {
   id: string;
   at: string;

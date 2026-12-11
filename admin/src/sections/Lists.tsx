@@ -585,6 +585,7 @@ function auditText(entry: AuditEntry): string {
   }
   if (entry.action === 'delete') return typeof params.name === 'string' && params.name ? `حذف الحساب: ${params.name}` : 'حذف الحساب';
   if (entry.action === 'honorary') return params.on === false ? 'سحب العضوية الشرفية' : 'منح العضوية الشرفية';
+  if (entry.action === 'ban') return params.kind === 'lift' ? 'رفع الحظر' : params.kind === 'permanent' ? 'حظر دائم' : 'حظر 30 يومًا';
   // M275: the project a grant took, a revoke freed or a change moved to.
   const project = typeof params.project === 'string' && params.project ? ` · ${params.project}` : '';
   if (entry.action === 'partner') return `${params.on === false ? 'سحب عضوية شركاء النجاح' : 'منح عضوية شركاء النجاح'}${project}`;
