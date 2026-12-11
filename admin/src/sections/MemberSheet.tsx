@@ -515,7 +515,12 @@ function PersonaChange({ account, onStart, onChanged }: { account: Account; onSt
 }
 
 /** M279: the sensitive actions wait closed at the bottom of the sheet; the rest sit in the membership card. */
-const SENSITIVE: ActionKind[] = ['publisher', 'unpublisher', 'ban30', 'banForever', 'unban', 'delete'];
+const SENSITIVE: ActionKind[] = ['publisher', 'unpublisher', 'delete'];
+/**
+ * M355 (owner, 2026-12-12: «دخلت ما لقيتش موضوع البلوك لمدة 30 يوم» — the buttons sat in the closed block at the foot of
+ * the sheet, under a title that named the deletion only): the ban has a block of its own, open, under the membership card.
+ */
+const BAN: ActionKind[] = ['ban30', 'banForever', 'unban'];
 
 /**
  * M350 (owner, 2026-12-10: «الصور بتاعة الأعضاء المرفوعة اقدر اشوف من داشبورد… اعرف مين اللي رافع صورته وأشوفها»):
@@ -644,7 +649,8 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
         ))}
       </div>
     ) : null;
-  const mainActions = allowed.filter((kind) => !SENSITIVE.includes(kind));
+  const mainActions = allowed.filter((kind) => !SENSITIVE.includes(kind) && !BAN.includes(kind));
+  const banActions = allowed.filter((kind) => BAN.includes(kind));
   const sensitiveActions = allowed.filter((kind) => SENSITIVE.includes(kind));
   const showWaiver = Boolean(account.phone) && detail.phoneWaiver !== undefined;
 
@@ -728,14 +734,6 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
         )}
         {detail.pbError ? <ErrorCard error={{ code: detail.pbError.code, message: `رصيد بنك المشاريع غير متاح الآن: ${detail.pbError.message}` }} /> : null}
         {account.partner && !detail.partnerProject ? <p className="warn">شريك النجاح هذا غير مرتبط بمشروع: اربطه من «ربط بمشروع».</p> : null}
-        {detail.ban?.active ? (
-          <p className="warn">
-            {detail.ban.active.permanent ? 'هذا الحساب محظور حظرًا دائمًا' : `هذا الحساب محظور حتى ${formatDay(detail.ban.active.until?.slice(0, 10) ?? '')}`}
-            {` · بدأ الحظر ${formatDay(detail.ban.active.startedAt.slice(0, 10))} · ${detail.ban.active.by}`}
-            {detail.ban.active.note ? ` · ${detail.ban.active.note}` : ''}
-          </p>
-        ) : null}
-        {detail.ban && detail.ban.earlier > 0 ? <p className="muted hint">{`سبق حظر هذا الحساب: ${formatNumber(detail.ban.earlier)}`}</p> : null}
         {detail.deletionRequest ? (
           <p className="warn">
             طلب العضو حذف حسابه في {formatDay(detail.deletionRequest.requestedAt.slice(0, 10))}، وموعد الحذف {formatDay(detail.deletionRequest.dueAt.slice(0, 10))}.
@@ -746,6 +744,26 @@ function Body({ detail, done, onStart, onChanged }: { detail: MemberDetail; done
         {account.honorary ? <p className="muted hint">عضوية شرفية: مفتوحة بلا تجديد، ولا تتأثر بأي اشتراك من المتجر.</p> : account.partner ? <p className="muted hint">عضوية شركاء النجاح: 360 يومًا وتنتهي وحدها. أي اشتراك من المتجر تبقى أيامه محفوظة.</p> : openEnded(account) ? <p className="muted hint">عضوية بلا تاريخ انتهاء: لا تحتاج تمديدًا.</p> : null}
         {account.state === 'lead' ? <p className="muted hint">هذا عميل محتمل بلا حساب مؤكد بعد، فلا تُفعَّل له عضوية من هنا.</p> : null}
       </section>
+
+      {banActions.length > 0 || detail.ban?.active ? (
+        <section className="sheet-block">
+          <div className="card-head">
+            <h3>🚫 حظر الحساب</h3>
+            {detail.ban?.active ? <Pill tone="danger">محظور</Pill> : null}
+          </div>
+          {detail.ban?.active ? (
+            <p className="warn">
+              {detail.ban.active.permanent ? 'هذا الحساب محظور حظرًا دائمًا' : `هذا الحساب محظور حتى ${formatDay(detail.ban.active.until?.slice(0, 10) ?? '')}`}
+              {` · بدأ الحظر ${formatDay(detail.ban.active.startedAt.slice(0, 10))} · ${detail.ban.active.by}`}
+              {detail.ban.active.note ? ` · ${detail.ban.active.note}` : ''}
+            </p>
+          ) : (
+            <p className="muted hint">لمن خالف معايير المجتمع: يبقى حسابه مفتوحًا وتُغلق عليه مزايا العضوية. المخالفة الأولى 30 يومًا، وتكرارها حظر دائم.</p>
+          )}
+          {detail.ban && detail.ban.earlier > 0 ? <p className="muted hint">{`سبق حظر هذا الحساب: ${formatNumber(detail.ban.earlier)}`}</p> : null}
+          {buttons(banActions)}
+        </section>
+      ) : null}
 
       {/* M274: only a verified account has an inbox to read it in. */}
       {inbox ? (

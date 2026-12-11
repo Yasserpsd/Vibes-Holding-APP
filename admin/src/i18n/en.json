@@ -2530,5 +2530,9 @@
  "صورة الصفحة الإنجليزية (عرضية 16:9)": "English page picture (wide 16:9)",
  "إن تُركت فارغة تظهر الصورة العربية نفسها": "Left empty, the Arabic picture itself shows",
  "صورك الحقيقية موظفة في مكانها: بنرات الرئيسية المتحركة، صور العضوية، معرض المقر، وصور كل خدمة. لكل صورة نسخة إنجليزية اختيارية: إن تُركت فارغة تظهر الصورة العربية نفسها.": "Your real photos, each in its place: the home’s moving banners, the membership pictures, the HQ gallery, and each service’s pictures. Every picture has an optional English version: left empty, the Arabic picture itself shows.",
- "إضافة نسخة إنجليزية": "Add an English version"
+ "إضافة نسخة إنجليزية": "Add an English version",
+ "🚫 حظر الحساب": "🚫 Account ban",
+ "محظور": "Banned",
+ "· بدأ الحظر {0} · {1}": "· banned on {0} · {1}",
+ "لمن خالف معايير المجتمع: يبقى حسابه مفتوحًا وتُغلق عليه مزايا العضوية. المخالفة الأولى 30 يومًا، وتكرارها حظر دائم.": "For a breach of the community standards: the account stays open and the membership benefits close. A first breach is 30 days; a repeat is a permanent ban."
 }
