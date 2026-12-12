@@ -70,6 +70,9 @@ const PARTNER_ANSWERS = {
 
   ownership: '1',
   nda: '1',
+  // M358: the two evaluation paths, tapped.
+  pathEvents: '1',
+  pathBank: '1',
 };
 
 /** Uploads one pitch file with the account's session and returns the link the form takes as its answer. */

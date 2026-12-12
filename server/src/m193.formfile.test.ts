@@ -36,6 +36,9 @@ const ANSWERS = {
   summary: 'منصة تجارة متخصصة تبحث عن شركاء.',
   ownership: '1',
   nda: '1',
+  // M358: the two evaluation paths, tapped.
+  pathEvents: '1',
+  pathBank: '1',
 };
 
 async function signUp(email: string, phone: string): Promise<string> {

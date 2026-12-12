@@ -21,6 +21,9 @@ export const FORMS_EN: Translation<FormsContent> = {
         'We work only with ventures inside the Kingdom of Saudi Arabia.\nYou may apply from any country, provided your venture operates in the Kingdom or you aim to establish it there.\nWe do not work with ventures outside the Kingdom.',
       abroadNotice:
         'Your mobile number is from outside the Kingdom, and your request is welcome.\nA reminder: we work only with ventures inside the Kingdom of Saudi Arabia, or ones whose owners intend to establish them there.',
+      pathsTitle: 'Entrepreneurial Project Evaluation and Presentation',
+      pathsNotice:
+        'Notice: Projects submitted through the Investors Club® app are reviewed and evaluated against the approved criteria. Each project’s presentation pathway is determined by its evaluation results and whether it meets these criteria, as follows:',
       fields: [
         { key: 'firstName', label: 'First name' },
         { key: 'lastName', label: 'Last name' },
@@ -71,6 +74,16 @@ export const FORMS_EN: Translation<FormsContent> = {
             'I accept that Vibes Ventures receives a 10% official ownership stake in my business if any partnership with club members is completed, under the terms of the Success Partners programme agreement.',
         },
         { key: 'nda', label: 'I have read the non-disclosure agreement (NDA) and all of its clauses, and I agree to and abide by all of its terms and conditions.' },
+        {
+          key: 'pathEvents',
+          label:
+            'Path One: Evaluation and Presentation at Club Events\nPV shall assess the project through an independent evaluation committee. If the project receives a score of 8–10 out of 10, Investors Club® shall adopt the project and present it at its regular private gatherings and evening events.',
+        },
+        {
+          key: 'pathBank',
+          label:
+            'Path Two: Listing in the Projects Bank\nIf the project is not accepted or does not meet the approved criteria, it shall be listed in the Projects Bank, where it will remain available for review by all interested Neutrals and Investors for one full year.',
+        },
       ],
     },
     {

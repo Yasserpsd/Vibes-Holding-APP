@@ -37,6 +37,9 @@ export type FormDef = {
   scopeNotice?: string;
   /** M354: the same rule under the phone field while the number typed there is not a Saudi one. */
   abroadNotice?: string;
+  /** M358: the heading and the notice of the form's last page (the two evaluation paths); an older server sends none. */
+  pathsTitle?: string;
+  pathsNotice?: string;
   /** M291: a YouTube video id the form's own page plays (the founder's page). */
   video?: string;
   /** M291/M338: with `once`, the form opens again once the management closed the earlier request. */

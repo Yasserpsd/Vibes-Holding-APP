@@ -62,6 +62,14 @@ export type FormDef = {
    * typed there is not a Saudi one — the same rule again, where he fills his data. Empty/absent = nothing.
    */
   abroadNotice?: string;
+  /**
+   * M358 (owner, 2026-12-12: «نضيف دول في آخر حاجة خالص، لازم يكونوا كليكابل… عشان يمشي الطلب»): the heading and the
+   * notice of the form's LAST page — how a submitted project is evaluated and where it is shown. The two paths under
+   * them are the form's own last fields (`agree`, required: the member taps each before the request goes; the label's
+   * first line is the path's title). Empty/absent = nothing.
+   */
+  pathsTitle?: string;
+  pathsNotice?: string;
   /** M291: with `once`, a new request is taken again once the earlier one is closed (done, rejected or cancelled). */
   reopen?: boolean;
   /**
@@ -102,6 +110,33 @@ export const SUCCESS_PARTNERS_ABROAD =
  */
 export const CR_FILE_FIELD: FormFieldDef = { key: 'crFile', label: 'السجل التجاري أو عقد التأسيس: ملف PDF أو صورة', type: 'file', required: true };
 
+/**
+ * M358 (owner, 2026-12-12): how a submitted project is evaluated and shown — the owner's own wording, the last thing
+ * the form says. Two required `agree` fields, so every installed app shows them (as tick boxes) the day the server
+ * has them; the app that knows them draws each as a card on a page of its own. First line of a label = the path's title.
+ */
+export const SUCCESS_PARTNERS_PATHS_TITLE = 'آلية تقييم وعرض مشاريع رواد الأعمال';
+export const SUCCESS_PARTNERS_PATHS_NOTICE =
+  'تنويه: تخضع المشاريع المقدّمة عبر تطبيق نادي المستثمرين® للدراسة والتقييم وفق المعايير المعتمدة، ويُحدَّد مسار عرض كل مشروع بناءً على نتيجة تقييمه ومدى استيفائه لهذه المعايير، وذلك على النحو التالي:';
+export const PATH_FIELDS: FormFieldDef[] = [
+  {
+    key: 'pathEvents',
+    label:
+      'المسار الأول: التقييم والعرض ضمن فعاليات النادي\nتتولى شركة PV، من خلال لجنة تقييم مستقلة، دراسة المشروع وتقييمه. وفي حال حصول المشروع على تقييم يتراوح بين 8 و10 من أصل 10، يتبنّى نادي المستثمرين® المشروع ويعرضه ضمن ملتقياته وأمسياته الخاصة الدورية.',
+    type: 'agree',
+    required: true,
+    url: null,
+  },
+  {
+    key: 'pathBank',
+    label:
+      'المسار الثاني: الإدراج في بنك المشاريع\nفي حال عدم حصول المشروع على القبول أو عدم استيفائه المعايير المعتمدة، يُدرج المشروع في بنك المشاريع، ليكون متاحًا للاطلاع عليه أمام جميع المهتمين من فئتي المحايدين والمستثمرين لمدة عام كامل.',
+    type: 'agree',
+    required: true,
+    url: null,
+  },
+];
+
 export const FORMS_SEED: FormsContent = {
   forms: [
     {
@@ -125,6 +160,8 @@ export const FORMS_SEED: FormsContent = {
         'يبدو أنك غير عضو مفعّل بعضوية سنوية: سيُراجَع تسجيلك بدون رسوم، لكن لن يُنشر مشروعك ولن يُعرض في بنك المشاريع على الشركاء المحتملين إلا بعد تفعيل العضوية السنوية.',
       scopeNotice: SUCCESS_PARTNERS_SCOPE,
       abroadNotice: SUCCESS_PARTNERS_ABROAD,
+      pathsTitle: SUCCESS_PARTNERS_PATHS_TITLE,
+      pathsNotice: SUCCESS_PARTNERS_PATHS_NOTICE,
       // M348 (owner, 2026-12-10: «الي يدخل علي شركاء النجاح خليه يشوف الفيديو ده… بدل الصورة… للكل سواء عضو او غير عضو»).
       video: SUCCESS_PARTNERS_VIDEO,
       fields: [
@@ -207,6 +244,8 @@ export const FORMS_SEED: FormsContent = {
           required: true,
           url: null,
         },
+        // M358: the two paths close the form.
+        ...PATH_FIELDS,
       ],
       order: 1,
     },
@@ -397,7 +436,9 @@ export const FORMS_SEED: FormsContent = {
   // v14 (M348, 2026-12-10): شركاء النجاح opens on its guide video — PATCHED into a stored block that has none.
   // v15 (M354, 2026-12-12): شركاء النجاح says «inside Saudi Arabia only» (two notices) and asks for the commercial
   // register — PATCHED into a stored block that has none of them.
-  version: 15,
+  // v16 (M358, 2026-12-12): شركاء النجاح ends with how a project is evaluated and shown (a heading, a notice and two
+  // required paths) — PATCHED into a stored block that has none of them.
+  version: 16,
   updatedAt: '2026-12-12T00:00:00.000Z',
 };
 
@@ -449,6 +490,21 @@ function saudiOnly(form: FormDef): FormDef {
   };
 }
 
+/**
+ * M358: the stored شركاء النجاح form gains the closing heading, its notice and the two paths (at the very end) — each
+ * only while the block does not carry it, so the owner's own wording or an emptied text is never written over.
+ */
+function evaluationPaths(form: FormDef): FormDef {
+  if (form.key !== 'success-partners') return form;
+  const missing = PATH_FIELDS.filter((path) => !form.fields.some((field) => field.key === path.key));
+  return {
+    ...form,
+    pathsTitle: typeof form.pathsTitle === 'string' ? form.pathsTitle : SUCCESS_PARTNERS_PATHS_TITLE,
+    pathsNotice: typeof form.pathsNotice === 'string' ? form.pathsNotice : SUCCESS_PARTNERS_PATHS_NOTICE,
+    fields: [...form.fields, ...missing],
+  };
+}
+
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<FormsContent>(FORMS_CONTENT_KEY);
@@ -465,7 +521,9 @@ export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {})
     // M348: the one change v14 makes to a stored form.
     const guided = (existing.version ?? 0) >= 14 ? held : held.map(guideVideo);
     // M354: the one change v15 makes to a stored form.
-    const kept = (existing.version ?? 0) >= 15 ? guided : guided.map(saudiOnly);
+    const scoped = (existing.version ?? 0) >= 15 ? guided : guided.map(saudiOnly);
+    // M358: the one change v16 makes to a stored form.
+    const kept = (existing.version ?? 0) >= 16 ? scoped : scoped.map(evaluationPaths);
     await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...kept, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
     return true;
   }

@@ -223,6 +223,9 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
   const allKeys = form.fields.map((field) => field.key);
   const shown = steps ? (steps[step]?.fields ?? form.fields) : form.fields;
   const lastStep = !steps || step >= steps.length - 1;
+  // M358: the last page of شركاء النجاح — its tick boxes are the two paths, each a card the member taps.
+  const pathsStep = Boolean(steps?.[step]?.paths);
+  const pathKeys = steps?.find((entry) => entry.paths)?.fields.map((field) => field.key) ?? [];
 
   const setAnswer = (fieldKey: string, value: string) => {
     setAnswers((current) => ({ ...current, [fieldKey]: value }));
@@ -240,7 +243,11 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
       const value = (answers[field.key] ?? '').trim();
       let message: string | null = null;
       let sentence: string | null = null;
-      if (field.required && !value) {
+      if (field.required && !value && pathKeys.includes(field.key)) {
+        // A path is named by its title (the label's first line), never by its whole text.
+        message = t('form.paths.tap');
+        sentence = t('form.paths.missing', { field: pathParts(field.label).title });
+      } else if (field.required && !value) {
         message = field.type === 'agree' ? t('form.agree', { field: field.label }) : field.type === 'select' ? t('form.error.choose') : t('form.error.required');
         sentence = field.type === 'agree' ? message : t('form.missing', { field: field.label });
       } else if (value && field.prefill === 'email' && !isEmail(value)) {
@@ -392,9 +399,17 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
           }}
         />
       )}
+      {pathsStep && (form.pathsTitle || form.pathsNotice) ? (
+        <FadeInView style={styles.pathsHead}>
+          {form.pathsTitle ? <Text style={styles.pathsTitle}>{form.pathsTitle}</Text> : null}
+          {form.pathsNotice ? <Text style={styles.pathsNotice}>{form.pathsNotice}</Text> : null}
+        </FadeInView>
+      ) : null}
       {shown.map((field, index) => (
         <FadeInView key={field.key} delay={entranceDelay(index)}>
-          {field.type === 'file' ? (
+          {pathsStep && field.type === 'agree' ? (
+            <PathCard field={field} value={answers[field.key] ?? ''} onChange={(value) => setAnswer(field.key, value)} error={marks.errors[field.key]} anchorRef={marks.anchor(field.key)} />
+          ) : field.type === 'file' ? (
             <View ref={marks.anchor(field.key)} collapsable={false} style={styles.fileBox}>
               <FormFileField
                 formKey={form.key}
@@ -462,6 +477,46 @@ export function MemberNotice({ title, text, delay = 0 }: { title?: string; text:
         <AppButton label={t('gate.activateNow')} icon="ribbon-outline" onPress={showMembershipGate} />
       </GlassCard>
     </FadeInView>
+  );
+}
+
+/** M358: a path's label is its title on the first line and its text under it (an older app shows both in one tick box). */
+function pathParts(label: string): { title: string; body: string } {
+  const [title = label, ...rest] = label.split('\n');
+  return { title: title.trim(), body: rest.join('\n').trim() };
+}
+
+/**
+ * M358 (owner, 2026-12-12: «لازم يكونوا كليكابل بحيث يضغط عليهم عشان يمشي الطلب»): one evaluation path on the form's
+ * last page. The whole card is the tick — a tap says the member has read it, and the request waits for both.
+ */
+function PathCard({ field, value, onChange, error, anchorRef }: { field: FormFieldDef; value: string; onChange: (value: string) => void; error?: string; anchorRef: Ref<View> }) {
+  const on = value === AGREED;
+  const { title, body } = pathParts(field.label);
+  return (
+    <View ref={anchorRef} collapsable={false} style={styles.fileBox}>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: on }}
+        accessibilityLabel={title}
+        style={[styles.path, on && styles.pathOn, error ? styles.agreeError : null]}
+        onPress={() => onChange(on ? '' : AGREED)}
+      >
+        <View style={styles.agreeRow}>
+          {on ? (
+            <PopIn>
+              <Ionicons name="checkmark-circle" size={26} color={colors.paperGold} />
+            </PopIn>
+          ) : (
+            <Ionicons name="ellipse-outline" size={26} color={colors.paperMuted} />
+          )}
+          <Text style={styles.pathTitle}>{title}</Text>
+        </View>
+        {body ? <Text style={styles.pathBody}>{body}</Text> : null}
+        <Text style={[styles.pathHint, on && styles.pathHintOn]}>{t(on ? 'form.paths.done' : 'form.paths.tap')}</Text>
+      </Pressable>
+      {error ? <FieldError text={error} /> : null}
+    </View>
   );
 }
 
@@ -583,4 +638,21 @@ const styles = themedStyles(() => ({
   savedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   savedText: { ...typography.caption, color: colors.paperMuted, textAlign: 'center' },
   noticeTitle: { ...typography.subtitle, color: colors.gold, textAlign: textStart },
+  // M358: the last page of شركاء النجاح — its heading, its notice and the two path cards (on the paper sheet).
+  pathsHead: { gap: spacing.xs },
+  pathsTitle: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 26, color: colors.paperInk, textAlign: textStart },
+  pathsNotice: { ...typography.caption, color: colors.paperInkSoft, textAlign: textStart },
+  path: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1.5,
+    borderColor: colors.paperBorder,
+    backgroundColor: colors.paperCard,
+  },
+  pathOn: { borderColor: colors.paperGold },
+  pathTitle: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 24, color: colors.paperInk, flex: 1, textAlign: textStart },
+  pathBody: { ...typography.caption, color: colors.paperInkSoft, textAlign: textStart },
+  pathHint: { ...typography.caption, fontFamily: fonts.semiBold, color: colors.paperGold, textAlign: textStart, textDecorationLine: 'underline' },
+  pathHintOn: { textDecorationLine: 'none' },
 }));
