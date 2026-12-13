@@ -15,7 +15,8 @@ import { MemoryKV } from './store.js';
 
 // M361 (owner, 2026-12-14): «اعمل اكسبورد لكل الداتا اللي عندي في شكل شيت اكسيل فيه كل بياناتهم» and, the same day,
 // «افلتر نفس فكرة الأعضاء بالظبط». One admin-only workbook, read at the moment of the tap: the accounts first, then a
-// sheet per list; under a selection of the members page every sheet holds the selected accounts only. No secret in it.
+// sheet per list. Under a selection of the members page (owner, on his first filtered file: «يظهرلي في الشيت بس اللي
+// طلبته… ميظهرش كل ده») the file is ONE sheet: the selected accounts and nothing beside them. No secret in it.
 
 const config = loadConfig({ LOG_LEVEL: 'silent', HUB_MODE: 'mock', NEWS_REFRESH_MINUTES: '0', VIDEOS_REFRESH_MINUTES: '0' });
 const kv = new MemoryKV();
@@ -166,10 +167,9 @@ test('an admin gets ONE workbook: the accounts first, then a sheet per list, rig
   const summary = sheet(book, 'ملخص التصدير');
   assert.equal(summary.getRow(2).getCell(1).value, 'الأعضاء');
   assert.equal(summary.getRow(2).getCell(2).value, ids.length);
-  assert.ok(everyText(book).includes('كل البيانات'));
 });
 
-test('the members page’s filters choose the file: one category, searched by name, and every sheet keeps those accounts only', async () => {
+test('the members page’s filters choose the file: one category, a name search, unpaid investors — one sheet, the page’s own list', async () => {
   const answer = await get('/api/admin/export.xlsx?persona=entrepreneur', admin.token);
   assert.equal(answer.statusCode, 200, answer.body.slice(0, 300));
   assert.match(String(answer.headers['content-disposition']), /investors-club-selection-\d{4}-\d{2}-\d{2}\.xlsx/);
@@ -181,7 +181,7 @@ test('the members page’s filters choose the file: one category, searched by na
   assert.ok(!idsOf(members).includes(investor.id), 'an investor is not in the entrepreneurs’ file');
   const at = columnOf(members, 'الفئة');
   for (let n = 2; n <= members.rowCount; n += 1) assert.equal(members.getRow(n).getCell(at).value, 'رائد أعمال');
-  assert.ok(sheetText(sheet(book, 'ملخص التصدير')).includes('رائد أعمال'), 'the summary names the selection');
+  assert.deepEqual(book.worksheets.map((entry) => entry.name), ['الأعضاء'], 'a selection is that list alone: no other sheet');
 
   const searched = await read((await get(`/api/admin/export.xlsx?q=${encodeURIComponent('سالم القحطاني')}`, admin.token)).rawPayload);
   assert.deepEqual(idsOf(sheet(searched, 'الأعضاء')), [investor.id]);
@@ -189,6 +189,9 @@ test('the members page’s filters choose the file: one category, searched by na
   const unpaid = await read((await get('/api/admin/export.xlsx?persona=investor&state=unpaid', admin.token)).rawPayload);
   const unpaidList = (await get('/api/admin/accounts?persona=investor&state=unpaid&per_page=100&sort=newest', admin.token)).json() as { items: HubAccount[] };
   assert.deepEqual(idsOf(sheet(unpaid, 'الأعضاء')).sort(), unpaidList.items.map((account) => account.id).sort());
+  assert.equal(unpaid.worksheets.length, 1);
+  const stateAt = columnOf(sheet(unpaid, 'الأعضاء'), 'حالة العضوية');
+  for (let n = 2; n <= sheet(unpaid, 'الأعضاء').rowCount; n += 1) assert.equal(sheet(unpaid, 'الأعضاء').getRow(n).getCell(stateAt).value, 'غير دافع');
 });
 
 // ——— The lists, from sources of the test's own: what each sheet holds, what it leaves out, and a list that fails. ———
@@ -265,26 +268,36 @@ test('every form is a sheet of its own with a column per question; ticket secret
   for (const secret of ['VCEV-PASS-SECRET-361', 'SECRET-LINK-361', 'pay.example.com', 'never-exported']) assert.ok(!text.includes(secret), `«${secret}» is not in the file`);
 });
 
-test('under a selection the other sheets keep the selected accounts only, and a list that fails leaves a note instead of failing the file', async () => {
+test('under a selection the file is the selected accounts alone — no other list is even read; in the whole file a list that fails leaves a note', async () => {
+  let formReads = 0;
   const forms = {
-    list: async () => [submission('s1', 7, 'success_partners', 'شركاء النجاح', [{ key: 'company', label: 'اسم الشركة', value: 'شركة المثال' }]), submission('s2', 8, 'success_partners', 'شركاء النجاح', [{ key: 'company', label: 'اسم الشركة', value: 'مؤسسة التجربة' }])],
+    list: async () => {
+      formReads += 1;
+      return [submission('s1', 7, 'success_partners', 'شركاء النجاح', [{ key: 'company', label: 'اسم الشركة', value: 'شركة المثال' }])];
+    },
   } as unknown as ExportSources['forms'];
   const workshops = {
     list: async () => {
       throw new Error('store down');
     },
   } as unknown as ExportSources['workshops'];
-  const result = await new ExportService(sources({ forms, workshops }, false)).workbook(actor, { q: '', state: 'unpaid', persona: 'investor', ends: 'all', wa: 'all', photo: 'all' });
-  assert.equal(result.whole, false);
-  assert.match(result.fileName, /^investors-club-selection-/);
-  const book = await read(result.buffer);
-  const partners = sheet(book, 'نموذج شركاء النجاح');
-  assert.equal(partners.rowCount, 2, 'only the selected account’s submission');
-  assert.equal(partners.getRow(2).getCell(columnOf(partners, 'رقم الحساب')).value, 7);
-  assert.ok(!everyText(book).includes('مؤسسة التجربة'));
 
+  const chosen = await new ExportService(sources({ forms, workshops }, false)).workbook(actor, { q: '', state: 'unpaid', persona: 'investor', ends: 'all', wa: 'all', photo: 'all' });
+  assert.equal(chosen.whole, false);
+  assert.match(chosen.fileName, /^investors-club-selection-/);
+  assert.deepEqual(chosen.sheets, [{ name: 'الأعضاء', rows: 1, ok: true }]);
+  const one = await read(chosen.buffer);
+  assert.deepEqual(one.worksheets.map((entry) => entry.name), ['الأعضاء']);
+  assert.deepEqual(idsOf(sheet(one, 'الأعضاء')), [7]);
+  assert.equal(formReads, 0, 'the forms were not read for a selection');
+
+  const whole = await new ExportService(sources({ forms, workshops })).workbook(actor);
+  assert.equal(whole.whole, true);
+  assert.match(whole.fileName, /^investors-club-data-/);
+  const book = await read(whole.buffer);
+  assert.equal(sheet(book, 'نموذج شركاء النجاح').rowCount, 2);
   const failed = sheet(book, 'تسجيلات الورش');
   assert.match(String(failed.getRow(2).getCell(1).value), /تعذّر تحميل هذه البيانات/);
-  assert.deepEqual(result.sheets.find((entry) => entry.name === 'تسجيلات الورش'), { name: 'تسجيلات الورش', rows: 0, ok: false });
-  assert.ok(sheetText(sheet(book, 'ملخص التصدير')).includes('غير دافع — مستثمر'), 'the summary names the selection in the page’s words');
+  assert.deepEqual(whole.sheets.find((entry) => entry.name === 'تسجيلات الورش'), { name: 'تسجيلات الورش', rows: 0, ok: false });
+  assert.match(sheetText(sheet(book, 'ملخص التصدير')), /تعذّر تحميل هذه البيانات/, 'the summary says which list is missing');
 });

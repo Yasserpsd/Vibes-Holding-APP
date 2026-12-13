@@ -52,7 +52,11 @@ export type ExportSources = {
   personaRequests?: Pick<PersonaRequestsService, 'list'>;
 };
 
-/** The members page's own selection: the file holds these accounts and, in every other sheet, only their records. */
+/**
+ * The members page's own selection. Owner, 2026-12-14, on his first filtered file: «يظهرلي في الشيت بس اللي طلبته…
+ * ميظهرش كل ده» — under a selection the file is ONE sheet, the selected accounts; the other lists come only with
+ * the whole export.
+ */
 export type ExportView = AccountsView & { q: string };
 export const EVERYTHING: ExportView = { q: '', state: 'all', persona: 'all', ends: 'all', wa: 'all', photo: 'all' };
 
@@ -92,18 +96,6 @@ const countryName = (phone: string): string => {
 const membership = (account: HubAccount): string => (account.honorary === 1 ? 'عضوية شرفية' : account.partner === 1 ? 'شركاء النجاح' : label(STATE, account.state));
 const failureNote = 'تعذّر تحميل هذه البيانات الآن. أعد التصدير بعد قليل.';
 
-const VIEW_STATE: Record<string, string> = { registered: 'الحسابات المسجّلة', member: 'أعضاء مدفوعون', honorary: 'العضوية الشرفية', unpaid: 'غير دافع', expired: 'انتهت عضويتهم', unpaid_expired: 'غير دافع أو انتهت عضويتهم', publisher: 'موديريتور', admin: 'الإدارة', lead: 'عملاء محتملون' };
-const VIEW_PERSONA: Record<string, string> = { ...PERSONA, partners: 'شركاء النجاح' };
-const VIEW_ENDS: Record<string, string> = { '7': 'تنتهي عضويتهم خلال 7 أيام', '30': 'تنتهي عضويتهم خلال 30 يومًا' };
-const VIEW_WA: Record<string, string> = { yes: 'موثّق عبر WhatsApp', no: 'غير موثّق عبر WhatsApp' };
-
-/** What the file holds, in the words of the members page's chips. */
-export function selectionText(view: ExportView, whole: boolean): string {
-  if (whole) return 'كل البيانات';
-  const parts = [VIEW_STATE[view.state], VIEW_PERSONA[view.persona], VIEW_ENDS[view.ends], VIEW_WA[view.wa], view.photo === 'own' ? 'رفعوا صورتهم' : '', view.q ? `بحث: ${view.q}` : ''];
-  return parts.filter(Boolean).join(' — ');
-}
-
 /** The file's day, in Riyadh. */
 export function exportFileName(now = new Date(), whole = true): string {
   return `investors-club-${whole ? 'data' : 'selection'}-${new Date(now.getTime() + 3 * 60 * 60_000).toISOString().slice(0, 10)}.xlsx`;
@@ -116,12 +108,13 @@ export class ExportService {
     const specs: SheetSpec[] = [];
     const report: ExportResult['sheets'] = [];
     // The accounts are the file: without them there is no export, and the hub's own sentence is the answer.
-    const { spec: members, ids, whole } = await this.members(admin, view);
-    const only = whole ? null : ids;
+    const { spec: members, whole } = await this.members(admin, view);
     specs.push(members);
     report.push({ name: members.name, rows: members.rows.length, ok: true });
+    // A selection is that list and nothing beside it.
+    if (!whole) return { buffer: await buildWorkbook(specs, now), fileName: exportFileName(now, false), whole, sheets: report };
     // Every other list stands alone: one that fails leaves a sheet saying so, never a failed download.
-    for (const [name, build] of this.others(admin, only)) {
+    for (const [name, build] of this.others(admin)) {
       try {
         for (const spec of await build()) {
           specs.push(spec);
@@ -137,13 +130,13 @@ export class ExportService {
     specs.push({
       name: 'ملخص التصدير',
       columns: [{ header: 'الورقة', width: 36 }, { header: 'عدد السجلات', kind: 'number', width: 16 }, { header: 'الحالة', width: 40 }],
-      rows: [...report.map((entry): CellValue[] => [entry.name, entry.rows, entry.ok ? 'تم' : failureNote]), ['الاختيار', null, selectionText(view, whole)], ['وقت التصدير (كل الأوقات في الملف بتوقيت الرياض)', null, stamp]],
+      rows: [...report.map((entry): CellValue[] => [entry.name, entry.rows, entry.ok ? 'تم' : failureNote]), ['وقت التصدير (كل الأوقات في الملف بتوقيت الرياض)', null, stamp]],
     });
-    return { buffer: await buildWorkbook(specs, now), fileName: exportFileName(now, whole), whole, sheets: report };
+    return { buffer: await buildWorkbook(specs, now), fileName: exportFileName(now, true), whole, sheets: report };
   }
 
   /** Sheet one: every account, every field the members page and the member sheet show for it. */
-  private async members(admin: AdminActor, view: ExportView): Promise<{ spec: SheetSpec; ids: Set<number>; whole: boolean }> {
+  private async members(admin: AdminActor, view: ExportView): Promise<{ spec: SheetSpec; whole: boolean }> {
     const { dashboard, auth, interests, invites, affiliate } = this.sources;
     const own = await dashboard.ownPhotos();
     const { accounts, whole } = await dashboard.exportAccounts(admin, view, new Set(own.keys()));
@@ -207,14 +200,11 @@ export class ExportService {
       ],
       accounts,
     );
-    return { spec, ids: new Set(accounts.map((account) => account.id)), whole };
+    return { spec, whole };
   }
 
-  private others(admin: AdminActor, only: ReadonlySet<number> | null): [string, () => Promise<SheetSpec[]>][] {
+  private others(admin: AdminActor): [string, () => Promise<SheetSpec[]>][] {
     const s = this.sources;
-    /** Under a selection, a list keeps the records of the selected accounts only. */
-    const mine = <T>(rows: readonly T[], ...ids: ((row: T) => number | null | undefined)[]): T[] =>
-      only ? rows.filter((row) => ids.some((id) => only.has(id(row) ?? -1))) : [...rows];
     const person = <T extends { name: string; phone: string; email: string }>(): Column<T>[] => [
       { header: 'الاسم', width: 28, value: (r) => r.name },
       { header: 'الجوال', value: (r) => r.phone },
@@ -233,13 +223,13 @@ export class ExportService {
         { header: 'نهاية العضوية', kind: 'date', value: (r) => when(r.end) },
         { header: 'الأيام المتبقية', kind: 'number', value: (r) => r.left },
         { header: 'المشروع المرتبط', width: 36, value: (r) => r.project?.title ?? '' },
-      ], mine(partners, (r) => r.contactId));
+      ], partners);
     });
 
     const forms = s.forms;
     if (forms) {
       add('نماذج التسجيل', async () => {
-        const submissions = mine(await forms.list(), (r) => r.contactId);
+        const submissions = await forms.list();
         // One sheet per form, so every question is a column of its own.
         const byForm = new Map<string, typeof submissions>();
         for (const entry of submissions) byForm.set(entry.formKey, [...(byForm.get(entry.formKey) ?? []), entry]);
@@ -271,7 +261,7 @@ export class ExportService {
     const requests = s.requests;
     if (requests) {
       add('طلبات الخدمات', async () => {
-        const entries = mine(await requests.list(), (r) => r.contactId);
+        const entries = await requests.list();
         type Row = (typeof entries)[number];
         return table<Row>('طلبات الخدمات', [
           { header: 'رقم الطلب', value: (r) => r.id },
@@ -292,7 +282,7 @@ export class ExportService {
     const payments = s.payments;
     if (payments) {
       add('مدفوعات الخدمات', async () => {
-        const rows = mine(await payments.adminList(null), (r) => r.contactId);
+        const rows = await payments.adminList(null);
         type Row = (typeof rows)[number];
         return table<Row>('مدفوعات الخدمات', [
           { header: 'رقم العملية', value: (r) => r.id },
@@ -318,7 +308,7 @@ export class ExportService {
     }
 
     add('مدفوعات العضوية والموقع', async () => {
-      const rows = mine(await s.dashboard.exportHubPayments(admin), (r) => r.contact_id);
+      const rows = await s.dashboard.exportHubPayments(admin);
       type Row = (typeof rows)[number];
       return table<Row>('مدفوعات العضوية والموقع', [
         { header: 'الرقم', kind: 'number', value: (r) => r.id },
@@ -336,7 +326,7 @@ export class ExportService {
     });
 
     add('اشتراكات المتاجر', async () => {
-      const events = mine((await s.dashboard.storePurchases(admin)).events, (r) => r.contactId);
+      const events = (await s.dashboard.storePurchases(admin)).events;
       type Row = (typeof events)[number];
       return table<Row>('اشتراكات المتاجر', [
         { header: 'رقم الحساب', kind: 'number', value: (r) => r.contactId },
@@ -358,7 +348,7 @@ export class ExportService {
     const affiliate = s.affiliate;
     if (affiliate) {
       add('ممثلو النادي', async () => {
-        const records = mine(await affiliate.list(), (r) => r.contactId);
+        const records = await affiliate.list();
         const rows = await Promise.all(records.map(async (record) => ({ ...record, stats: await affiliate.balance(record.contactId).catch(() => null) })));
         type Row = (typeof rows)[number];
         return table<Row>('ممثلو النادي', [
@@ -390,7 +380,7 @@ export class ExportService {
     const invites = s.invites;
     if (invites) {
       add('الدعوات', async () => {
-        const rows = mine(await invites.list(), (r) => r.inviteeId, (r) => r.inviterId);
+        const rows = await invites.list();
         type Row = (typeof rows)[number];
         return table<Row>('الدعوات', [
           { header: 'رقم حساب المدعو', kind: 'number', value: (r) => r.inviteeId },
@@ -430,14 +420,14 @@ export class ExportService {
           { header: 'تاريخ التسجيل', kind: 'datetime', value: (r) => when(r.createdAt) },
           { header: 'تاريخ التأكيد', kind: 'datetime', value: (r) => when(r.confirmedAt) },
           { header: 'حضر فعليًا', kind: 'datetime', value: (r) => when(r.attendedAt) },
-        ], mine(rows, (r) => r.contactId));
+        ], rows);
       });
     }
 
     const workshops = s.workshops;
     if (workshops) {
       add('تسجيلات الورش', async () => {
-        const rows = mine(await workshops.list(), (r) => r.contactId);
+        const rows = await workshops.list();
         type Row = (typeof rows)[number];
         return table<Row>('تسجيلات الورش', [
           { header: 'الورشة', width: 34, value: (r) => r.workshopTitle },
@@ -456,7 +446,7 @@ export class ExportService {
     const hq = s.hq;
     if (hq) {
       add('حجوزات المقر', async () => {
-        const rows = mine(await hq.adminList(null), (r) => r.contactId);
+        const rows = await hq.adminList(null);
         type Row = (typeof rows)[number];
         return table<Row>('حجوزات المقر', [
           { header: 'رقم الحساب', kind: 'number', value: (r) => r.contactId },
@@ -479,7 +469,7 @@ export class ExportService {
     const card = s.card;
     if (card) {
       add('طلبات الكروت', async () => {
-        const rows = mine(await card.list(), (r) => r.contactId);
+        const rows = await card.list();
         type Row = (typeof rows)[number];
         return table<Row>('طلبات الكروت', [
           { header: 'رقم الحساب', kind: 'number', value: (r) => r.contactId },
@@ -504,7 +494,7 @@ export class ExportService {
     const personaRequests = s.personaRequests;
     if (personaRequests) {
       add('طلبات تغيير الفئة', async () => {
-        const rows = mine(await personaRequests.list(null), (r) => r.contactId);
+        const rows = await personaRequests.list(null);
         type Row = (typeof rows)[number];
         return table<Row>('طلبات تغيير الفئة', [
           { header: 'رقم الحساب', kind: 'number', value: (r) => r.contactId },
@@ -525,7 +515,7 @@ export class ExportService {
     const directory = s.directory;
     if (directory) {
       add('طلبات التواصل', async () => {
-        const rows = mine((await directory.adminList()).requests, (r) => r.fromId, (r) => r.toId);
+        const rows = (await directory.adminList()).requests;
         type Row = (typeof rows)[number];
         return table<Row>('طلبات التواصل', [
           { header: 'رقم حساب الطالب', kind: 'number', value: (r) => r.fromId },
@@ -547,7 +537,7 @@ export class ExportService {
     const contact = s.contact;
     if (contact) {
       add('رسائل الأعضاء', async () => {
-        const rows = mine(await contact.adminList(), (r) => r.contactId);
+        const rows = await contact.adminList();
         type Row = (typeof rows)[number];
         return table<Row>('رسائل الأعضاء', [
           { header: 'رقم الحساب', kind: 'number', value: (r) => r.contactId },
@@ -563,7 +553,7 @@ export class ExportService {
     }
 
     add('التذاكر', async () => {
-      const rows = mine(await s.dashboard.exportHubTickets(admin), (r) => r.contact_id);
+      const rows = await s.dashboard.exportHubTickets(admin);
       type Row = (typeof rows)[number];
       return table<Row>('التذاكر', [
         { header: 'رقم التذكرة', value: (r) => r.ref },
@@ -579,7 +569,7 @@ export class ExportService {
     });
 
     add('العملاء المحتملون', async () => {
-      const rows = mine(await s.dashboard.exportHubLeads(admin), (r) => r.contact_id);
+      const rows = await s.dashboard.exportHubLeads(admin);
       type Row = (typeof rows)[number];
       return table<Row>('العملاء المحتملون', [
         { header: 'الرقم', kind: 'number', value: (r) => r.id },
@@ -601,7 +591,7 @@ export class ExportService {
     if (discounts) {
       add('استخدام أكواد الخصم', async () => {
         const codes = await discounts.adminList();
-        const rows = mine((await Promise.all(codes.map((code) => discounts.usesOf(code.code)))).flat(), (r) => r.contactId);
+        const rows = (await Promise.all(codes.map((code) => discounts.usesOf(code.code)))).flat();
         type Row = (typeof rows)[number];
         return table<Row>('استخدام أكواد الخصم', [
           { header: 'الكود', value: (r) => r.code },
@@ -619,7 +609,7 @@ export class ExportService {
     const paylinks = s.paylinks;
     if (paylinks) {
       add('روابط الدفع', async () => {
-        const rows = mine(await paylinks.list(), (r) => r.contactId);
+        const rows = await paylinks.list();
         type Row = (typeof rows)[number];
         return table<Row>('روابط الدفع', [
           { header: 'النوع', value: (r) => label(PAYLINK_KIND, r.kind) },

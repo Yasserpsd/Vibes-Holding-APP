@@ -271,7 +271,7 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
   const counted = facets.data;
   const total = counted?.total ?? state.data?.total ?? null;
   const chips = facets.loading ? 'filters counting' : 'filters';
-  // No chip and no search = everything the dashboard holds; otherwise the file is this selection, sheet by sheet.
+  // No chip and no search = everything the dashboard holds; otherwise the file is this selection alone: one sheet, these accounts.
   const selected = Boolean(q) || filter !== 'all' || persona !== 'all' || wa !== 'all' || ends !== 'all' || photo !== 'all';
   const exportExcel = async () => {
     if (exporting) return;
@@ -300,7 +300,7 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
   return (
     <>
       <SectionHead title="الأعضاء" hint={total !== null ? `الحسابات في هذا العرض: ${formatNumber(total)}` : undefined} onReload={reload} busy={state.loading || facets.loading}>
-        <button className="primary" type="button" onClick={exportExcel} disabled={exporting} title="ملف Excel واحد فيه الحسابات وكل ما يخصّها: النماذج والطلبات والمدفوعات وغيرها، بأحدث البيانات لحظة الضغط">
+        <button className="primary" type="button" onClick={exportExcel} disabled={exporting} title={selected ? 'ملف Excel فيه حسابات هذا الاختيار فقط، بأحدث البيانات لحظة الضغط' : 'ملف Excel واحد فيه الحسابات وكل ما يخصّها: النماذج والطلبات والمدفوعات وغيرها، بأحدث البيانات لحظة الضغط'}>
           {exporting ? 'جارٍ تجهيز الملف…' : selected ? 'تصدير هذا الاختيار إلى Excel' : 'تصدير كل البيانات إلى Excel'}
         </button>
       </SectionHead>

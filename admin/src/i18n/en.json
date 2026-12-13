@@ -2562,5 +2562,6 @@
  "ملف Excel واحد فيه الحسابات وكل ما يخصّها: النماذج والطلبات والمدفوعات وغيرها، بأحدث البيانات لحظة الضغط": "One Excel file with the accounts and everything of theirs: forms, requests, payments and more, with the latest data at the moment of the tap",
  "جارٍ تجهيز الملف…": "Preparing the file…",
  "تصدير هذا الاختيار إلى Excel": "Export this selection to Excel",
- "تصدير كل البيانات إلى Excel": "Export all data to Excel"
+ "تصدير كل البيانات إلى Excel": "Export all data to Excel",
+ "ملف Excel فيه حسابات هذا الاختيار فقط، بأحدث البيانات لحظة الضغط": "An Excel file with the accounts of this selection only, with the latest data at the moment of the tap"
 }
