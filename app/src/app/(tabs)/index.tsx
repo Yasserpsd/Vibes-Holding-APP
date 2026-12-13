@@ -26,6 +26,7 @@ import { GlassCard, GoldGradient, GoldHairline } from '@/components/lux';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
 import { HomeDoorTiles } from '@/components/HomeDoorTiles';
 import { HomeSearchButton } from '@/components/HomeSearchButton';
+import { HomeTopVideo } from '@/components/HomeTopVideo';
 import { MembershipBenefitsBlock } from '@/components/MembershipBenefitsBlock';
 import { MembershipHomeCard } from '@/components/MembershipGate';
 import { entranceDelay, FadeInView, Floating, PressScale, SkeletonCards } from '@/components/motion';
@@ -188,6 +189,8 @@ export default function HomeScreen() {
   const personaKey: PortalKey | 'guest' = signedIn ? (me?.persona || 'neutral') : 'guest';
   const variant = content.personas?.[personaKey];
   const heroSubtitle = variant?.heroSubtitle || content.hero.subtitle;
+  // M362: the persona's film from the dashboard takes the top pictures' place (the banners, or the subscribe card's photos).
+  const topVideo = signedIn ? (variant?.videoUrl ?? '').trim() : '';
   // The server's order first, then any block it left out, so nothing silently disappears —
   // M99: except the blocks the persona explicitly hides (the Projects Bank leaves the entrepreneur's home).
   const hidden = new Set(variant?.hide ?? []);
@@ -459,7 +462,7 @@ export default function HomeScreen() {
           the two pictures never stack; a guest and a subscribed member, who have no such card, keep the banners.
           M288 (owner, 2026-11-29: «زرار الاشتراك… مربوط بالصور في الأول»): the guest has that card too now, so he
           opens on it as well; only a subscribed member keeps the banners. */}
-      {status === 'guest' || (signedIn && me && me.membership.status !== 'active') ? null : <HomeSlides />}
+      {topVideo ? <HomeTopVideo url={topVideo} /> : status === 'guest' || (signedIn && me && me.membership.status !== 'active') ? null : <HomeSlides />}
 
       {/* M262 (owner): the member's next HQ booking, with its entry pass — only when one is ahead. */}
       <NextVisitCard />
@@ -478,7 +481,7 @@ export default function HomeScreen() {
           تحت حتي شخصية ومسيرة»): it lives under the office photos of «جولة في النادي», below the people block. */}
 
       {/* M120 (owner's TestFlight feedback): the subscribe door, high on every non-member's home. */}
-      <MembershipHomeCard />
+      <MembershipHomeCard photo={!topVideo} />
 
       {/* M261 (owner): the membership's benefits, out in the open — a card per group, the page one tap away. */}
       <MembershipBenefitsBlock />

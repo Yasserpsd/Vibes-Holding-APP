@@ -60,6 +60,12 @@ export type HomePersonaVariant = {
   hideTabs?: string[];
   /** M99: the service keys that LEAD this persona's services grid; the rest follow in catalog order. */
   serviceKeys?: string[];
+  /**
+   * M362 (owner, 2026-12-14: «اي رائد أعمال… يلاقي في وشه الفيديوهات دي بدل الصورة… تبقي ثابتة طول الوقت فوق»): the
+   * film that stands at the top of this persona's home in the picture's place (a Bunny Stream link or a YouTube link;
+   * empty = the picture stays). Edited in «القيم والأسعار», with its English twin (M351).
+   */
+  videoUrl?: string;
 };
 
 export type HomeContent = {
@@ -240,6 +246,8 @@ export const HOME_SEED: HomeContent = {
         projectsBank: { label: 'استكشف المشاريع للإلهام', route: '/projects' },
         agenda: { label: 'احضر الملتقى القادم', route: '/agenda' },
       },
+      // M362: the film at the top of this persona's home; filled from the dashboard (empty = the pictures stay).
+      videoUrl: '',
     },
     entrepreneur: {
       // M99b + M102 (owner, 2026-10-19): the founder sees HIS two doors first — عرض مشروعه في
@@ -259,6 +267,8 @@ export const HOME_SEED: HomeContent = {
         services: { label: 'كل خدماتك', route: '/services' },
         podcast: { label: 'عرّف المستثمرين بمشروعك', route: '/service/studio' },
       },
+      // M362: the film at the top of this persona's home; filled from the dashboard (empty = the pictures stay).
+      videoUrl: '',
     },
     investor: {
       // M99c + M102 (owner): the Projects Bank appeared three times on his home (الفرصة الذهبية،
@@ -271,6 +281,8 @@ export const HOME_SEED: HomeContent = {
       ctas: {
         opportunity: { label: 'استكشف فرص الشراكة', route: '/projects' },
       },
+      // M362: the film at the top of this persona's home; filled from the dashboard (empty = the pictures stay).
+      videoUrl: '',
     },
   },
   entrepreneurs: {
@@ -287,10 +299,26 @@ export const HOME_SEED: HomeContent = {
   updatedAt: '2026-11-19T00:00:00.000Z',
 };
 
+/** M362: the personas whose home can open on a film (the dashboard's «فيديو أعلى الرئيسية»). */
+export const HOME_VIDEO_PERSONAS = ['entrepreneur', 'neutral', 'investor'] as const;
+
 /** Writes the seed when no home content exists yet, or when the stored seed is older than this one. */
 export async function ensureHomeSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<HomeContent>(HOME_CONTENT_KEY);
-  if (existing && (existing.version ?? 0) >= HOME_SEED.version) return false;
+  if (existing && (existing.version ?? 0) >= HOME_SEED.version) {
+    // M362: a field added in place, NOT by a version bump — the stored block holds the owner's saved values.
+    const personas = { ...existing.personas };
+    let changed = false;
+    for (const key of HOME_VIDEO_PERSONAS) {
+      const variant = personas[key];
+      if (!variant || typeof variant.videoUrl === 'string') continue;
+      personas[key] = { ...variant, videoUrl: '' };
+      changed = true;
+    }
+    if (!changed) return false;
+    await kv.set(HOME_CONTENT_KEY, { ...existing, personas });
+    return true;
+  }
   await kv.set(HOME_CONTENT_KEY, HOME_SEED);
   return true;
 }

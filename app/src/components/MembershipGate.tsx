@@ -341,7 +341,7 @@ export function MembershipGateHost() {
  * The home card for a signed-in non-member — the owner's line, the store price when the store
  * answers, and one golden door into the popup.
  */
-export function MembershipHomeCard() {
+export function MembershipHomeCard({ photo = true }: { /** M362: false while the persona's home film stands at the top in the pictures' place. */ photo?: boolean } = {}) {
   const { status, me } = useAuth();
   const router = useRouter();
   // M288: the guest meets the same photographs and the same gold button; his tap opens the membership page, where
@@ -375,12 +375,15 @@ export function MembershipHomeCard() {
   return (
     <PressScale onPress={guest ? () => router.push('/membership') : showMembershipGate} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={t('gate.activateNow')}>
       <View style={styles.homeCard}>
-        <View style={styles.homePhoto}>
-          <FadingPhotos urls={photos} points={360} />
-          <View style={styles.homeScrim} />
-          <Text style={styles.homeTitle}>{t('gate.homeTitle')}</Text>
-        </View>
+        {photo ? (
+          <View style={styles.homePhoto}>
+            <FadingPhotos urls={photos} points={360} />
+            <View style={styles.homeScrim} />
+            <Text style={styles.homeTitle}>{t('gate.homeTitle')}</Text>
+          </View>
+        ) : null}
         <View style={styles.homeBody}>
+          {photo ? null : <Text style={styles.homeTitlePlain}>{t('gate.homeTitle')}</Text>}
           <Text style={styles.homeSubtitle}>{t('gate.homeText')}</Text>
           {offer ? (
             <Text style={styles.homePrice}>
@@ -438,6 +441,7 @@ const styles = themedStyles(() => ({
   homePhoto: { width: '100%', aspectRatio: 2, backgroundColor: '#0B0B0E', justifyContent: 'flex-end' },
   homeScrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, experimental_backgroundImage: gradients.scrim },
   homeBody: { padding: spacing.md, gap: spacing.sm },
+  homeTitlePlain: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 30, color: colors.textPrimary, textAlign: textStart },
   homeTitle: { fontFamily: fonts.bold, fontSize: 21, lineHeight: 32, color: colors.onPhoto, textAlign: textStart, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
   homeSubtitle: { ...typography.body, color: colors.textSecondary, textAlign: textStart },
   homePrice: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 21, color: colors.goldText, textAlign: textStart, marginTop: 2 },

@@ -28,6 +28,7 @@ import { Security } from './sections/Security';
 import { SignupIssues } from './sections/SignupIssues';
 import { Threads } from './sections/Threads';
 import { Content } from './sections/Content';
+import { HomeVideos } from './sections/HomeVideos';
 import { News } from './sections/News';
 import { MembersMap } from './sections/MembersMap';
 import { Stats } from './sections/Stats';
@@ -80,6 +81,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'audit', label: 'سجل الإجراءات', icon: 'audit' },
   { key: 'wording', label: 'نصوص التطبيق', icon: 'wording' },
   { key: 'content', label: 'محتوى التطبيق', icon: 'content' },
+  // M362 (owner, 2026-12-14): the film at the top of each persona's home.
+  { key: 'homevideos', label: 'فيديو أعلى الرئيسية', icon: 'content' },
   { key: 'news', label: 'مصادر الأخبار', icon: 'news' },
   { key: 'security', label: 'أمان الحساب', icon: 'security' },
   // M325 (owner, 2026-12-02: «عايز ألغي الذهب خالص»): the «تنبيه الذهب» section left the list — the server sends no gold push any more.
@@ -379,6 +382,7 @@ export function App() {
             {section === 'posts' ? <Posts onEditing={onEditing} isAdmin={me.isAdmin} /> : null}
             {section === 'wording' ? <Wording /> : null}
             {section === 'content' ? <Content /> : null}
+            {section === 'homevideos' ? <HomeVideos /> : null}
             {section === 'news' ? <News /> : null}
             {section === 'security' ? <Security /> : null}
           </Boundary>

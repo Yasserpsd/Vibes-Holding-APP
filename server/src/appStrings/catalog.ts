@@ -2111,7 +2111,8 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "form.draft.reset": "البدء من جديد",
     "form.draft.saved": "حُفظت إجاباتك تلقائيًا على جوالك.",
     "form.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته قبل التسجيل.",
-    "affiliate.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته عن برنامج ممثلي نادي المستثمرين."
+    "affiliate.guideVideo": "فيديو استرشادي يوضّح لك كل ما تحتاج إلى معرفته عن برنامج ممثلي نادي المستثمرين.",
+    "home.topVideoTitle": "فيديو تعريفي"
   },
   "en": {
     "tabs.home": "Home",
@@ -4224,7 +4225,8 @@ export const APP_STRINGS: { ar: Record<string, string>; en: Record<string, strin
     "form.draft.reset": "Start over",
     "form.draft.saved": "Your answers are saved automatically on your phone.",
     "form.guideVideo": "A guide video that explains everything you need to know before you register.",
-    "affiliate.guideVideo": "A guide video that explains everything you need to know about the Investors Club Affiliates Program."
+    "affiliate.guideVideo": "A guide video that explains everything you need to know about the Investors Club Affiliates Program.",
+    "home.topVideoTitle": "Intro video"
   },
   "groups": {
     "tabs": "شريط التبويب السفلي",

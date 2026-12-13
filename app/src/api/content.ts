@@ -42,6 +42,8 @@ export type HomeSectionKey =
 /** M74: how the home reads for one persona (or a guest). M99: visibility, tabs and the services grid too. */
 export type HomePersonaVariant = {
   heroSubtitle?: string;
+  /** M362: the film at the top of this persona's home, in the pictures' place (empty or absent = the pictures stay). */
+  videoUrl?: string;
   order?: HomeSectionKey[];
   ctas?: Partial<Record<HomeSectionKey, HomeCta>>;
   /** M99: blocks this persona never sees, even when the default order carries them. */
