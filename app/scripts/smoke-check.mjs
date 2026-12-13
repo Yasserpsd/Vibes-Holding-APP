@@ -670,6 +670,9 @@ async function runCheck() {
       // M308: before an accepted introduction the card is the name and the category — never the job.
       if (has(ask.nodes, helper.jobTitle, pkg)) throw new StepFailed(`the card of «${helper.name}» shows his job «${helper.jobTitle}» before any introduction: ${shown(ask.nodes, pkg)}`);
       tap(ask.found);
+      // M352: the business-only pledge stands between the tap and the request; its one button sends it.
+      const pledge = await waitFor(`«${D('pledge.title')}» with «${D('pledge.confirm')}»`, (nodes) => (has(nodes, D('pledge.title'), pkg) ? written(nodes, D('pledge.confirm'), pkg) : null), 20);
+      tap(pledge.found);
       await waitFor(`«${D('ask.done')}»`, (nodes) => has(nodes, D('ask.done'), pkg), 30);
 
       // M308: the request waits for the team. Until the dashboard approves it the listed member has nothing.
@@ -697,7 +700,9 @@ async function runCheck() {
       const inbox = await waitFor(`his request «${word}» with «${D('requests.accept')}», and the declined one still «${D('requests.pending')}»`, (nodes) => (has(nodes, word, pkg) && waiting(nodes) >= 2 ? written(nodes, D('requests.accept'), pkg) : null), 60);
       tap(inbox.found);
       const passes = D('requests.acceptPasses').replace('{name}', helper.name).replace('{what}', D('share.yourWhatsapp'));
-      const dialog = await waitFor(`the dialog «${D('requests.acceptTitle')}» saying «${passes}»`, (nodes) => (has(nodes, D('requests.acceptTitle'), pkg) && has(nodes, passes, pkg) ? nodes.find((node) => node.pkg === pkg && node.cls.endsWith('TextView') && node.text === clean(D('requests.accept'))) : null), 30);
+      // M352: the accept dialog also carries the business-only notice (its first sentence is enough to find it).
+      const notice = D('requests.acceptNotice').split('\n')[0];
+      const dialog = await waitFor(`the dialog «${D('requests.acceptTitle')}» saying «${passes}» and «${notice}»`, (nodes) => (has(nodes, D('requests.acceptTitle'), pkg) && has(nodes, passes, pkg) && has(nodes, notice, pkg) ? nodes.find((node) => node.pkg === pkg && node.cls.endsWith('TextView') && node.text === clean(D('requests.accept'))) : null), 30);
       tap(dialog.found);
       const after = await waitFor(`«${D('requests.accepted')}» with «${D('requests.whatsapp')}»`, (nodes) => (has(nodes, D('requests.accepted'), pkg) && waiting(nodes) >= 1 ? written(nodes, D('requests.whatsapp'), pkg) : null), 40);
       // The other side as the server tells it to the helper: accepted, this account's number, and no e-mail (nobody ticked it).

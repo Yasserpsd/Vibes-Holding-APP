@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 
-import { useFormDef, type FormDef } from '@/api/forms';
+import { isNoneAnswer, useFormDef, type FormDef } from '@/api/forms';
 import { useMyProfile, type MyProfile } from '@/api/people';
 import { formKeyOfRequest, isAnswered, type MemberRequest } from '@/api/requests';
 import { useAuth } from '@/auth/AuthProvider';
@@ -41,7 +41,8 @@ function formLines(request: MemberRequest, form: FormDef | null, english: boolea
     if (field?.type === 'file' || FILE_LINK.test(row.value)) return [{ label, value: t('journey.attached'), kind: 'file' }];
     // A tick box the member left empty was not sent as a choice: only the ticked ones are listed.
     if (field?.type === 'agree') return row.value === TICKED ? [{ label, value: '', kind: 'tick' }] : [];
-    return [{ label, value: row.value, kind: 'text' }];
+    // M360's «لا يوجد» is stored in its one Arabic spelling: the English receipt says «None» (leak check 2026-12-14).
+    return [{ label, value: isNoneAnswer(row.value) ? t('form.none') : row.value, kind: 'text' }];
   });
 }
 

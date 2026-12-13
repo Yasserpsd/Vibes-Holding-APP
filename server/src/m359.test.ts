@@ -270,3 +270,10 @@ test('M359: the seed patches the choices into a stored block and keeps the owner
   const paths = (await adminValues(store)).items.filter((item) => item.block === 'services').map((item) => item.path);
   assert.ok(paths.includes('services.pitch-deck.action.options.two.amount') && paths.includes('services.pitch-deck.action.options.two.memberAmount'), 'the option prices are editable');
 });
+
+test('M359: an English member reads the members-only code refusal in English (leak check 2026-12-14)', async () => {
+  const { localizeError } = await import('./errorEnglish.js');
+  const payload = { error: { code: 'members_excluded', message: MEMBERS_NO_CODES_TEXT } };
+  assert.equal(localizeError(payload, 'en').error.message, 'Discount codes are for non-members. Your annual membership already gives you the member price.');
+  assert.equal(localizeError(payload, 'ar').error.message, MEMBERS_NO_CODES_TEXT);
+});

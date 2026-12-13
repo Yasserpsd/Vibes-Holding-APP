@@ -196,6 +196,8 @@ export const SENTENCES_EN: Record<string, string> = {
   'هذا الكود لم يبدأ بعد': 'This code is not active yet.',
   'انتهت صلاحية هذا الكود': 'This code has expired.',
   'استُنفدت مرات استخدام هذا الكود': 'This code has reached its usage limit.',
+  // M359: an annual member gets the member price, never a code on top (MEMBERS_NO_CODES_TEXT).
+  'أكواد الخصم خاصة بغير الأعضاء، وعضويتك السنوية تمنحك سعر الأعضاء مباشرة.': 'Discount codes are for non-members. Your annual membership already gives you the member price.',
 
   // Forms and their files (forms/*).
   'رفع الملفات غير متاح حاليًا، أرسل الطلب بدون الملف وستطلبه منك الإدارة': 'File upload is not available at the moment. Send the request without the file and the management will ask you for it.',
