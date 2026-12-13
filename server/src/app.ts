@@ -76,6 +76,8 @@ import { journeyRoutes, noteAdvisorSends } from './journey/routes.js';
 import { SatisfactionService } from './journey/satisfaction.js';
 import { InterestsService } from './interests/service.js';
 import { dashboardRoutes } from './dashboard/routes.js';
+import { exportRoutes } from './export/routes.js';
+import { ExportService } from './export/service.js';
 import { AppStoreClient } from './downloads/appStore.js';
 import { PlayStoreClient } from './downloads/playStore.js';
 import { downloadsRoutes } from './downloads/routes.js';
@@ -1014,6 +1016,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
   dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); await unlockFollowUp.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });
+  // M361 «تصدير إلى Excel»: one workbook of everything the dashboard lists about people, each sheet read from its own page's source.
+  await app.register(exportRoutes, { service: new ExportService({ dashboard, auth, log: app.log, interests, invites, affiliate, payments, forms, requests, workshops, agenda, hq, card, directory, contact, discounts, paylinks, personaRequests }), auth });
   // M302: one search over the projects, the meetups and events, the services and the management messages — each through its own viewer function.
   await app.register(searchRoutes, { service: new SearchService({ kv, projects, agenda, posts, postViewer: (me) => postViewerFor(me, unverified), publicUrl: config.PUBLIC_URL, assist: config.OPENAI_API_KEY && config.SEARCH_ASSIST === '1' ? new SearchAssist({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, kv, log: app.log, fetchImpl }) : null }), auth });
   // M158: the downloads card — devices per platform today, the stores' own installs once the keys are set; one snapshot per Riyadh day.

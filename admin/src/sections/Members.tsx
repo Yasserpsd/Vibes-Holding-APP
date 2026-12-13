@@ -246,7 +246,9 @@ function SelectionReach({ view, q, total }: { view: MembersView; q: string; tota
 
 /** Every account of the hub: search, the states with their counts, and beside each annual member what he has left. The shell remounts it to open on another state. */
 export function Members({ initial, stamp }: { initial: MembersView; stamp: number }) {
-  const { setMembersView } = useShell();
+  const { setMembersView, notify } = useShell();
+  // M361 (owner, 2026-12-14): the selection on the screen as one Excel workbook, read at the tap.
+  const [exporting, setExporting] = useState(false);
   const [filter, setFilter] = useState<AccountFilter>(initial.state);
   const [persona, setPersona] = useState<PersonaFilter>(initial.persona);
   const [wa, setWa] = useState<WaFilter>(initial.wa);
@@ -269,13 +271,39 @@ export function Members({ initial, stamp }: { initial: MembersView; stamp: numbe
   const counted = facets.data;
   const total = counted?.total ?? state.data?.total ?? null;
   const chips = facets.loading ? 'filters counting' : 'filters';
+  // No chip and no search = everything the dashboard holds; otherwise the file is this selection, sheet by sheet.
+  const selected = Boolean(q) || filter !== 'all' || persona !== 'all' || wa !== 'all' || ends !== 'all' || photo !== 'all';
+  const exportExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const { blob, fileName } = await api.exportExcel({ q, state: filter, persona, wa, ends, photo });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      notify('ok', 'تم تنزيل ملف Excel');
+    } catch (failure) {
+      notify('error', failure instanceof Error && failure.message ? failure.message : 'تعذّر تجهيز الملف الآن. أعد المحاولة بعد قليل.');
+    } finally {
+      setExporting(false);
+    }
+  };
   const reload = () => {
     state.reload();
     facets.reload();
   };
   return (
     <>
-      <SectionHead title="الأعضاء" hint={total !== null ? `الحسابات في هذا العرض: ${formatNumber(total)}` : undefined} onReload={reload} busy={state.loading || facets.loading} />
+      <SectionHead title="الأعضاء" hint={total !== null ? `الحسابات في هذا العرض: ${formatNumber(total)}` : undefined} onReload={reload} busy={state.loading || facets.loading}>
+        <button className="primary" type="button" onClick={exportExcel} disabled={exporting} title="ملف Excel واحد فيه الحسابات وكل ما يخصّها: النماذج والطلبات والمدفوعات وغيرها، بأحدث البيانات لحظة الضغط">
+          {exporting ? 'جارٍ تجهيز الملف…' : selected ? 'تصدير هذا الاختيار إلى Excel' : 'تصدير كل البيانات إلى Excel'}
+        </button>
+      </SectionHead>
       {/* M275: who holds which project. */}
       <SuccessPartnersBlock stamp={stamp} />
       <div className={chips}>

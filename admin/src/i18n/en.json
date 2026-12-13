@@ -2556,5 +2556,11 @@
  "الغلاف": "Cover",
  "🎬 فيديو مرفق": "🎬 Video attached",
  "رابط يُفتح من الرسالة (اختياري)": "A link opened from the message (optional)",
- "الصورة الأولى تظهر غلافًا للرسالة والباقي داخلها، والفيديو يُشغَّل داخل الرسالة، وملف PDF والرابط يظهران أزرارًا تحت النص.": "The first picture shows as the message’s cover and the rest inside it, the video plays inside the message, and the PDF file and the link show as buttons under the text."
+ "الصورة الأولى تظهر غلافًا للرسالة والباقي داخلها، والفيديو يُشغَّل داخل الرسالة، وملف PDF والرابط يظهران أزرارًا تحت النص.": "The first picture shows as the message’s cover and the rest inside it, the video plays inside the message, and the PDF file and the link show as buttons under the text.",
+ "تعذّر تجهيز الملف الآن. أعد المحاولة بعد قليل.": "The file could not be prepared now. Try again shortly.",
+ "تم تنزيل ملف Excel": "The Excel file was downloaded",
+ "ملف Excel واحد فيه الحسابات وكل ما يخصّها: النماذج والطلبات والمدفوعات وغيرها، بأحدث البيانات لحظة الضغط": "One Excel file with the accounts and everything of theirs: forms, requests, payments and more, with the latest data at the moment of the tap",
+ "جارٍ تجهيز الملف…": "Preparing the file…",
+ "تصدير هذا الاختيار إلى Excel": "Export this selection to Excel",
+ "تصدير كل البيانات إلى Excel": "Export all data to Excel"
 }

@@ -10,7 +10,7 @@ import type { AuthService, Me, Persona } from '../auth/service.js';
 import type { AvatarService, OwnPhoto } from '../avatars/service.js';
 import type { SessionRecord } from '../auth/sessions.js';
 import { countByCountry, countryOfPhone, type CountriesAnswer } from './countries.js';
-import { HubError, hubCall, type HubAccount, type HubBody, type HubClient, type HubResults } from '../hub/types.js';
+import { HubError, hubCall, type HubAccount, type HubBody, type HubClient, type HubLead, type HubPayment, type HubResults, type HubTicket } from '../hub/types.js';
 import type { Notifier } from '../mail/notify.js';
 import { HUB_HONORARY_VERSION, isHonorary, pbPeriodOf } from '../membership/honorary.js';
 import { HUB_PARTNER_VERSION, isPartner } from '../membership/partner.js';
@@ -639,6 +639,53 @@ export class DashboardService {
       if (!slice.items.length || page * 100 >= slice.total) break;
     }
     return [...new Map(all.map((account) => [account.id, account])).values()];
+  }
+
+  /**
+   * M361 «تصدير إلى Excel»: one hub list whole — page after page (100 a call, up to 20,000 rows) through the same
+   * cached calls the pages make, one row per id whatever the sweep saw (M230). Rule 2: read, never kept.
+   */
+  private async sweep<T extends { id: number }>(read: (page: number) => Promise<{ items: T[]; total: number }>): Promise<T[]> {
+    const rows: T[] = [];
+    for (let page = 1; page <= 200; page += 1) {
+      const slice = await read(page);
+      rows.push(...slice.items);
+      if (!slice.items.length || page * 100 >= slice.total) break;
+    }
+    return [...new Map(rows.map((row) => [row.id, row])).values()];
+  }
+
+  /**
+   * M361: the accounts of one selection of the members page — the SAME filters, read through `accounts()` itself so the
+   * file and the page can never disagree — newest first, with the Projects Bank «رصيد» of the active members. With no
+   * filter at all it is everything: the registered accounts and the visitors' list beside them.
+   */
+  async exportAccounts(admin: AdminActor, view: AccountsView & { q: string }, own?: ReadonlySet<number> | null): Promise<{ accounts: (HubAccount & { pb: PbBeside | null })[]; whole: boolean }> {
+    const whole = !view.q && view.state === 'all' && view.persona === 'all' && view.ends === 'all' && view.wa === 'all' && (view.photo ?? 'all') === 'all';
+    const rows: (HubAccount & { pb: PbBeside | null })[] = [];
+    for (const state of whole ? ['all', 'lead'] : [view.state]) {
+      for (let page = 1; page <= 200; page += 1) {
+        const slice = await this.accounts(admin, { q: view.q, state, page, perPage: 100, persona: view.persona, ends: view.ends, wa: view.wa, sort: 'newest' }, null, view.photo === 'own' ? (own ?? new Set<number>()) : null);
+        rows.push(...slice.items);
+        if (!slice.items.length || page * 100 >= slice.total) break;
+      }
+    }
+    const accounts = [...new Map(rows.map((account) => [account.id, account])).values()];
+    accounts.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || b.id - a.id);
+    return { accounts, whole };
+  }
+
+  /** M361: the hub's payments, tickets and leads lists, whole. */
+  exportHubPayments(admin: AdminActor): Promise<HubPayment[]> {
+    return this.sweep((page) => this.hub(admin, 'admin_payments', { q: '', status: 'all', action: '', page, per_page: 100 }));
+  }
+
+  exportHubTickets(admin: AdminActor): Promise<HubTicket[]> {
+    return this.sweep((page) => this.hub(admin, 'admin_tickets', { q: '', page, per_page: 100 }));
+  }
+
+  exportHubLeads(admin: AdminActor): Promise<HubLead[]> {
+    return this.sweep((page) => this.hub(admin, 'admin_leads', { q: '', ltype: '', page, per_page: 100 }));
   }
 
   /** M284 «خريطة الأعضاء»: every registered account by the country of its phone (counts only). */

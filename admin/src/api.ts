@@ -933,6 +933,24 @@ export const api = {
   // M342: every chip's number for the selection held now.
   accountFacets: (input: { q?: string; state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter; photo?: 'all' | 'own' }) =>
     call<AccountFacets>('GET', `/api/admin/accounts/facets${query({ q: input.q, state: input.state, persona: input.persona, wa: input.wa, ends: input.ends, photo: input.photo === 'own' ? 'own' : undefined })}`),
+  // M361 «تصدير إلى Excel»: the selection held on the members page (no filter = everything) as ONE workbook, read at the tap.
+  exportExcel: async (input: { q?: string; state?: AccountFilter; persona?: PersonaFilter; wa?: WaFilter; ends?: EndsFilter; photo?: 'all' | 'own' }): Promise<{ blob: Blob; fileName: string }> => {
+    const token = session.get();
+    const filters = query({ q: input.q, state: input.state === 'all' ? undefined : input.state, persona: input.persona === 'all' ? undefined : input.persona, wa: input.wa === 'all' ? undefined : input.wa, ends: input.ends === 'all' ? undefined : input.ends, photo: input.photo === 'own' ? 'own' : undefined });
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}/api/admin/export.xlsx${filters}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    } catch {
+      throw new ApiError('تعذر الاتصال بالخادم. تحقق من الإنترنت ثم حاول مرة أخرى.', 0, 'network');
+    }
+    if (!response.ok) {
+      const data = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      throw new ApiError(data?.error?.message ?? 'تعذّر تجهيز الملف الآن. أعد المحاولة بعد قليل.', response.status, data?.error?.code ?? 'error');
+    }
+    // The file's day is Riyadh's, like the server's own name for it.
+    const day = new Date(Date.now() + 3 * 60 * 60_000).toISOString().slice(0, 10);
+    return { blob: await response.blob(), fileName: `investors-club-${filters ? 'selection' : 'data'}-${day}.xlsx` };
+  },
   // M86: the members-by-category counts behind the persona buttons.
   personas: (state: 'member' | 'all') => call<Personas>('GET', `/api/admin/personas?state=${state}`),
   // M284: accounts by the country of their phone (counts only).
