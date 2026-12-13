@@ -29,6 +29,8 @@ function installWhatsappStandIn() {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.includes('graph.facebook.com')) return real(input, init);
     if (url.includes('message_templates')) return reply({ data: [template('ar'), template('en')] });
+    // M343: SMOKE_WA_NUMBER=1 gives the club a number, so the code screen offers «أرسل لنا رسالة واتساب» (off by default).
+    if (process.env.SMOKE_WA_NUMBER === '1' && url.includes('fields=display_phone_number')) return reply({ display_phone_number: '+966 50 000 0000' });
     if (url.includes('/messages')) {
       try {
         const body = JSON.parse(String(init?.body ?? '{}'));
