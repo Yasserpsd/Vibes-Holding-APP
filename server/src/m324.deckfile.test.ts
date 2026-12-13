@@ -46,10 +46,10 @@ test('a stored v11 block is patched, and the owner’s own edits stay', async ()
   assert.equal(field?.label, 'ملف العرض التقديمي: PDF فقط');
   assert.equal(form?.intro, 'نص عدّله المالك من لوحة الإدارة.');
   assert.equal(after?.forms.find((entry) => entry.key === 'workshop')?.open, false);
-  // No other field changed: the optional website line is still optional and still says so.
+  // M324 left the website line alone; M360 (v17) made it a required link-or-«لا يوجد» and took «(اختياري)» off it.
   const website = form?.fields.find((entry) => entry.key === 'website');
-  assert.equal(website?.required, false);
-  assert.match(website?.label ?? '', /اختياري/);
+  assert.equal(website?.required, true);
+  assert.doesNotMatch(website?.label ?? '', /اختياري/);
   assert.equal(after?.forms.length, FORMS_SEED.forms.length);
 });
 

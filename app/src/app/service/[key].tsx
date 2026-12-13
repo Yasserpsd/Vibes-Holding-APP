@@ -2,10 +2,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { ApiError, errorMessage } from '@/api/client';
-import { reportServiceRequest, useService, type Service, type ServiceAction, type ServiceField } from '@/api/content';
+import { reportServiceRequest, useService, type Service, type ServiceAction, type ServiceField, type ServiceOption } from '@/api/content';
 import { amountLabel, paymentsApi, useMonthlyDeal } from '@/api/payments';
 import { useAuth } from '@/auth/AuthProvider';
 import { ClampText } from '@/components/ClampText';
@@ -40,13 +40,16 @@ import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/toke
 
 /** One service: what it is, what it costs, and the action (in-app payment, WhatsApp handover, web form, advisor, HQ, Projects Bank). */
 export default function ServiceScreen() {
-  const { key, answers: answersParam } = useLocalSearchParams<{ key: string; answers?: string }>();
+  const { key, answers: answersParam, option: optionParam } = useLocalSearchParams<{ key: string; answers?: string; option?: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { status, me } = useAuth();
   const { data, isLoading, error, refetch } = useService(key);
   // A retry from the payment screen brings the previous answers back through the `answers` param.
   const [answers, setAnswers] = useState<Record<string, string>>(() => parseAnswers(answersParam));
+  // M359: the priced choice of a paid service (Pitch Deck: one language, or Arabic + English); none picked = the first.
+  // A retry from the payment screen brings the paid-for choice back through the `option` param.
+  const [optionKey, setOptionKey] = useState<string | null>(optionParam ?? null);
   // M268: the choices ticked on a programme's showcase; they arrive ticked in its form.
   const [picked, setPicked] = useState<string[]>([]);
   const [handedOver, setHandedOver] = useState(false);
@@ -82,6 +85,18 @@ export default function ServiceScreen() {
 
   const { service, lockedText } = data;
   const askAdvisor = (prompt?: string) => openAdvisor({ type: 'service', id: service.key, title: service.title }, prompt);
+
+  // M359: the choice in hand decides every price on the page — the header, the saving, the month's deal and the charge.
+  const options = service.action?.type === 'paymob' ? (service.action.options ?? []) : [];
+  const option = options.find((entry) => entry.key === optionKey) ?? options[0] ?? null;
+  const price = option ? option.price : service.price;
+  const savingsSar = option ? option.savingsSar : service.savingsSar;
+  const priceText = option ? amountLabel({ amount: option.amount, currency: option.price.currency }) : service.priceLabel;
+  const memberText = option
+    ? option.memberAmount !== null
+      ? t('service.optionMember', { amount: amountLabel({ amount: option.memberAmount, currency: option.price.currency }) })
+      : null
+    : service.memberLabel;
 
   // Owner (2026-10-25): a non-member on a service with a member cut hears the 50% pitch — an
   // in-sight card always, plus the rotating popup for the signed-in non-payer. Subscribe = in-app store only.
@@ -130,7 +145,8 @@ export default function ServiceScreen() {
     try {
       // M128 (owner): the discount-code box left the pay card («مش فاهم ايه قيمتها») — no code rides along.
       // M176: the month's automatic code is applied by the server — the member types nothing.
-      const { payment } = await paymentsApi.start(service.key, answers, deal?.code);
+      // M359: the chosen option rides along; the server charges that option's price (never an amount from here).
+      const { payment } = await paymentsApi.start(service.key, answers, deal?.code, option?.key);
       void queryClient.invalidateQueries({ queryKey: ['payments'] });
       // M111: the checkout renders EMBEDDED inside the app («الدفع جوا نفس الصفحة», owner).
       // M107: a 100% code settles on the spot — straight to the confirmation, no checkout.
@@ -173,20 +189,20 @@ export default function ServiceScreen() {
           </PopIn>
           <View style={styles.headerText}>
             <Text style={styles.title}>{service.title}</Text>
-            {service.priceLabel || service.memberLabel ? (
+            {priceText || memberText ? (
               <View style={styles.labels}>
                 {/* M182e: the struck list price reads first, the real price after it. */}
                 {service.priceWasLabel ? <SarText style={styles.wasPrice}>{service.priceWasLabel}</SarText> : null}
-                {service.priceLabel ? <SarText style={styles.price}>{service.priceLabel}</SarText> : null}
-                {service.memberLabel ? <SarText style={styles.member}>{service.memberLabel}</SarText> : null}
+                {priceText ? <SarText style={styles.price}>{priceText}</SarText> : null}
+                {memberText ? <SarText style={styles.member}>{memberText}</SarText> : null}
               </View>
             ) : null}
             {/* M109b «وفّر … ريال بعضويتك»: the membership saving, loud under the price. */}
-            {service.savingsSar ? (
+            {savingsSar ? (
               <View style={styles.savingsPill}>
                 <Ionicons name="sparkles" size={13} color={colors.goldInk} />
                 <SarText style={styles.savingsText}>
-                  {t('service.save', { amount: formatNumber(service.savingsSar) })}
+                  {t('service.save', { amount: formatNumber(savingsSar) })}
                 </SarText>
               </View>
             ) : null}
@@ -229,12 +245,15 @@ export default function ServiceScreen() {
       ) : (
         <View onLayout={(layout) => setActionY(layout.nativeEvent.layout.y)}>
         <FadeInView delay={entranceDelay(3)} style={styles.actionArea}>
-          {service.action.type === 'paymob' && service.price && service.price.amount > 0 ? (
-            <MonthlyDealBadge amount={service.price.amount} currency={service.price.currency} />
+          {/* M359: the month's deal is for non-members only — the server sends none to a member, and the badge follows the choice in hand. */}
+          {service.action.type === 'paymob' && price && price.amount > 0 ? (
+            <MonthlyDealBadge amount={price.amount} currency={price.currency} />
           ) : null}
           <ActionPanel
             action={service.action}
-            price={service.price}
+            price={price}
+            optionKey={option?.key ?? null}
+            onOption={setOptionKey}
             signedIn={status === 'signedIn'}
             paying={paying}
             answers={answers}
@@ -276,6 +295,9 @@ export default function ServiceScreen() {
 type ActionPanelProps = {
   action: ServiceAction;
   price: Service['price'];
+  /** M359: the priced choice in hand, and the tap that changes it. */
+  optionKey: string | null;
+  onOption: (key: string) => void;
   signedIn: boolean;
   paying: boolean;
   answers: Record<string, string>;
@@ -290,7 +312,7 @@ type ActionPanelProps = {
   onRoute: (path: string) => void;
 };
 
-function ActionPanel({ action, price, signedIn, paying, answers, onAnswer, onWhatsApp, onPay, onLogin, onAdvisor, onHq, onProjects, onForm, onRoute }: ActionPanelProps) {
+function ActionPanel({ action, price, optionKey, onOption, signedIn, paying, answers, onAnswer, onWhatsApp, onPay, onLogin, onAdvisor, onHq, onProjects, onForm, onRoute }: ActionPanelProps) {
   switch (action.type) {
     // M85 (owner): the request forms sit on PAPER — ivory sheet, ink text, the eye rests.
     case 'whatsapp':
@@ -313,6 +335,15 @@ function ActionPanel({ action, price, signedIn, paying, answers, onAnswer, onWha
     case 'paymob':
       return (
         <PaperCard pinned>
+          {/* M359 (owner, 2026-12-12): a service with priced choices asks for the choice first — each with its own price. */}
+          {action.options?.length ? (
+            <View style={styles.options} accessibilityRole="radiogroup">
+              {action.optionsTitle ? <Text style={styles.paperTitle}>{action.optionsTitle}</Text> : null}
+              {action.options.map((entry) => (
+                <OptionRow key={entry.key} option={entry} selected={entry.key === optionKey} onPress={() => onOption(entry.key)} />
+              ))}
+            </View>
+          ) : null}
           {action.fields.length ? <Text style={styles.paperTitle}>{t('service.requestDetails')}</Text> : null}
           {action.fields.length ? (
             <VoiceFill
@@ -358,6 +389,32 @@ function ActionPanel({ action, price, signedIn, paying, answers, onAnswer, onWha
     default:
       return null;
   }
+}
+
+/**
+ * M359: one priced choice on the paper sheet — its name, what its price covers, and the price THIS account pays. A
+ * member reads his member price with the list price struck beside it; a non-member reads the list price and, under
+ * it, what the annual membership would make it.
+ */
+function OptionRow({ option, selected, onPress }: { option: ServiceOption; selected: boolean; onPress: () => void }) {
+  const currency = option.price.currency;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ selected }} style={[styles.option, selected && styles.optionSelected]}>
+      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={22} color={selected ? colors.paperGold : colors.paperFaint} />
+      <View style={styles.optionBody}>
+        <Text style={styles.optionLabel}>{option.label}</Text>
+        {option.note ? <Text style={styles.optionNote}>{option.note}</Text> : null}
+        <View style={styles.priceRow}>
+          <SarText style={styles.optionPrice}>{amountLabel(option.price)}</SarText>
+          {option.price.memberPrice && option.amount > option.price.amount ? <SarText style={styles.optionWas}>{amountLabel({ amount: option.amount, currency })}</SarText> : null}
+          {option.price.memberPrice ? <Text style={styles.paperPriceNote}>{t('service.memberPrice')}</Text> : null}
+        </View>
+        {!option.price.memberPrice && option.memberAmount !== null ? (
+          <SarText style={styles.optionMember}>{t('service.optionMember', { amount: amountLabel({ amount: option.memberAmount, currency }) })}</SarText>
+        ) : null}
+      </View>
+    </Pressable>
+  );
 }
 
 function parseAnswers(raw: string | undefined): Record<string, string> {
@@ -453,4 +510,23 @@ const styles = themedStyles(() => ({
   paperPriceValue: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 32, color: colors.paperGold },
   paperPriceNote: { ...typography.caption, color: colors.paperGold },
   paperPayHint: { ...typography.caption, color: colors.paperMuted, textAlign: textStart },
+  // M359: the priced choices — white cards on the cream sheet, the chosen one framed in gold.
+  options: { gap: spacing.sm },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.paperBorder,
+    backgroundColor: colors.paperCard,
+  },
+  optionSelected: { borderColor: colors.paperGold, borderWidth: 2, padding: spacing.md - 1 },
+  optionBody: { flex: 1, gap: 2 },
+  optionLabel: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 26, color: colors.paperInk, textAlign: textStart },
+  optionNote: { ...typography.caption, color: colors.paperInkSoft, textAlign: textStart },
+  optionPrice: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 28, color: colors.paperGold },
+  optionWas: { ...typography.caption, color: colors.paperMuted, textDecorationLine: 'line-through' },
+  optionMember: { ...typography.caption, color: colors.paperInkSoft, textAlign: textStart },
 }));

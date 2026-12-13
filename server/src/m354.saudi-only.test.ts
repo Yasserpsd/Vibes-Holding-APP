@@ -13,7 +13,8 @@ test('m354: the seed says «inside Saudi Arabia only» twice and asks for the re
   const keys = form?.fields.map((field) => field.key) ?? [];
   assert.equal(keys.indexOf('crFile'), keys.indexOf('deckFile') + 1);
   assert.deepEqual([CR_FILE_FIELD.type, CR_FILE_FIELD.required], ['file', true]);
-  assert.match(CR_FILE_FIELD.label, /السجل التجاري أو عقد التأسيس/);
+  // M360: the register alone — the articles of association got a field of their own (m360.companyData.test.ts).
+  assert.match(CR_FILE_FIELD.label, /^السجل التجاري:/);
 });
 
 test('m354: a stored v14 block gains the notices and the field, and keeps what the owner wrote', async () => {
@@ -57,5 +58,5 @@ test('m354: the English app reads both notices and the field in English', async 
   const form = partners(await getFormsContent(kv, 'en'));
   assert.match(form?.scopeNotice ?? '', /inside the Kingdom of Saudi Arabia/);
   assert.match(form?.abroadNotice ?? '', /mobile number/);
-  assert.match(form?.fields.find((field) => field.key === 'crFile')?.label ?? '', /articles of association/);
+  assert.match(form?.fields.find((field) => field.key === 'crFile')?.label ?? '', /^Commercial registration:/);
 });

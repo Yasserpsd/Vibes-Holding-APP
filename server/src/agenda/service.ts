@@ -634,7 +634,8 @@ export class AgendaService {
     if (!this.deps.discounts) throw new RequestError('not_found', 'كود الخصم غير صحيح', 404);
     const event = await this.event(eventId);
     if (!event) throw new RequestError('not_found', 'الفعالية غير موجودة', 404);
-    const fee = feeFor(event, me.membership.status === 'active');
+    const member = me.membership.status === 'active';
+    const fee = feeFor(event, member);
     if (fee <= 0) throw new RequestError('no_fee', 'لا توجد رسوم على حضورك لهذه الفعالية');
     // M182e: the supported price is final — the monthly deal does not stack on it (an admin's own code still may).
     if ((event.originalFeeSar ?? 0) > event.feeSar) {
@@ -643,7 +644,8 @@ export class AgendaService {
         throw new RequestError('supported_price', 'هذه الفعالية بسعر مدعوم من النادي — لا يُجمع عليه عرض الشهر');
       }
     }
-    return this.deps.discounts.apply(code, fee, now);
+    // M359: every code is for non-members only — a member's fee is his member price, nothing stacks on it.
+    return this.deps.discounts.apply(code, fee, now, member);
   }
 
   /**
@@ -663,13 +665,15 @@ export class AgendaService {
     const fee = feeFor(event, member);
     // M182e (owner: «بعد الخصم بالفعل 290 ليه مكتوب 261»): a supported price (originalFeeSar) is final —
     // the automatic monthly deal never stacks on it (older app bundles still send it); an admin's own code still applies.
-    let code = discountCode;
+    // M359 (owner, 2026-12-12): codes belong to non-members. A member's booking leaves the month's code out (app
+    // bundles send it on their own) and he pays his member price as it is; any other code is refused below.
+    let code = this.deps.discounts ? await this.deps.discounts.codeFor(discountCode, member, now) : discountCode;
     if (code && (event.originalFeeSar ?? 0) > event.feeSar && this.deps.discounts) {
       const monthly = await this.deps.discounts.activeMonthly(now);
       if (monthly && monthly.code === code.trim().toUpperCase()) code = undefined;
     }
     // M107: the code is validated BEFORE the registration is touched, so a bad code changes nothing.
-    const discount = code && fee > 0 && this.deps.discounts ? await this.deps.discounts.apply(code, fee, now) : undefined;
+    const discount = code && fee > 0 && this.deps.discounts ? await this.deps.discounts.apply(code, fee, now, member) : undefined;
     const due = discount ? discount.amountAfter : fee;
     const stamp = new Date(now).toISOString();
 

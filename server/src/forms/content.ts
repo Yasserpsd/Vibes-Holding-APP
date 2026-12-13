@@ -28,7 +28,39 @@ export type FormFieldDef = {
   latin?: boolean;
   /** The app fills the field from the signed-in account; the member can still edit it. */
   prefill?: 'firstName' | 'lastName' | 'phone' | 'email';
+  /**
+   * M360 (owner, 2026-12-13: «يحط link… أو يدوس لا يوجد»): a link field that also takes «لا يوجد» (NONE_ANSWER). The
+   * app that knows it draws a «لا يوجد» button under the field; an older app shows a plain field whose placeholder
+   * says to write the words. Anything else must look like a link.
+   */
+  orNone?: boolean;
+  /**
+   * M360: the field belongs to the form only while another answer says so — `option`: that select holds its choice at
+   * this index (the index, because the two languages show different words); `none`: that field was answered «لا يوجد».
+   * A field out of the form is neither asked nor kept (forms/service.ts), whatever an older app sent for it.
+   */
+  showIf?: { key: string; option?: number; none?: boolean };
+  /**
+   * M360: asked for whenever it is shown. `required` stays false on such a field, so an app that does not know
+   * `showIf` never blocks on a question that is not the member's; the server is the judge.
+   */
+  requiredIfShown?: boolean;
 };
+
+/** M360: the one stored spelling of «لا يوجد», whatever the member typed or the app's language. */
+export const NONE_ANSWER = 'لا يوجد';
+const NONE_WORDS = new Set(['لا يوجد', 'لايوجد', 'لا', 'ليس لدي', 'ليس لدينا', 'none', 'no', 'n/a', 'na', 'nil', 'not available', '-']);
+
+/** M360: the member answered «لا يوجد» — the button's own value, or the words typed in either language. */
+export function isNoneAnswer(value: string): boolean {
+  return NONE_WORDS.has(
+    value
+      .trim()
+      .replace(/^[«"'“]+|[»"'”.،,!]+$/gu, '')
+      .trim()
+      .toLowerCase(),
+  );
+}
 
 export type FormDef = {
   key: string;
@@ -108,7 +140,29 @@ export const SUCCESS_PARTNERS_ABROAD =
  * commercial register as a required attachment, right after the pitch file. Same day: «خليها السجل التجاري أو عقد
  * التأسيس» — the articles of association are taken in its place.
  */
-export const CR_FILE_FIELD: FormFieldDef = { key: 'crFile', label: 'السجل التجاري أو عقد التأسيس: ملف PDF أو صورة', type: 'file', required: true };
+const CR_OR_ARTICLES_LABEL = 'السجل التجاري أو عقد التأسيس: ملف PDF أو صورة';
+/** M360 (owner, 2026-12-13: «لازم ناخد منه عقد التأسيس والسجل التجاري», then «ملفين إجباريين»): the register alone — the articles got a field of their own. */
+export const CR_FILE_FIELD: FormFieldDef = { key: 'crFile', label: 'السجل التجاري: ملف PDF أو صورة', type: 'file', required: true };
+export const ARTICLES_FILE_FIELD: FormFieldDef = { key: 'articlesFile', label: 'عقد التأسيس: ملف PDF أو صورة', type: 'file', required: true };
+
+/**
+ * M360 (owner, 2026-12-13, after a call with a programme client: «لازم يحط link الwebsite… لو عنده application لازم يحط
+ * link الأندرويد وlink الiOS، أو يختار لا يوجد… ولو عنده application، option إن احنا نعمل له application ده يختفي»):
+ * the website is a link or «لا يوجد»; the member says whether the venture has an app; with one, each store is a link
+ * or «لا يوجد» and the «build me an app» tick leaves the form; the «build me a website» tick shows only after «لا يوجد».
+ */
+const LINK_OR_NONE = 'الرابط، أو اكتب «لا يوجد»';
+export const WEBSITE_FIELD: FormFieldDef = { key: 'website', label: 'الموقع الإلكتروني لشركتك أو مشروعك', type: 'text', required: true, latin: true, orNone: true, placeholder: LINK_OR_NONE };
+/** `hasApp` choices: index 0 = the venture has an app, index 1 = it has none (the two `showIf` rules below read them). */
+const HAS_APP = 0;
+const NO_APP = 1;
+export const APP_FIELDS: FormFieldDef[] = [
+  { key: 'hasApp', label: 'هل لمشروعك تطبيق؟', type: 'select', required: true, options: ['نعم', 'لا'] },
+  { key: 'androidLink', label: 'رابط تطبيقك على Google Play', type: 'text', required: false, latin: true, orNone: true, placeholder: LINK_OR_NONE, showIf: { key: 'hasApp', option: HAS_APP }, requiredIfShown: true },
+  { key: 'iosLink', label: 'رابط تطبيقك على App Store', type: 'text', required: false, latin: true, orNone: true, placeholder: LINK_OR_NONE, showIf: { key: 'hasApp', option: HAS_APP }, requiredIfShown: true },
+];
+const WANT_WEBSITE_IF: NonNullable<FormFieldDef['showIf']> = { key: 'website', none: true };
+const WANT_APP_IF: NonNullable<FormFieldDef['showIf']> = { key: 'hasApp', option: NO_APP };
 
 /**
  * M358 (owner, 2026-12-12): how a submitted project is evaluated and shown — the owner's own wording, the last thing
@@ -211,16 +265,21 @@ export const FORMS_SEED: FormsContent = {
           required: true,
         },
         CR_FILE_FIELD,
-        { key: 'website', label: 'الموقع الإلكتروني لشركتك أو مشروعك (اختياري)', type: 'text', required: false, latin: true },
+        ARTICLES_FILE_FIELD,
+        // M360: the website is a link or «لا يوجد» (it was optional).
+        WEBSITE_FIELD,
         // M268 (owner, 2026-11-22): the two things the programme can build for the venture. Optional tick boxes; each
         // says plainly that choosing it opens a negotiation on the percentage, above the 10% of the line below.
+        // M360: each shows only to the venture that has none — no website («لا يوجد»), no app («لا»).
         {
           key: 'wantWebsite',
           label: 'أرغب في إنشاء موقع إلكتروني تعريفي لمشروعي ضمن البرنامج، وأعلم أن النسبة المطروحة ستكون محل تفاوض وستزيد عن 10% (اختياري).',
           type: 'agree',
           required: false,
           url: null,
+          showIf: WANT_WEBSITE_IF,
         },
+        ...APP_FIELDS,
         {
           key: 'wantApp',
           label:
@@ -228,6 +287,7 @@ export const FORMS_SEED: FormsContent = {
           type: 'agree',
           required: false,
           url: null,
+          showIf: WANT_APP_IF,
         },
         {
           key: 'ownership',
@@ -438,8 +498,10 @@ export const FORMS_SEED: FormsContent = {
   // register — PATCHED into a stored block that has none of them.
   // v16 (M358, 2026-12-12): شركاء النجاح ends with how a project is evaluated and shown (a heading, a notice and two
   // required paths) — PATCHED into a stored block that has none of them.
-  version: 16,
-  updatedAt: '2026-12-12T00:00:00.000Z',
+  // v17 (M360, 2026-12-13): شركاء النجاح asks for the register AND the articles (two attachments), the website as a link
+  // or «لا يوجد», and whether the venture has an app (with its two store links) — PATCHED into a stored block.
+  version: 17,
+  updatedAt: '2026-12-13T00:00:00.000Z',
 };
 
 /** The seed versions whose stored block only lacks the forms added since: those are appended, the rest is kept. */
@@ -505,6 +567,44 @@ function evaluationPaths(form: FormDef): FormDef {
   };
 }
 
+/** The new fields right before the first of the anchors the form holds; with none of them, at the end. */
+function insertBefore(fields: FormFieldDef[], anchors: string[], added: FormFieldDef[]): FormFieldDef[] {
+  if (!added.length) return fields;
+  const anchor = anchors.find((key) => fields.some((field) => field.key === key));
+  if (!anchor) return [...fields, ...added];
+  return fields.flatMap((field) => (field.key === anchor ? [...added, field] : [field]));
+}
+
+/**
+ * M360: the stored شركاء النجاح form gains the company data the owner asked for on 2026-12-13 — the articles as a
+ * second attachment (the register's label loses «أو عقد التأسيس» only while it is still M354's own wording), the
+ * website as a required link-or-«لا يوجد», the app question with its two store links, and the two «build it for me»
+ * ticks shown only to the venture that has none. A field the block already holds keeps the owner's label.
+ */
+function companyData(form: FormDef): FormDef {
+  if (form.key !== 'success-partners') return form;
+  const has = (list: FormFieldDef[], key: string): boolean => list.some((field) => field.key === key);
+  const patched = form.fields.map((field): FormFieldDef => {
+    if (field.key === CR_FILE_FIELD.key && field.label === CR_OR_ARTICLES_LABEL) return { ...field, label: CR_FILE_FIELD.label };
+    if (field.key === WEBSITE_FIELD.key && field.type === 'text') {
+      return { ...field, required: true, orNone: true, label: field.label.replace(/\s*\(اختياري\)/u, ''), placeholder: field.placeholder || WEBSITE_FIELD.placeholder };
+    }
+    if (field.key === 'wantWebsite' && !field.showIf) return { ...field, showIf: WANT_WEBSITE_IF };
+    if (field.key === 'wantApp' && !field.showIf) return { ...field, showIf: WANT_APP_IF };
+    return field;
+  });
+  // The articles sit right after the register; a block without the register gets them before the website.
+  const withArticles = has(patched, ARTICLES_FILE_FIELD.key)
+    ? patched
+    : has(patched, CR_FILE_FIELD.key)
+      ? patched.flatMap((field) => (field.key === CR_FILE_FIELD.key ? [field, ARTICLES_FILE_FIELD] : [field]))
+      : insertBefore(patched, [WEBSITE_FIELD.key, 'wantWebsite', 'wantApp', 'ownership', 'nda', ...PATH_FIELDS.map((path) => path.key)], [ARTICLES_FILE_FIELD]);
+  const closing = ['ownership', 'nda', ...PATH_FIELDS.map((path) => path.key)];
+  const withWebsite = has(withArticles, WEBSITE_FIELD.key) ? withArticles : insertBefore(withArticles, ['wantWebsite', 'hasApp', 'wantApp', ...closing], [WEBSITE_FIELD]);
+  const missingApp = APP_FIELDS.filter((field) => !has(withWebsite, field.key));
+  return { ...form, fields: insertBefore(withWebsite, ['wantApp', ...closing], missingApp) };
+}
+
 /** Writes the seed when no forms content exists yet, or when the stored seed is older than this one. */
 export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<FormsContent>(FORMS_CONTENT_KEY);
@@ -523,7 +623,9 @@ export async function ensureFormsSeed(kv: KV, options: { force?: boolean } = {})
     // M354: the one change v15 makes to a stored form.
     const scoped = (existing.version ?? 0) >= 15 ? guided : guided.map(saudiOnly);
     // M358: the one change v16 makes to a stored form.
-    const kept = (existing.version ?? 0) >= 16 ? scoped : scoped.map(evaluationPaths);
+    const pathed = (existing.version ?? 0) >= 16 ? scoped : scoped.map(evaluationPaths);
+    // M360: the one change v17 makes to a stored form.
+    const kept = (existing.version ?? 0) >= 17 ? pathed : pathed.map(companyData);
     await kv.set(FORMS_CONTENT_KEY, { ...existing, forms: [...kept, ...added], version: FORMS_SEED.version, updatedAt: FORMS_SEED.updatedAt });
     return true;
   }

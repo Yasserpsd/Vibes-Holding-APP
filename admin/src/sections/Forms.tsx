@@ -181,6 +181,16 @@ function AnswerValue({ label, value }: { label: string; value: string }) {
   return <span className="prose">{value}</span>;
 }
 
+/** M360: a link answer of شركاء النجاح — the link itself, or the member's «لا يوجد» as plain words. */
+function LinkOrNone({ value }: { value: string }) {
+  if (!/^[^\s.]+(\.[^\s.]+)+$/.test(value)) return <span>{value}</span>;
+  return (
+    <a href={/^https?:\/\//.test(value) ? value : `https://${value}`} target="_blank" rel="noreferrer">
+      <bdi dir="ltr">{value}</bdi>
+    </a>
+  );
+}
+
 function ReachLine({ row }: { row: FormSubmission }) {
   const phone = row.phone.trim();
   const wa = phone ? waNumber(phone) : '';
@@ -219,7 +229,24 @@ function SubmissionCard({ row, success, busy, moved, onStatus }: { row: FormSubm
   const company = success ? answer('company') : '';
   const place = success ? [answer('city'), answer('country')].filter(Boolean).join('، ') : '';
   const website = success ? answer('website') : '';
-  const wants = success ? [answer('wantWebsite') === AGREED ? 'يرغب في موقع إلكتروني' : '', answer('wantApp') === AGREED ? 'يرغب في تطبيق' : ''].filter(Boolean) : [];
+  // A ticked box is stored «نعم» (forms/service.ts since M268; «1» on the oldest rows). Only «1» was read here, so
+  // the two wishes never showed.
+  const ticked = (key: string) => answer(key) === 'نعم' || answer(key) === AGREED;
+  const wants = success ? [ticked('wantWebsite') ? 'يرغب في موقع إلكتروني' : '', ticked('wantApp') ? 'يرغب في تطبيق' : ''].filter(Boolean) : [];
+  // M360: the venture's app (its two store links, each a link or «لا يوجد») and the two company papers.
+  const stores = success
+    ? [
+        { name: 'Google Play', value: answer('androidLink') },
+        { name: 'App Store', value: answer('iosLink') },
+      ].filter((store) => store.value)
+    : [];
+  const hasApp = success ? answer('hasApp') : '';
+  const papers = success
+    ? [
+        { label: 'فتح السجل التجاري', value: answer('crFile') },
+        { label: 'فتح عقد التأسيس', value: answer('articlesFile') },
+      ].filter((paper) => FILE_LINK.test(paper.value))
+    : [];
   const person = row.contactId !== null ? <MemberLink id={row.contactId} name={row.name || row.email || '—'} /> : <span>{`${row.name || '—'} (زائر)`}</span>;
 
   return (
@@ -276,9 +303,25 @@ function SubmissionCard({ row, success, busy, moved, onStatus }: { row: FormSubm
               <div>
                 <dt>الموقع</dt>
                 <dd>
-                  <a href={/^https?:\/\//.test(website) ? website : `https://${website}`} target="_blank" rel="noreferrer">
-                    <bdi dir="ltr">{website}</bdi>
-                  </a>
+                  <LinkOrNone value={website} />
+                </dd>
+              </div>
+            ) : null}
+            {hasApp ? (
+              <div>
+                <dt>التطبيق</dt>
+                <dd>
+                  {stores.length ? (
+                    stores.map((store) => (
+                      <div key={store.name}>
+                        <bdi dir="ltr">{store.name}</bdi>
+                        {': '}
+                        <LinkOrNone value={store.value} />
+                      </div>
+                    ))
+                  ) : (
+                    <span>{hasApp}</span>
+                  )}
                 </dd>
               </div>
             ) : null}
@@ -291,6 +334,11 @@ function SubmissionCard({ row, success, busy, moved, onStatus }: { row: FormSubm
             ) : (
               <span className="muted">لم يُرفق ملف عرض</span>
             )}
+            {papers.map((paper) => (
+              <a key={paper.label} className="file-open" href={paper.value} target="_blank" rel="noreferrer">
+                {paper.label}
+              </a>
+            ))}
           </div>
           <details className="sub-all">
             <summary>{`كل الإجابات (${formatNumber(shown.length)})`}</summary>

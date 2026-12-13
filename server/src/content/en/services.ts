@@ -105,6 +105,12 @@ export const SERVICES_EN: Translation<ServicesContent> = {
           { key: 'project', label: 'Venture name' },
           { key: 'stage', label: 'Venture stage', options: ['Idea', 'Prototype', 'Running venture', 'Expansion'] },
         ],
+        // M359: the two choices of the deck.
+        optionsTitle: 'Deck language',
+        options: [
+          { key: 'one', label: 'One language', note: 'A pitch deck in one language of your choice: Arabic or English.' },
+          { key: 'two', label: 'Two languages: Arabic and English', note: 'Two versions of the deck, in Arabic and in English. The price includes professional proofreading of both.' },
+        ],
       },
     },
     {

@@ -974,12 +974,23 @@ export class Notifier {
     const isFile = (value: string) => /^https?:\/\/\S+\/forms\/files\//.test(value);
     // M354: the form carries two attachments now — the pitch file keeps the button, the commercial register gets its own row.
     const crFile = isFile(answer('crFile')) ? answer('crFile') : '';
-    const file = isFile(answer('deckFile')) ? answer('deckFile') : (submission.answers.find((entry) => entry.key !== 'crFile' && isFile(entry.value))?.value.trim() ?? '');
+    // M360: the articles of association are a third attachment, with a row of their own.
+    const articlesFile = isFile(answer('articlesFile')) ? answer('articlesFile') : '';
+    const papers = new Set(['crFile', 'articlesFile']);
+    const file = isFile(answer('deckFile')) ? answer('deckFile') : (submission.answers.find((entry) => !papers.has(entry.key ?? '') && isFile(entry.value))?.value.trim() ?? '');
     const company = answer('company') || 'بدون اسم شركة';
     const name = submission.name || [answer('firstName'), answer('lastName')].filter(Boolean).join(' ') || '—';
-    const wants = [answer('wantWebsite') ? 'موقع إلكتروني تعريفي' : '', answer('wantApp') ? 'تطبيق على Google Play و App Store' : ''].filter(Boolean);
-    const known = new Set(['firstName', 'lastName', 'country', 'city', 'whatsapp', 'email', 'company', 'stage', 'sector', 'summary', 'deckFile', 'crFile', 'website', 'wantWebsite', 'wantApp']);
+    // A tick box is stored «نعم» or «لا» (forms/service.ts): only «نعم» is a wish. Until M360 any stored value counted,
+    // so the mail named both wishes for every request.
+    const ticked = (key: string): boolean => answer(key) === 'نعم' || answer(key) === '1';
+    const wants = [ticked('wantWebsite') ? 'موقع إلكتروني تعريفي' : '', ticked('wantApp') ? 'تطبيق على Google Play و App Store' : ''].filter(Boolean);
+    const known = new Set([
+      'firstName', 'lastName', 'country', 'city', 'whatsapp', 'email', 'company', 'stage', 'sector', 'summary', 'deckFile', 'crFile', 'articlesFile',
+      'website', 'wantWebsite', 'hasApp', 'androidLink', 'iosLink', 'wantApp',
+    ]);
     const row = (label: string, value: string, ltr?: boolean): RoyalRow[] => (value ? [{ label, value, ...(ltr ? { ltr } : {}) }] : []);
+    // M360: a link reads left-to-right; «لا يوجد» is Arabic prose.
+    const linkRow = (label: string, value: string): RoyalRow[] => row(label, value, value !== 'لا يوجد');
     const dashboard = `${DASHBOARD_URL}/#success`;
     const mail: RoyalMail = {
       lang: 'ar',
@@ -1006,10 +1017,14 @@ export class Notifier {
             ...row('القطاع', answer('sector')),
             ...row('المرحلة', answer('stage')),
             ...row('الوصف', answer('summary')),
-            ...row('الموقع الإلكتروني', answer('website'), true),
+            ...linkRow('الموقع الإلكتروني', answer('website')),
+            ...row('لديه تطبيق', answer('hasApp')),
+            ...linkRow('التطبيق على Google Play', answer('androidLink')),
+            ...linkRow('التطبيق على App Store', answer('iosLink')),
             ...row('يرغب ضمن البرنامج في', wants.join(' + ')),
             { label: 'ملف العرض', value: file ? 'مرفق: افتحه من الزر أدناه' : 'لم يُرفق ملف' },
-            crFile ? { label: 'السجل التجاري أو عقد التأسيس', value: crFile, ltr: true } : { label: 'السجل التجاري أو عقد التأسيس', value: 'لم يُرفق' },
+            crFile ? { label: 'السجل التجاري', value: crFile, ltr: true } : { label: 'السجل التجاري', value: 'لم يُرفق' },
+            articlesFile ? { label: 'عقد التأسيس', value: articlesFile, ltr: true } : { label: 'عقد التأسيس', value: 'لم يُرفق' },
           ],
         },
         {

@@ -18,11 +18,29 @@ export type ServiceField = {
   placeholder?: string;
 };
 
+/**
+ * M359 (owner, 2026-12-12): one priced choice of a paid service («Pitch Deck»: one language, or Arabic + English).
+ * The member picks it on the service page and pays THAT choice's price; the request, the receipt and the dashboard
+ * name it. `amount` / `memberAmount` absent = the action's own amounts — the choice an app build older than the
+ * options pays for, so its page and its charge never disagree.
+ */
+export type ServiceOption = {
+  key: string;
+  label: string;
+  /** What the price of this choice covers, one line under its name. */
+  note: string;
+  amount?: number;
+  memberAmount?: number | null;
+  /** What THIS account pays for the choice — filled at read time (toPublicService), never stored. */
+  price?: ServicePrice;
+  savingsSar?: number | null;
+};
+
 export type ServiceAction =
   /** Hands the request over to a WhatsApp number with a prefilled message plus the filled fields. */
   | { type: 'whatsapp'; phone: string; message: string; fields: ServiceField[] }
   /** Paid in-app through Paymob (real-world services only, CLAUDE.md rule 3): the member fills the fields, then pays the amount for their account (SAR). */
-  | { type: 'paymob'; message: string; fields: ServiceField[]; amount: number; memberAmount: number | null; currency: 'SAR' }
+  | { type: 'paymob'; message: string; fields: ServiceField[]; amount: number; memberAmount: number | null; currency: 'SAR'; /** M359: the heading above the choices, and the choices (first = the default). */ optionsTitle?: string; options?: ServiceOption[] }
   /** Opens a web page (registration form, service page) in the in-app browser. */
   | { type: 'link'; url: string; label: string }
   /** Opens a native in-app registration form (M16, server/src/forms). */
@@ -122,6 +140,21 @@ export const MOMENTUM_WHATSAPP = '+966537827771';
 const management = (message: string, fields: ServiceField[] = []): ServiceAction => ({ type: 'whatsapp', phone: MANAGEMENT_WHATSAPP, message, fields });
 const studio = (message: string, fields: ServiceField[] = []): ServiceAction => ({ type: 'whatsapp', phone: STUDIO_WHATSAPP, message, fields });
 const paid = (amount: number, memberAmount: number | null, message: string, fields: ServiceField[] = []): ServiceAction => ({ type: 'paymob', message, fields, amount, memberAmount, currency: 'SAR' });
+
+/** M359: the Pitch Deck choices as the seed writes them and as a stored block gains them (ensureServicesSeed). */
+const PITCH_DECK_OPTIONS: { optionsTitle: string; options: ServiceOption[] } = {
+  optionsTitle: 'لغة العرض',
+  options: [
+    { key: 'one', label: 'لغة واحدة', note: 'عرض تقديمي بلغة واحدة تختارها: العربية أو الإنجليزية.' },
+    {
+      key: 'two',
+      label: 'لغتان: العربية والإنجليزية',
+      note: 'نسختان من العرض بالعربية والإنجليزية، ويشمل السعر تدقيقًا لغويًّا احترافيًّا للنسختين.',
+      amount: 12000,
+      memberAmount: 6000,
+    },
+  ],
+};
 
 // Initial content from docs/PROJECT_BRIEF.md sections 4.1, 5 and 5.2. The dashboard edits it later.
 export const SERVICES_SEED: ServicesContent = {
@@ -254,10 +287,15 @@ export const SERVICES_SEED: ServicesContent = {
       priceLabel: '5,000 ريال',
       memberLabel: '2,500 ريال للأعضاء',
       access: 'everyone',
-      action: paid(5000, 2500, 'طلب خدمة تصميم Pitch Deck', [
-        { key: 'project', label: 'اسم المشروع' },
-        { key: 'stage', label: 'مرحلة المشروع', options: ['فكرة', 'نموذج أولي', 'مشروع قائم', 'توسّع'] },
-      ]),
+      // M359 (owner, 2026-12-12): two choices — one language at the price it always had, or Arabic + English with
+      // professional proofreading. The first choice carries no amounts: it IS the action's price (5,000 / 2,500).
+      action: {
+        ...paid(5000, 2500, 'طلب خدمة تصميم Pitch Deck', [
+          { key: 'project', label: 'اسم المشروع' },
+          { key: 'stage', label: 'مرحلة المشروع', options: ['فكرة', 'نموذج أولي', 'مشروع قائم', 'توسّع'] },
+        ]),
+        ...PITCH_DECK_OPTIONS,
+      },
       infoUrl: null,
       videoUrl: '',
       order: 4,
@@ -465,14 +503,34 @@ export const SERVICES_SEED: ServicesContent = {
   // v18 (owner, 2026-11-02): workshop price = plainly 290, list 990 struck with «دعم من النادي».
   // v21 (owner, 2026-12-03): the podcast studio opens to everyone (members keep the 50%) and opens on the podcast's
   // film; Momentum's page says it designed and built this app, and its button opens momentummix.com.
-  version: 21,
-  updatedAt: '2026-12-03T12:00:00.000Z',
+  // v22 (M359, 2026-12-12): Pitch Deck gains its two choices (one language / Arabic + English) — PATCHED into a stored
+  // block that has none (see ensureServicesSeed), never written over it.
+  version: 22,
+  updatedAt: '2026-12-12T12:00:00.000Z',
 };
+
+/** The seed versions whose stored block is patched in place: the owner's prices, links and films in it are kept. */
+const PATCHED_FROM = 21;
+
+/**
+ * M359: the stored Pitch Deck service gains the two choices — only while its action carries none, so choices the
+ * owner already priced (or a service he turned into something else) are never written over.
+ */
+function pitchDeckOptions(service: Service): Service {
+  if (service.key !== 'pitch-deck' || service.action.type !== 'paymob' || service.action.options) return service;
+  return { ...service, action: { ...service.action, ...PITCH_DECK_OPTIONS } };
+}
 
 /** Writes the seed when no services content exists yet, or when the stored seed is older than this one. */
 export async function ensureServicesSeed(kv: KV, options: { force?: boolean } = {}): Promise<boolean> {
   const existing = options.force ? null : await kv.get<ServicesContent>(SERVICES_CONTENT_KEY);
   if (existing && (existing.version ?? 0) >= SERVICES_SEED.version) return false;
+  // M359: a block the owner edits from the dashboard (prices, links, films) keeps everything it has; only the one
+  // change of each version is patched in.
+  if (existing && (existing.version ?? 0) >= PATCHED_FROM && Array.isArray(existing.services)) {
+    await kv.set(SERVICES_CONTENT_KEY, { ...existing, services: existing.services.map(pitchDeckOptions), version: SERVICES_SEED.version, updatedAt: SERVICES_SEED.updatedAt });
+    return true;
+  }
   await kv.set(SERVICES_CONTENT_KEY, SERVICES_SEED);
   return true;
 }
@@ -488,16 +546,48 @@ export function isActiveMember(me: Me | null): boolean {
 
 /** Locks member-only services for guests and accounts without an active membership; locked services lose their action. */
 /** The price this account pays for a Paymob service (member price with an active membership); null for other actions. */
-export function priceFor(service: Service, me: Me | null): ServicePrice | null {
+/**
+ * M359: with `optionKey`, the price of that choice of the service (null when the service has no such choice); without
+ * it, the action's own price — the first choice, and what an app build older than the choices pays.
+ */
+export function priceFor(service: Service, me: Me | null, optionKey?: string): ServicePrice | null {
   if (service.action.type !== 'paymob') return null;
-  const memberPrice = isActiveMember(me) && service.action.memberAmount !== null;
-  return { amount: memberPrice ? (service.action.memberAmount as number) : service.action.amount, currency: service.action.currency, memberPrice };
+  const amounts = amountsOf(service.action, optionKey);
+  if (!amounts) return null;
+  const memberPrice = isActiveMember(me) && amounts.memberAmount !== null;
+  return { amount: memberPrice ? (amounts.memberAmount as number) : amounts.amount, currency: service.action.currency, memberPrice };
 }
 
-/** M109b: what the annual membership saves on this service (the agenda's savingsSar, for services). */
-export function savingsOf(service: Service): number | null {
-  if (service.action.type !== 'paymob' || service.action.memberAmount === null) return null;
-  const saved = service.action.amount - service.action.memberAmount;
+type PaidAction = Extract<ServiceAction, { type: 'paymob' }>;
+
+/** The list and member amounts of one choice (its own, or the action's when it carries none); null = no such choice. */
+function amountsOf(action: PaidAction, optionKey?: string): { amount: number; memberAmount: number | null } | null {
+  if (optionKey === undefined) return { amount: action.amount, memberAmount: action.memberAmount };
+  const option = action.options?.find((entry) => entry.key === optionKey);
+  if (!option) return null;
+  return { amount: option.amount ?? action.amount, memberAmount: option.memberAmount === undefined ? action.memberAmount : option.memberAmount };
+}
+
+/** M359: the choices of a paid service with their own amounts filled in (a service without choices: an empty list). */
+export function pricedOptions(service: Service): (ServiceOption & { amount: number; memberAmount: number | null })[] {
+  const action = service.action;
+  if (action.type !== 'paymob') return [];
+  return (action.options ?? []).map((option) => ({ ...option, ...(amountsOf(action, option.key) as { amount: number; memberAmount: number | null }) }));
+}
+
+/** M359: the choice a payment is for — the one asked for, the first one when none was asked, null when the service has none. A key the service does not know answers `undefined`. */
+export function optionOf(service: Service, optionKey?: string): ServiceOption | null | undefined {
+  const options = service.action.type === 'paymob' ? (service.action.options ?? []) : [];
+  if (!options.length) return optionKey ? undefined : null;
+  return optionKey ? options.find((entry) => entry.key === optionKey) : options[0];
+}
+
+/** M109b: what the annual membership saves on this service (the agenda's savingsSar, for services); M359: or on one choice of it. */
+export function savingsOf(service: Service, optionKey?: string): number | null {
+  if (service.action.type !== 'paymob') return null;
+  const amounts = amountsOf(service.action, optionKey);
+  if (!amounts || amounts.memberAmount === null) return null;
+  const saved = amounts.amount - amounts.memberAmount;
   return saved > 0 ? saved : null;
 }
 
@@ -526,7 +616,19 @@ export function withFormVideos(content: ServicesContent, forms: readonly { key: 
 export function toPublicService(service: Service, me: Me | null): PublicService {
   const locked = service.access === 'member' && !isActiveMember(me);
   const { action, ...rest } = service;
-  return { ...rest, locked, action: locked ? null : action, price: locked ? null : priceFor(service, me), savingsSar: savingsOf(service) };
+  // M359: every choice of a paid service arrives with its amounts filled in and what THIS account pays for it.
+  const shown: ServiceAction =
+    action.type === 'paymob' && action.options?.length
+      ? {
+          ...action,
+          options: pricedOptions(service).map((option) => ({
+            ...option,
+            price: priceFor(service, me, option.key) as ServicePrice,
+            savingsSar: savingsOf(service, option.key),
+          })),
+        }
+      : action;
+  return { ...rest, locked, action: locked ? null : shown, price: locked ? null : priceFor(service, me), savingsSar: savingsOf(service) };
 }
 
 export function lockedTextFor(content: ServicesContent, me: Me | null): string {

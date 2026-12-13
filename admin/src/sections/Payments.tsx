@@ -109,6 +109,9 @@ function appFailure(reason: string | null): string | null {
 const appSource = (row: AppPayment) => (row.provider === 'mock' ? 'تجريبي' : row.provider === 'hub' ? 'من الموقع' : null);
 
 /** Services paid inside the app. The status comes only from the server's verified gateway callback. */
+/** M359: the priced choice the member picked on the service page (Pitch Deck: one language, or Arabic + English). */
+const optionOf = (row: AppPayment): string | null => row.answers?.find((answer) => answer.key === 'option')?.value.trim() || null;
+
 function AppPayments() {
   const [status, setStatus] = useState<AppStatus>('all');
   const [page, setPage] = useState(1);
@@ -145,7 +148,7 @@ function AppPayments() {
                 rowKey={(row) => row.id}
                 columns={[
                   { key: 'who', label: 'العضو', cell: (row) => <Who id={row.contactId} name={row.name || row.email} /> },
-                  { key: 'service', label: 'الخدمة', cell: (row) => <span className="pay-time">{row.serviceTitle}{row.memberPrice ? <span className="pay-note">بسعر الأعضاء</span> : null}</span> },
+                  { key: 'service', label: 'الخدمة', cell: (row) => <span className="pay-time">{row.serviceTitle}{optionOf(row) ? <span className="pay-note">{optionOf(row)}</span> : null}{row.memberPrice ? <span className="pay-note">بسعر الأعضاء</span> : null}</span> },
                   { key: 'amount', label: 'المبلغ', num: true, cell: (row) => <strong>{formatMoney(row.amount, row.currency)}</strong> },
                   {
                     key: 'status',

@@ -36,6 +36,8 @@ const TIPS: TipDef[] = [
   {
     key: 'deal',
     route: '/services',
+    // M359 (owner, 2026-12-12): the month's code is for non-members only — a member is never told it is on for him.
+    only: 'guest',
     needs: ['deal', 'percent'],
     ar: {
       member: { title: '{name}، كود {deal} مفعّل لك', body: 'جهّزت لك خصم {percent}% هذا الشهر — يُطبَّق تلقائيًا على الورش والخدمات داخل التطبيق دون أن تكتب شيئًا. استفد منه قبل نهاية الشهر، وأنا هنا إن احترت بين الخيارات.' },

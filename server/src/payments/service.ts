@@ -4,7 +4,7 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { RequestError } from '../auth/guard.js';
 import type { Me } from '../auth/service.js';
-import { priceFor, toPublicService, type ServicesContent } from '../content/services.js';
+import { isActiveMember, optionOf, priceFor, toPublicService, type ServicesContent } from '../content/services.js';
 import type { AppliedDiscount, DiscountsService } from '../discounts/service.js';
 import type { HubPayment } from '../hub/types.js';
 import type { Notifier, PaymentLike } from '../mail/notify.js';
@@ -40,6 +40,8 @@ const FIRST_INVOICE_NO = 10001;
 const KEEP_DAYS = 400;
 
 export type PaymentStatus = 'created' | 'paid' | 'failed';
+/** M359: the request row that names the priced choice of a service. */
+export const OPTION_ANSWER_KEY = 'option';
 type Answer = { key: string; label: string; value: string };
 
 export type Payment = {
@@ -53,6 +55,8 @@ export type Payment = {
   /** M265: the same title in English, kept only when the customer's app was in English — the push and the return page speak his language; the dashboard, the mails and the invoice rows keep `serviceTitle`. */
   serviceTitleEn?: string | null;
   answers: Answer[];
+  /** M359: the priced choice of the service this payment is for (Pitch Deck: `one` / `two`); a service without choices has none. */
+  optionKey?: string | null;
   amount: number;
   amountCents: number;
   currency: string;
@@ -89,6 +93,7 @@ export type PublicPayment = Pick<
   | 'serviceTitleEn'
   | 'lang'
   | 'answers'
+  | 'optionKey'
   | 'amount'
   | 'currency'
   | 'memberPrice'
@@ -180,6 +185,7 @@ export class PaymentsService {
       serviceTitleEn: payment.serviceTitleEn ?? null,
       lang: payment.lang ?? null,
       answers: payment.answers,
+      optionKey: payment.optionKey ?? null,
       amount: payment.amount,
       currency: payment.currency,
       memberPrice: payment.memberPrice,
@@ -240,7 +246,7 @@ export class PaymentsService {
    */
   private async createFreePayment(
     customer: { contactId: number; name: string; email: string; phone: string },
-    input: { key: string; title: string; titleEn?: string; answers: Answer[]; currency: string; memberPrice: boolean; discount: AppliedDiscount; lang?: AppLang },
+    input: { key: string; title: string; titleEn?: string; answers: Answer[]; optionKey?: string | null; currency: string; memberPrice: boolean; discount: AppliedDiscount; lang?: AppLang },
     now: number,
   ): Promise<Payment> {
     const id = randomUUID();
@@ -255,6 +261,7 @@ export class PaymentsService {
       serviceTitle: input.title,
       serviceTitleEn: input.titleEn ?? null,
       answers: [...input.answers, PaymentsService.discountAnswer(input.discount)],
+      optionKey: input.optionKey ?? null,
       amount: 0,
       amountCents: 0,
       currency: input.currency,
@@ -310,7 +317,7 @@ export class PaymentsService {
   /** Shared core: creates the gateway intention and records the payment as created (rule 5: only the webhook pays it). */
   private async createPayment(
     customer: { contactId: number; name: string; email: string; phone: string },
-    input: { key: string; title: string; titleEn?: string; answers: Answer[]; amount: number; currency: string; memberPrice: boolean; discount?: AppliedDiscount; validHours?: number; lang?: AppLang },
+    input: { key: string; title: string; titleEn?: string; answers: Answer[]; optionKey?: string | null; amount: number; currency: string; memberPrice: boolean; discount?: AppliedDiscount; validHours?: number; lang?: AppLang },
     now: number,
   ): Promise<Payment> {
     const id = randomUUID();
@@ -340,6 +347,7 @@ export class PaymentsService {
       serviceTitle: input.title,
       serviceTitleEn: input.titleEn ?? null,
       answers: input.discount ? [...input.answers, PaymentsService.discountAnswer(input.discount)] : input.answers,
+      optionKey: input.optionKey ?? null,
       amount: input.amount,
       amountCents: input.amount * 100,
       currency: input.currency,
@@ -369,23 +377,36 @@ export class PaymentsService {
     return payment;
   }
 
-  /** Creates the gateway intention for a paid service and records the payment as created. */
-  async start(me: Me, serviceKey: string, rawAnswers: Record<string, string>, content: ServicesContent, discountCode?: string, lang: AppLang = 'ar', now = Date.now(), titleEn?: string): Promise<PublicPayment> {
+  /**
+   * Creates the gateway intention for a paid service and records the payment as created.
+   * M359: `optionKey` = the priced choice the member picked on the service page (Pitch Deck: one language, or Arabic +
+   * English). The amount is that choice's, read here from the content — never an amount the app sent. An app build
+   * older than the choices sends none and pays the first choice, the price its own page shows.
+   */
+  async start(me: Me, serviceKey: string, rawAnswers: Record<string, string>, content: ServicesContent, discountCode?: string, lang: AppLang = 'ar', now = Date.now(), titleEn?: string, optionKey?: string): Promise<PublicPayment> {
     const service = content.services.find((entry) => entry.key === serviceKey);
     if (!service) throw new RequestError('not_found', 'الخدمة غير موجودة', 404);
     if (toPublicService(service, me).locked || service.action.type !== 'paymob') {
       throw new RequestError('not_payable', 'هذه الخدمة لا تُدفع من داخل التطبيق', 403);
     }
-    const price = priceFor(service, me);
+    const option = optionOf(service, optionKey);
+    if (option === undefined) throw new RequestError('invalid', 'اختر أحد خيارات الخدمة قبل الدفع', 400);
+    const price = priceFor(service, me, option?.key);
     if (!price) throw new RequestError('not_payable', 'هذه الخدمة لا تُدفع من داخل التطبيق', 403);
     // Every field of a paid service is required: the management mail and the retry screen depend on the answers.
     const missing = service.action.fields.find((field) => !(rawAnswers[field.key] ?? '').trim());
     if (missing) throw new RequestError('invalid', `أكمل تفاصيل الطلب قبل الدفع: ${missing.label}`, 400);
-    const answers = service.action.fields.map((field) => ({ key: field.key, label: field.label, value: (rawAnswers[field.key] ?? '').trim().slice(0, 300) }));
+    const filled = service.action.fields.map((field) => ({ key: field.key, label: field.label, value: (rawAnswers[field.key] ?? '').trim().slice(0, 300) }));
+    // M359: the choice leads the request's rows, so the management mail, the invoice, the retry screen and the dashboard name it.
+    const answers = option ? [{ key: OPTION_ANSWER_KEY, label: service.action.optionsTitle?.trim() || 'الخيار', value: option.label }, ...filled] : filled;
     const customer = { contactId: me.id, name: me.name, email: me.contactEmail || me.email, phone: me.phone };
     // M107: a discount code shrinks the amount; a 100% code confirms with no gateway.
-    const discount = discountCode && this.deps.discounts ? await this.deps.discounts.apply(discountCode, price.amount, now) : undefined;
-    const base = { key: service.key, title: service.title, ...(lang === 'en' && titleEn ? { titleEn } : {}), answers, currency: price.currency, memberPrice: price.memberPrice, lang };
+    // M359 (owner, 2026-12-12): codes are for non-members only — a member pays his member price and nothing stacks
+    // on it. The month's code a bundle sends on its own is left out for him; any other code is refused with a sentence.
+    const member = isActiveMember(me);
+    const code = this.deps.discounts ? await this.deps.discounts.codeFor(discountCode, member, now) : undefined;
+    const discount = code && this.deps.discounts ? await this.deps.discounts.apply(code, price.amount, now, member) : undefined;
+    const base = { key: service.key, title: service.title, ...(lang === 'en' && titleEn ? { titleEn } : {}), answers, optionKey: option?.key ?? null, currency: price.currency, memberPrice: price.memberPrice, lang };
     const payment =
       discount && discount.amountAfter === 0
         ? await this.createFreePayment(customer, { ...base, discount }, now)

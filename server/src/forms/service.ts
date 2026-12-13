@@ -7,7 +7,7 @@ import type { Notifier } from '../mail/notify.js';
 import { formStatus, fromForm, type RequestStatus } from '../requests/model.js';
 import type { MemberNotices } from '../requests/notices.js';
 import type { KV } from '../store.js';
-import { getFormsContent, type FormDef, type FormFieldDef } from './content.js';
+import { getFormsContent, isNoneAnswer, NONE_ANSWER, type FormDef, type FormFieldDef } from './content.js';
 import { formFileKeyOf, type FormFiles } from './files.js';
 
 /**
@@ -21,6 +21,8 @@ const MAX_SUBMISSIONS = 3000;
 const MAX_TEXT = 300;
 const MAX_LONG_TEXT = 2000;
 export const AGREED = '1';
+/** M360: what a link answer looks like — no spaces and a dot inside («example.com», «https://play.google.com/…»). */
+const LINK_SHAPE = /^[^\s.]+(\.[^\s.]+)+$/u;
 
 export type FormAnswer = { key: string; label: string; value: string };
 
@@ -58,6 +60,12 @@ export function mySubmission(entry: FormSubmission): MySubmission {
 /** What one field accepts; selects accept the choice in either language (the app sends what it shows). */
 function fieldProblem(field: FormFieldDef, raw: string, optionsOf: (field: FormFieldDef) => Set<string>): string | null {
   const value = raw.trim();
+  // M360: a link field that takes «لا يوجد» says so when it is left empty or holds neither.
+  if (field.orNone && field.type === 'text') {
+    if (!value) return field.required ? `اكتب «${field.label}»، أو اكتب «${NONE_ANSWER}»` : null;
+    if (isNoneAnswer(value)) return null;
+    return value.length <= MAX_TEXT && LINK_SHAPE.test(value) ? null : `اكتب «${field.label}» كاملًا، أو اكتب «${NONE_ANSWER}»`;
+  }
   // M324: a required attachment asks for the upload, not for typing.
   if (!value) return field.required ? (field.type === 'file' ? `ارفع «${field.label}» أولًا من زر الإرفاق` : `اكتب «${field.label}» أولًا`) : null;
   if (field.type === 'agree') return value === AGREED ? null : `وافق على «${field.label}» أولًا`;
@@ -122,11 +130,28 @@ export class FormsService {
       const twin = english.forms.find((entry) => entry.key === form.key)?.fields.find((entry) => entry.key === field.key);
       return new Set([...(field.options ?? []), ...(twin?.options ?? [])]);
     };
+    // M360: a field tied to another answer (`showIf`) is in the form only while that answer says so. One that is out
+    // is neither asked nor kept — an app that does not know the rule still shows it, and may send it ticked or filled.
+    const twinForm = english.forms.find((entry) => entry.key === form.key);
+    const inForm = (field: FormFieldDef): boolean => {
+      const rule = field.showIf;
+      const other = rule ? form.fields.find((entry) => entry.key === rule.key) : undefined;
+      // A rule whose question the owner removed asks nothing: the field stays.
+      if (!rule || !other) return true;
+      const answer = (raw[other.key] ?? '').trim();
+      if (rule.none) return isNoneAnswer(answer);
+      if (rule.option === undefined) return true;
+      const twin = twinForm?.fields.find((entry) => entry.key === other.key);
+      return answer !== '' && [other.options?.[rule.option], twin?.options?.[rule.option]].includes(answer);
+    };
+    const out = new Set(form.fields.filter((field) => !inForm(field)).map((field) => field.key));
     for (const field of form.fields) {
+      if (out.has(field.key)) continue;
       // M324: a required attachment is asked for only where attachments can be stored at all (production and test
       // both can); a server without the store keeps taking the form, as its own message below says.
       if (field.type === 'file' && !this.files && !(raw[field.key] ?? '').trim()) continue;
-      const problem = fieldProblem(field, raw[field.key] ?? '', optionsOf);
+      const asked = field.requiredIfShown && !field.required ? { ...field, required: true } : field;
+      const problem = fieldProblem(asked, raw[field.key] ?? '', optionsOf);
       // M253: the refusal names its field, so the app paints that field red and goes to it.
       if (problem) throw new RequestError('invalid_field', problem, 400, { field: field.key });
     }
@@ -134,19 +159,24 @@ export class FormsService {
     const fileLinks = new Map<string, string>();
     for (const field of form.fields) {
       const value = (raw[field.key] ?? '').trim();
-      if (field.type !== 'file' || !value) continue;
+      if (field.type !== 'file' || !value || out.has(field.key)) continue;
       if (!this.files) throw new RequestError('uploads_unavailable', 'رفع الملفات غير متاح حاليًا، أرسل الطلب بدون الملف وستطلبه منك الإدارة', 503);
       await this.files.check(value, field.label);
       fileLinks.set(field.key, this.files.linkFor(formFileKeyOf(value) ?? ''));
     }
 
-    const answers: FormAnswer[] = form.fields.map((field) => ({
-      key: field.key,
-      label: field.label,
-      // M268: an OPTIONAL tick box left empty reads «لا» — it used to be recorded «نعم» whatever the member did
-      // (every tick box was required until now, so the value was always true).
-      value: field.type === 'agree' ? ((raw[field.key] ?? '').trim() === AGREED ? 'نعم' : 'لا') : (fileLinks.get(field.key) ?? (raw[field.key] ?? '').trim()),
-    }));
+    const answers: FormAnswer[] = form.fields.map((field) => {
+      // M360: a field out of the form answers nothing («لا» for a tick box), and «لا يوجد» is kept in one spelling.
+      const sent = out.has(field.key) ? '' : (raw[field.key] ?? '').trim();
+      const typed = field.orNone && isNoneAnswer(sent) ? NONE_ANSWER : sent;
+      return {
+        key: field.key,
+        label: field.label,
+        // M268: an OPTIONAL tick box left empty reads «لا» — it used to be recorded «نعم» whatever the member did
+        // (every tick box was required until now, so the value was always true).
+        value: field.type === 'agree' ? (sent === AGREED ? 'نعم' : 'لا') : (fileLinks.get(field.key) ?? typed),
+      };
+    });
     const byPrefill = (wanted: FormFieldDef['prefill']): string => {
       const field = form.fields.find((entry) => entry.prefill === wanted);
       return field ? (raw[field.key] ?? '').trim() : '';

@@ -3,7 +3,7 @@ import { getGoldenContent } from '../content/golden.js';
 import { getHomeContent, type PortalKey } from '../content/home.js';
 import { getHqContent } from '../content/hq.js';
 import { getMembershipContent } from '../content/membership.js';
-import { getServicesContent } from '../content/services.js';
+import { getServicesContent, pricedOptions, type Service } from '../content/services.js';
 import type { AppLang } from '../lang.js';
 import { PartnersService } from '../partners/service.js';
 import type { NewsService } from '../news/service.js';
@@ -78,6 +78,10 @@ function inEnglish(found: ResolvedContext): ResolvedContext {
 }
 
 const clip = (value: string, max: number): string => value.replace(/[ \t]+/g, ' ').trim().slice(0, max);
+const sar = (amount: number): string => `${new Intl.NumberFormat('en-US').format(amount)} ريال`;
+/** M359: the priced choices of a service (Pitch Deck: one language, or Arabic + English), so the adviser quotes each one right. */
+const optionLines = (service: Service): string[] =>
+  pricedOptions(service).map((option) => `خيار «${option.label}»: ${sar(option.amount)}${option.memberAmount !== null ? `، ولأعضاء العضوية السنوية ${sar(option.memberAmount)}` : ''}. ${option.note}`);
 const lines = (rows: (string | null | undefined | false)[]): string => rows.filter((row): row is string => Boolean(row)).join('\n');
 
 type Deps = { projects: ProjectsService; news: NewsService; kv: KV; posts?: PostsService; videos?: VideosService; markets?: MarketsService; ratingOf?: (projectId: number) => RatingSummary };
@@ -137,7 +141,7 @@ export class ContextResolver {
         // Owner (2026-11-02): a WhatsApp-handled service carries its request number, so the brain can
         // hand it over when the member asks to order (e.g. Momentum's own number).
         const phone = service.action.type === 'whatsapp' ? service.action.phone : null;
-        const text = lines([`خدمة: ${service.title}`, service.summary, service.detail, service.priceLabel && `السعر: ${service.priceLabel}`, service.memberLabel && `للأعضاء: ${service.memberLabel}`, service.access === 'member' && 'الخدمة للأعضاء المشتركين.', phone && `للطلب عبر واتساب: ${phone}`]);
+        const text = lines([`خدمة: ${service.title}`, service.summary, service.detail, service.priceLabel && `السعر: ${service.priceLabel}`, service.memberLabel && `للأعضاء: ${service.memberLabel}`, ...optionLines(service), service.access === 'member' && 'الخدمة للأعضاء المشتركين.', phone && `للطلب عبر واتساب: ${phone}`]);
         return { url: service.infoUrl ?? '', title: `خدمة ${service.title} — ${APP}`, focus: focus(service.title, text) };
       }
       case 'post': {

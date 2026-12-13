@@ -41,7 +41,8 @@ function MonthlyCode() {
     <div className="card" style={{ marginBottom: 16 }}>
       <h3 style={{ marginTop: 0 }}>الكود الشهري التلقائي</h3>
       <p className="muted">
-        يظهر مفعّلًا تلقائيًا على كل شاشة فيها سعر (الورش والخدمات والفعاليات) ويتغير اسمه أول كل شهر.
+        يظهر مفعّلًا تلقائيًا لغير الأعضاء فقط على كل شاشة فيها سعر (الورش والخدمات والفعاليات) ويتغير اسمه أول كل شهر.
+        صاحب العضوية السنوية يدفع سعر الأعضاء كما هو، ولا يُضاف له هذا الخصم.
         كود هذا الشهر: <bdi dir="ltr" className="num">{state.data?.active?.code ?? '—'}</bdi>
       </p>
       <div className="row-actions">
@@ -131,6 +132,8 @@ export function Discounts() {
         كل نشاط له سعر معلن، ومن تريده أن يحضر بدون دفع أعطه كود خصم 100%. الكود يعمل في حجز الفعاليات ودفع الخدمات داخل التطبيق،
         ويُحتسب الاستخدام فقط عند تأكيد الحجز أو نجاح الدفع.
       </p>
+      {/* M359 (owner, 2026-12-12: «امنعها عن الأعضاء»): no code is accepted from an annual member. */}
+      <p className="muted">الأكواد لغير الأعضاء فقط: صاحب العضوية السنوية يدفع سعر الأعضاء، ولا يُقبل منه أي كود ولو كان 100%.</p>
       <MonthlyCode />
       <div className="row-actions" style={{ marginBottom: 12 }}>
         <button type="button" onClick={() => setEditor({ row: null, input: { ...EMPTY } })}>+ كود جديد</button>

@@ -17,7 +17,41 @@ export type FormField = {
   url?: string | null;
   latin?: boolean;
   prefill?: 'firstName' | 'lastName' | 'phone' | 'email';
+  /** M360: a link field that also takes «لا يوجد» — drawn with a «لا يوجد» button; an older server sends none. */
+  orNone?: boolean;
+  /**
+   * M360: in the form only while another answer says so — `option`: that select holds its choice at this index;
+   * `none`: that field was answered «لا يوجد». The server applies the same rule and keeps nothing of a hidden field.
+   */
+  showIf?: { key: string; option?: number; none?: boolean };
+  /** M360: required whenever it is shown (`required` stays false for the apps that do not know `showIf`). */
+  requiredIfShown?: boolean;
 };
+
+/** M360: what a «لا يوجد» answer sends, in both languages (server/src/forms/content.ts NONE_ANSWER). */
+export const NONE_ANSWER = 'لا يوجد';
+const NONE_WORDS = new Set(['لا يوجد', 'لايوجد', 'none', 'n/a', 'not available']);
+
+/** M360: the member tapped «لا يوجد», or typed the words himself. */
+export function isNoneAnswer(value: string): boolean {
+  return NONE_WORDS.has(value.trim().toLowerCase());
+}
+
+/** M360: whether a field is in the form for these answers (see `showIf`). A rule whose question is gone asks nothing. */
+export function fieldShown(field: FormField, fields: FormField[], answers: Record<string, string>): boolean {
+  const rule = field.showIf;
+  const other = rule ? fields.find((entry) => entry.key === rule.key) : undefined;
+  if (!rule || !other) return true;
+  const answer = (answers[other.key] ?? '').trim();
+  if (rule.none) return isNoneAnswer(answer);
+  if (rule.option === undefined) return true;
+  return answer !== '' && answer === other.options?.[rule.option];
+}
+
+/** M360: what a link answer looks like — no spaces and a dot inside (the server's own check). */
+export function looksLikeLink(value: string): boolean {
+  return /^[^\s.]+(\.[^\s.]+)+$/u.test(value.trim());
+}
 export type FormDef = {
   key: string;
   title: string;

@@ -67,6 +67,9 @@ const PARTNER_ANSWERS = {
   stage: 'بدأت بتحقيق دخل',
   sector: 'التجارة والتجزئة',
   summary: 'منصة تجارة متخصصة تبحث عن شركاء.',
+  // M360: the website (a link or «لا يوجد») and the app question are required.
+  website: 'https://example.com',
+  hasApp: 'لا',
 
   ownership: '1',
   nda: '1',
@@ -147,20 +150,25 @@ test('an account registers in شركاء النجاح: validated, stored, mailed
   assert.equal(noRegister.statusCode, 400);
   assert.match(noRegister.json().error.message as string, /السجل التجاري/);
   const crFile = await deck(memberToken);
+  // M360: the articles of association are a required attachment of their own.
+  const noArticles = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile } }, memberToken);
+  assert.equal(noArticles.statusCode, 400);
+  assert.match(noArticles.json().error.message as string, /عقد التأسيس/);
+  const articlesFile = await deck(memberToken);
 
   // Required fields are refused one by one, in the server's own words.
-  const missing = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, company: ' ' } }, memberToken);
+  const missing = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, articlesFile, company: ' ' } }, memberToken);
   assert.equal(missing.statusCode, 400);
   assert.equal(missing.json().error.code, 'invalid_field');
 
-  const badChoice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, stage: 'مرحلة من عندي' } }, memberToken);
+  const badChoice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, articlesFile, stage: 'مرحلة من عندي' } }, memberToken);
   assert.equal(badChoice.statusCode, 400);
 
-  const notAgreed = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, nda: '' } }, memberToken);
+  const notAgreed = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, articlesFile, nda: '' } }, memberToken);
   assert.equal(notAgreed.statusCode, 400);
   assert.match(notAgreed.json().error.message as string, /وافق/);
 
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile } }, memberToken);
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile, crFile, articlesFile } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
   assert.equal(sent.json().submission.formKey, 'success-partners');
 
@@ -173,14 +181,14 @@ test('an account registers in شركاء النجاح: validated, stored, mailed
   assert.deepEqual(mail.to, ['admin@vcmem.com']);
 
   // M338: a second request before the management answered is refused, and the management is not mailed again.
-  const twice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken) } }, memberToken);
+  const twice = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), articlesFile: await deck(memberToken) } }, memberToken);
   assert.deepEqual([twice.statusCode, twice.json().error.code], [409, 'already_registered']);
   assert.equal(mailer.sent.slice(mailCount).filter((entry) => /شريك نجاح جديد/.test(entry.subject)).length, 1);
 });
 
 test('the English app may send the English choice of a select', async () => {
   await answered();
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), stage: 'Started generating revenue', company: 'شركة اللغة' } }, memberToken);
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), articlesFile: await deck(memberToken), stage: 'Started generating revenue', company: 'شركة اللغة' } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
 });
 
@@ -238,7 +246,7 @@ test('the notification recipients: env fallback, dashboard list, validation, res
   // The very next notification mail goes to the dashboard's list, not the variable's.
   await answered();
   const mailCount = mailer.sent.length;
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), company: 'شركة القائمة' } }, memberToken);
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), articlesFile: await deck(memberToken), company: 'شركة القائمة' } }, memberToken);
   assert.equal(sent.statusCode, 201);
   const teamMail = () => mailer.sent.filter((entry) => /شريك نجاح جديد/.test(entry.subject)).at(-1)!;
   assert.equal(mailer.sent.slice(mailCount).filter((entry) => /شريك نجاح جديد/.test(entry.subject)).length, 1);
@@ -249,7 +257,7 @@ test('the notification recipients: env fallback, dashboard list, validation, res
   assert.equal(reset.json().settings.source, 'env');
 
   await answered();
-  await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), company: 'شركة الرجوع' } }, memberToken);
+  await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), articlesFile: await deck(memberToken), company: 'شركة الرجوع' } }, memberToken);
   assert.deepEqual(teamMail().to, ['admin@vcmem.com']);
 });
 
@@ -268,7 +276,7 @@ test('m268: the website and app choices are optional and recorded as the member 
   }
 
   await answered();
-  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), company: 'شركة الاختيارات', wantWebsite: '1' } }, memberToken);
+  const sent = await send('POST', '/api/forms/success-partners', { answers: { ...PARTNER_ANSWERS, deckFile: await deck(memberToken), crFile: await deck(memberToken), articlesFile: await deck(memberToken), company: 'شركة الاختيارات', website: 'لا يوجد', wantWebsite: '1' } }, memberToken);
   assert.equal(sent.statusCode, 201, sent.body);
   const listed = await get('/api/admin/forms', adminToken);
   const mine = (listed.json().submissions as { id: string; answers: { key: string; value: string }[] }[]).find((entry) => entry.id === sent.json().submission.id);

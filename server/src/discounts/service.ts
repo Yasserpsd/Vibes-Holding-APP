@@ -8,6 +8,9 @@ import type { KV } from '../store.js';
  * code confirms without the gateway — that is how «بدون رسوم» attendance works now (owner,
  * 2026-10-20: every activity has a price; whoever should attend without paying gets a 100% code).
  * A use is recorded only when the booking is confirmed (paid, or free by the code).
+ * M359 (owner, 2026-12-12: «امنعها عن الأعضاء», told that the 100% attendance codes are among them): every code is
+ * for NON-members — an account with an active annual membership pays its member price and no code is accepted from
+ * it, the month's automatic one, a hand-made one and a 100% one alike (`check` with `member`).
  */
 export const DISCOUNT_CODES_KEY = 'discounts:codes';
 export const DISCOUNT_USES_KEY = 'discounts:uses';
@@ -50,9 +53,12 @@ export type AdminDiscountCode = DiscountCode & { used: number };
  * Riyadh month — NOVDEAL in November, DECDEAL in December. Priced screens show it already applied,
  * so the member feels the saving without typing anything. The owner sets the percent (or turns it
  * off) from the dashboard; it has no usage cap and lives only inside its month.
+ * M359 (owner, 2026-12-12): like every code it is for NON-members only — see `activeMonthlyFor` and `codeFor`.
  */
 export type MonthlyDiscountSettings = { enabled: boolean; percent: number; suffix: string };
 export const MONTHLY_DEFAULTS: MonthlyDiscountSettings = { enabled: true, percent: 10, suffix: 'DEAL' };
+/** M359: what an annual member reads when any code is tried on his member price. */
+export const MEMBERS_NO_CODES_TEXT = 'أكواد الخصم خاصة بغير الأعضاء، وعضويتك السنوية تمنحك سعر الأعضاء مباشرة.';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 /** The Riyadh month's code (`NOVDEAL`) and its last day. */
@@ -188,10 +194,38 @@ export class DiscountsService {
     return { ...monthlyCode(settings.suffix, now), percent: settings.percent };
   }
 
-  /** The code when it is usable right now; a clear Arabic error otherwise. */
-  async check(raw: string, now = Date.now()): Promise<DiscountCode> {
+  /**
+   * M359 (owner, 2026-12-12: «ألغي أي خصم تاني للأعضاء… خليه فقط خاص بغير الأعضاء»): the monthly deal belongs to
+   * non-members only — an annual member already pays the member price and nothing stacks on it. What the priced
+   * screens of THIS viewer show: null for a member, so every app build stops drawing the badge for him.
+   */
+  async activeMonthlyFor(member: boolean, now = Date.now()): Promise<ActiveMonthlyDiscount | null> {
+    return member ? null : this.activeMonthly(now);
+  }
+
+  /** Whether this text is the month's automatic code (never a code the owner made by hand). */
+  async isMonthly(raw: string, now = Date.now()): Promise<boolean> {
+    const monthly = await this.activeMonthly(now);
+    return Boolean(monthly && monthly.code === normalizeCode(raw));
+  }
+
+  /**
+   * M359: the code a payment goes on with for this viewer. An app bundle that still sends the month's code for a
+   * member (a build older than the rule, or one whose screen was opened before the membership) pays the member price
+   * with no error: that code is simply left out, because the member never typed it. Any other code stays in hand and
+   * `apply` refuses it for a member with the sentence he reads.
+   */
+  async codeFor(raw: string | undefined, member: boolean, now = Date.now()): Promise<string | undefined> {
+    if (!raw || !raw.trim()) return undefined;
+    return member && (await this.isMonthly(raw, now)) ? undefined : raw;
+  }
+
+  /** The code when it is usable right now; a clear Arabic error otherwise. `member` = the viewer holds an active annual membership (M359). */
+  async check(raw: string, now = Date.now(), member = false): Promise<DiscountCode> {
     const key = normalizeCode(raw);
     if (!key) throw new RequestError('invalid', 'اكتب كود الخصم');
+    // M359: no code is accepted from an annual member — his member price is the only reduction.
+    if (member) throw new RequestError('members_excluded', MEMBERS_NO_CODES_TEXT, 409);
     const monthly = await this.activeMonthly(now);
     if (monthly && monthly.code === key) {
       const stamp = new Date(now).toISOString();
@@ -208,8 +242,8 @@ export class DiscountsService {
   }
 
   /** Validates the code against an amount; what the member sees before paying. */
-  async apply(raw: string, amount: number, now = Date.now()): Promise<AppliedDiscount> {
-    const row = await this.check(raw, now);
+  async apply(raw: string, amount: number, now = Date.now(), member = false): Promise<AppliedDiscount> {
+    const row = await this.check(raw, now, member);
     return { code: row.code, percent: row.percent, amountBefore: amount, amountAfter: discountedAmount(amount, row.percent) };
   }
 

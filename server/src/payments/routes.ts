@@ -21,6 +21,8 @@ const startSchema = z.object({
   answers: z.record(z.string().max(40), z.string().trim().max(300)).default({}),
   /** M107: an optional discount code; a 100% code confirms the order with no checkout. */
   discountCode: z.string().trim().max(30).optional(),
+  /** M359: the priced choice of the service (Pitch Deck: `one` / `two`); absent = the first one. */
+  option: z.string().trim().min(1).max(40).optional(),
 });
 const idSchema = z.object({ id: z.string().uuid('رقم العملية غير صالح') });
 const statusSchema = z.object({ status: z.enum(['created', 'paid', 'failed']).optional() });
@@ -101,7 +103,7 @@ export const paymentsRoutes: FastifyPluginAsync<PaymentsRoutesOptions> = async (
       // M265: an English customer's payment also keeps the service's English title (push, return page).
       const lang = langOf(request);
       const titleEn = lang === 'en' ? (await getServicesContent(kv, 'en')).services.find((item) => item.key === body.serviceKey)?.title : undefined;
-      return { payment: await service.start(me, body.serviceKey, body.answers, await getServicesContent(kv), body.discountCode, lang, Date.now(), titleEn) };
+      return { payment: await service.start(me, body.serviceKey, body.answers, await getServicesContent(kv), body.discountCode, lang, Date.now(), titleEn, body.option) };
     }),
   );
 

@@ -60,9 +60,13 @@ export const FORMS_EN: Translation<FormsContent> = {
         },
         { key: 'summary', label: 'A brief description of the company, the idea or the proposed partnership' },
         { key: 'deckFile', label: 'Pitch deck or feasibility summary: PDF, PowerPoint, Word or an image' },
-        { key: 'crFile', label: 'Commercial registration or articles of association: PDF or an image' },
-        { key: 'website', label: "Your company's or venture's website (optional)" },
+        { key: 'crFile', label: 'Commercial registration: PDF or an image' },
+        { key: 'articlesFile', label: 'Articles of association: PDF or an image' },
+        { key: 'website', label: "Your company's or venture's website", placeholder: 'The link, or write “None”' },
         { key: 'wantWebsite', label: 'I would like an introductory website built for my venture within the programme, and I understand that the offered percentage will be negotiated and will go above 10% (optional).' },
+        { key: 'hasApp', label: 'Does your venture have an app?', options: ['Yes', 'No'] },
+        { key: 'androidLink', label: 'Your app on Google Play', placeholder: 'The link, or write “None”' },
+        { key: 'iosLink', label: 'Your app on the App Store', placeholder: 'The link, or write “None”' },
         {
           key: 'wantApp',
           label:

@@ -3,7 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type Ref, type RefObject } from 'react';
 import { Pressable, Text, View, type ScrollView } from 'react-native';
 
-import { AGREED, useFormDef, useMyFormSubmissions, useSubmitForm, type FormDef, type FormField as FormFieldDef } from '@/api/forms';
+import { AGREED, fieldShown, isNoneAnswer, looksLikeLink, NONE_ANSWER, useFormDef, useMyFormSubmissions, useSubmitForm, type FormDef, type FormField as FormFieldDef } from '@/api/forms';
 import type { Me } from '@/api/auth';
 import { receiptHref } from '@/api/requests';
 import { useAuth } from '@/auth/AuthProvider';
@@ -186,6 +186,11 @@ function fromAbroad(phone: string): boolean {
   return !(digits.startsWith('966') || /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits));
 }
 
+/** M360: a question shown only on another answer is asked for whenever it is on the sheet (`requiredIfShown`). */
+function isRequired(field: FormFieldDef): boolean {
+  return field.required || Boolean(field.requiredIfShown);
+}
+
 /** The anchor of the step header: «التالي» brings the screen back to it. */
 const STEP_TOP = '__step-top';
 
@@ -221,7 +226,10 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
   useEffect(() => flushDraft, [flushDraft]);
 
   const allKeys = form.fields.map((field) => field.key);
-  const shown = steps ? (steps[step]?.fields ?? form.fields) : form.fields;
+  // M360: a question tied to another answer (the store links, the «build it for me» ticks) is on the sheet only
+  // while that answer says so; it is neither checked nor sent while it is off.
+  const inForm = (field: FormFieldDef) => fieldShown(field, form.fields, answers);
+  const shown = (steps ? (steps[step]?.fields ?? form.fields) : form.fields).filter(inForm);
   const lastStep = !steps || step >= steps.length - 1;
   // M358: the last page of شركاء النجاح — its tick boxes are the two paths, each a card the member taps.
   const pathsStep = Boolean(steps?.[step]?.paths);
@@ -240,19 +248,25 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
     const found: Record<string, string> = {};
     let first: string | null = null;
     for (const field of fields) {
+      if (!inForm(field)) continue;
       const value = (answers[field.key] ?? '').trim();
+      const required = isRequired(field);
       let message: string | null = null;
       let sentence: string | null = null;
-      if (field.required && !value && pathKeys.includes(field.key)) {
+      if (required && !value && pathKeys.includes(field.key)) {
         // A path is named by its title (the label's first line), never by its whole text.
         message = t('form.paths.tap');
         sentence = t('form.paths.missing', { field: pathParts(field.label).title });
-      } else if (field.required && !value) {
-        message = field.type === 'agree' ? t('form.agree', { field: field.label }) : field.type === 'select' ? t('form.error.choose') : t('form.error.required');
+      } else if (required && !value) {
+        message = field.type === 'agree' ? t('form.agree', { field: field.label }) : field.type === 'select' ? t('form.error.choose') : field.orNone ? t('form.error.linkOrNone') : t('form.error.required');
         sentence = field.type === 'agree' ? message : t('form.missing', { field: field.label });
       } else if (value && field.prefill === 'email' && !isEmail(value)) {
         message = t('form.error.email');
         sentence = message;
+      } else if (value && field.orNone && !isNoneAnswer(value) && !looksLikeLink(value)) {
+        // M360: a link field holds a link or «لا يوجد», nothing else.
+        message = t('form.error.linkOrNone');
+        sentence = t('form.missing', { field: field.label });
       }
       if (message) {
         found[field.key] = message;
@@ -312,7 +326,9 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
       return;
     }
     setProblem(null);
-    submit.mutate(answers, {
+    // M360: a question that is off the sheet sends nothing (a tick made before the member said he has an app).
+    const sending = Object.fromEntries(form.fields.map((field) => [field.key, inForm(field) ? (answers[field.key] ?? '') : '']));
+    submit.mutate(sending, {
       onSuccess: ({ submission }) => {
         // M345: the request is with the management — the draft has done its work.
         waiting.current = null;
@@ -360,7 +376,7 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
         label: field.label,
         type: field.type === 'select' ? 'select' : field.type === 'textarea' ? 'textarea' : field.prefill === 'phone' ? 'phone' : field.prefill === 'email' ? 'email' : 'text',
         options: field.options,
-        required: field.required,
+        required: isRequired(field),
       }),
     );
 
@@ -553,7 +569,7 @@ function Field({ field, value, onChange, error, anchorRef }: { field: FormFieldD
       <View ref={anchorRef} collapsable={false} style={styles.select}>
         <Text style={[styles.selectLabel, paper && styles.paperSelectLabel]}>
           {field.label}
-          {field.required ? <RequiredMark /> : null}
+          {isRequired(field) ? <RequiredMark /> : null}
         </Text>
         <View style={styles.chips}>
           {(field.options ?? []).map((option) => (
@@ -568,10 +584,42 @@ function Field({ field, value, onChange, error, anchorRef }: { field: FormFieldD
   const phone = field.prefill === 'phone';
   const email = field.prefill === 'email';
   const latin = Boolean(field.latin) || phone || email;
+  if (field.orNone && field.type === 'text') {
+    // M360 (owner, 2026-12-13: «يحط link… أو يدوس لا يوجد»): the button under the field answers it in one tap. While
+    // «لا يوجد» stands the field gives its place to its label; a second tap brings it back, empty.
+    const none = isNoneAnswer(value);
+    return (
+      <View ref={anchorRef} collapsable={false} style={styles.select}>
+        {none ? (
+          <Text style={[styles.selectLabel, paper && styles.paperSelectLabel]}>
+            {field.label}
+            {isRequired(field) ? <RequiredMark /> : null}
+          </Text>
+        ) : (
+          <FormField
+            label={field.label}
+            required={isRequired(field)}
+            value={value}
+            onChangeText={onChange}
+            placeholder={field.placeholder}
+            latin
+            error={error}
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={300}
+          />
+        )}
+        <View style={styles.chips}>
+          <Chip label={t('form.none')} selected={none} paper={paper} onPress={() => onChange(none ? '' : NONE_ANSWER)} />
+        </View>
+      </View>
+    );
+  }
   return (
     <FormField
       label={field.label}
-      required={field.required}
+      required={isRequired(field)}
       value={value}
       onChangeText={onChange}
       placeholder={field.placeholder}

@@ -264,6 +264,8 @@ export type AppPayment = {
   id: string;
   serviceKey: string;
   serviceTitle: string;
+  /** The request's rows; M359: the row `option` names the priced choice the member picked (Pitch Deck: one language, or Arabic + English). */
+  answers?: { key: string; label: string; value: string }[];
   amount: number;
   currency: string;
   memberPrice: boolean;

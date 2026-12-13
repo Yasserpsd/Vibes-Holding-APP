@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { useAuth } from '@/auth/AuthProvider';
 import { t } from '@/i18n';
 
 import { apiGet, apiRequest } from './client';
@@ -14,6 +15,8 @@ export type Payment = {
   serviceTitle: string;
   /** M239: `original` is the member's own text when `value` is its English for display. */
   answers: { key: string; label: string; value: string; original?: string }[];
+  /** M359: the priced choice of the service this payment is for; an older server (or a service without choices) sends none. */
+  optionKey?: string | null;
   amount: number;
   currency: string;
   memberPrice: boolean;
@@ -36,8 +39,9 @@ export type Payment = {
 };
 
 export const paymentsApi = {
-  start: (serviceKey: string, answers: Record<string, string>, discountCode?: string) =>
-    apiRequest<{ payment: Payment }>('POST', '/api/payments', { body: { serviceKey, answers, ...(discountCode ? { discountCode } : {}) } }),
+  /** M359: `option` = the priced choice picked on the service page; the server charges that choice's price. */
+  start: (serviceKey: string, answers: Record<string, string>, discountCode?: string, option?: string) =>
+    apiRequest<{ payment: Payment }>('POST', '/api/payments', { body: { serviceKey, answers, ...(discountCode ? { discountCode } : {}), ...(option ? { option } : {}) } }),
   get: (id: string) => apiGet<{ payment: Payment }>(`/api/payments/${encodeURIComponent(id)}`),
   list: () => apiGet<{ payments: Payment[] }>('/api/payments'),
   /** M107: previews a discount code against an amount before paying. */
@@ -48,9 +52,15 @@ export const paymentsApi = {
 /** M176: this month's automatic code (NOVDEAL…), shown already applied on every priced screen. */
 export type MonthlyDeal = { code: string; percent: number; endsAt: string };
 
+/**
+ * M359 (owner, 2026-12-12): the month's code is for non-members only — the server answers «no deal» to an annual
+ * member. The answer follows the account, so it is kept per account and per membership state: signing in, or
+ * subscribing, asks again instead of showing the previous viewer's badge.
+ */
 export function useMonthlyDeal(): MonthlyDeal | null {
+  const { me } = useAuth();
   const query = useQuery({
-    queryKey: ['discounts', 'active'],
+    queryKey: ['discounts', 'active', me?.id ?? 0, me?.membership.status ?? 'guest'],
     queryFn: () => apiGet<{ monthly: MonthlyDeal | null }>('/api/discounts/active'),
     staleTime: 60 * 60_000,
   });

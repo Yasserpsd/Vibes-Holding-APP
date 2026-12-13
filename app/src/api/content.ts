@@ -87,9 +87,24 @@ export type HomeContent = {
 
 export type ServiceField = { key: string; label: string; options?: string[]; placeholder?: string };
 
+/**
+ * M359: one priced choice of a paid service (Pitch Deck: one language, or Arabic + English). The server fills in its
+ * amounts and what THIS account pays for it; the app only draws them and sends the chosen `key` with the payment.
+ */
+export type ServiceOption = {
+  key: string;
+  label: string;
+  note: string;
+  amount: number;
+  memberAmount: number | null;
+  price: { amount: number; currency: string; memberPrice: boolean };
+  savingsSar: number | null;
+};
+
 export type ServiceAction =
   | { type: 'whatsapp'; phone: string; message: string; fields: ServiceField[] }
-  | { type: 'paymob'; message: string; fields: ServiceField[]; amount: number; memberAmount: number | null; currency: 'SAR' }
+  /** M359: `options` = the priced choices (the first is the default); an older server sends none. */
+  | { type: 'paymob'; message: string; fields: ServiceField[]; amount: number; memberAmount: number | null; currency: 'SAR'; optionsTitle?: string; options?: ServiceOption[] }
   | { type: 'link'; url: string; label: string }
   | { type: 'form'; formKey: string; label: string }
   /** M73: opens an in-app screen by its route (e.g. the «شخصية ومسيرة» application). */
