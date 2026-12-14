@@ -181,6 +181,8 @@ export const VIEW_ENDS = ['all', '7', '30'] as const;
 
 export function inState(account: HubAccount, state: string): boolean {
   if (account.state === 'pending') return false;
+  // M361e (owner, 2026-12-14: «عزل كامل… كإنهم مش موجودين غير لو فقط انا حبيت»): an honorary member is in no view but his own.
+  if (state !== 'honorary' && account.honorary === 1) return false;
   if (state === 'all' || state === 'registered') return account.state !== 'lead';
   if (state === 'member') return isPaidMember(account);
   if (state === 'honorary') return account.state === 'member' && account.honorary === 1;
@@ -431,8 +433,9 @@ export class DashboardService {
     const hubState = wholeList ? (query.persona === 'partners' ? 'member' : 'all') : honoraryOnly ? 'member' : unpaidExpired ? 'all' : query.state;
     // M281 (owner, 2026-11-26: «ألغي كمان بإنتظار تأكيد البريد»): a sign-up still typing its code is no account in any view.
     const kept = (account: HubAccount) =>
-      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (!honoraryOnly || account.honorary === 1) && (!unpaidExpired || inState(account, UNPAID_EXPIRED)) && (!only || only.has(account.id));
-    const narrowed = registered || paidOnly || honoraryOnly || unpaidExpired || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all') || Boolean(only);
+      account.state !== 'pending' && accountMatches(account, query.persona, query.ends) && (!paidOnly || isPaidMember(account)) && (honoraryOnly ? account.honorary === 1 : account.honorary !== 1) && (!unpaidExpired || inState(account, UNPAID_EXPIRED)) && (!only || only.has(account.id));
+    // M361e: every view but the visitors' list leaves the honorary members out, so it reads the whole (cached) list.
+    const narrowed = query.state !== 'lead' || registered || paidOnly || honoraryOnly || unpaidExpired || (query.persona && query.persona !== 'all') || (query.ends && query.ends !== 'all') || Boolean(only);
     // M210 (hub 2.28.4): the WhatsApp filter is the hub's own; an older hub ignores the key and sends no wa counts.
     const wa = query.wa && query.wa !== 'all' ? { wa: query.wa } : {};
     // M347 (owner, 2026-12-10): «آخر نشاط» in the list is the sheet's — the later of the app's last activity and the
@@ -483,7 +486,11 @@ export class DashboardService {
       const dropped = page.items.length - items.length;
       result = { ...page, items, total: Math.max(0, page.total - (query.state === 'all' && !wa.wa ? (page.counts?.pending ?? 0) : dropped)) };
     }
-    result = { ...result, counts: { ...withoutPending(result.counts), ...(await this.memberCounts(admin, result.counts)) } };
+    const memberCounts = await this.memberCounts(admin, result.counts);
+    const counts: Record<string, number> = { ...withoutPending(result.counts), ...memberCounts };
+    // M361e: the hub's «all» holds the honorary members; the page's does not.
+    if (typeof counts.all === 'number' && memberCounts.honorary) counts.all = Math.max(0, counts.all - memberCounts.honorary);
+    result = { ...result, counts };
     const members = result.items.filter((account) => account.state === 'member');
     let balances: Record<string, PbBalanceLite> = {};
     let pbError: SectionError | null = null;

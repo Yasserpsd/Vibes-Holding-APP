@@ -143,12 +143,14 @@ test('M342: every chip counts the selection the other rows hold, and the headlin
     account(10, { persona: '', state: 'lead' }),
   ];
   const open = facetCounts(accounts, { state: 'all', persona: 'all', wa: 'all', ends: 'all' });
-  // A sign-up still typing its code is no account; a lead is on no list but its own.
-  assert.equal(open.total, 8);
-  assert.deepEqual(open.state, { all: 8, registered: 8, member: 1, honorary: 1, unpaid: 4, expired: 1, publisher: 0, admin: 1, lead: 1 });
-  assert.deepEqual(open.persona, { all: 8, neutral: 4, entrepreneur: 1, investor: 3, partners: 1 });
-  assert.deepEqual(open.wa, { yes: 6, no: 2 });
-  assert.deepEqual(open.ends, { all: 8, 7: 1, 30: 1 });
+  // A sign-up still typing its code is no account; a lead is on no list but its own; an honorary member neither (M361e).
+  assert.equal(open.total, 7);
+  assert.deepEqual(open.state, { all: 7, registered: 7, member: 1, honorary: 1, unpaid: 4, expired: 1, publisher: 0, admin: 1, lead: 1 });
+  assert.deepEqual(open.persona, { all: 7, neutral: 4, entrepreneur: 1, investor: 2, partners: 1 });
+  assert.deepEqual(open.wa, { yes: 5, no: 2 });
+  // «عضوية شرفية» chosen: the honorary member is there, under his category too.
+  assert.equal(facetCounts(accounts, { state: 'honorary', persona: 'investor', wa: 'all', ends: 'all' }).total, 1);
+  assert.deepEqual(open.ends, { all: 7, 7: 1, 30: 1 });
 
   // «محايد» chosen: «لم يدفع» now says how many NEUTRAL accounts did not pay; the category row keeps its own numbers.
   const neutral = facetCounts(accounts, { state: 'all', persona: 'neutral', wa: 'all', ends: 'all' });
@@ -376,4 +378,26 @@ test('M342: the WhatsApp card of a sent message lists who got nothing by reason,
   assert.ok(carried.includes(carrier.id));
   assert.deepEqual(whatsapp.missed.map((row) => [row.contactId, row.reason]).sort(), [[users.noPhone.id, 'no_phone'], [other.id, 'same_phone']].sort());
   assert.equal(whatsapp.missed.find((row) => row.contactId === users.noPhone.id)?.name, 'ماجد العمري');
+});
+
+test('M361e: an honorary member is on no list of the members page but «عضوية شرفية», and on no chip but that one', async () => {
+  const grant = (on: boolean) => call('POST', `/api/admin/accounts/${users.investor.id}/honorary`, { on, note: 'عضو مجلس إدارة Vibes Ventures', confirm: true }, adminToken);
+  assert.equal((await grant(true)).statusCode, 200);
+  try {
+    const ids = async (query: string): Promise<number[]> => {
+      const answer = await call('GET', `/api/admin/accounts?${query}&per_page=100`, undefined, adminToken);
+      assert.equal(answer.statusCode, 200, answer.body);
+      return (answer.json().items as { id: number }[]).map((item) => item.id);
+    };
+    for (const query of ['state=all&persona=all', 'state=all&persona=investor', 'state=registered&persona=all', `state=all&persona=all&q=${encodeURIComponent('فهد')}`]) {
+      assert.ok(!(await ids(query)).includes(users.investor.id), query);
+    }
+    assert.ok((await ids('state=honorary&persona=all')).includes(users.investor.id));
+    assert.ok((await ids('state=honorary&persona=investor')).includes(users.investor.id));
+    const facets = (await call('GET', '/api/admin/accounts/facets?state=all&persona=all', undefined, adminToken)).json() as { total: number; state: Record<string, number> };
+    assert.equal(facets.state.honorary, 1);
+    assert.equal(facets.total, (await ids('state=all&persona=all')).length);
+  } finally {
+    assert.equal((await grant(false)).statusCode, 200);
+  }
 });
