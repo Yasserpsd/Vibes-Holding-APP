@@ -301,3 +301,20 @@ test('under a selection the file is the selected accounts alone — no other lis
   assert.deepEqual(whole.sheets.find((entry) => entry.name === 'تسجيلات الورش'), { name: 'تسجيلات الورش', rows: 0, ok: false });
   assert.match(sheetText(sheet(book, 'ملخص التصدير')), /تعذّر تحميل هذه البيانات/, 'the summary says which list is missing');
 });
+
+test('the honorary members and the accounts with no phone never reach a file; the honorary ones only when «عضوية شرفية» is chosen', async () => {
+  const people = [account(7, 'سارة المطيري'), account(9, 'فهد الشمري', { state: 'member', honorary: 1 }), account(10, 'نورة القحطاني', { phone: '' }), account(11, 'ماجد الدوسري', { state: 'member', honorary: 1, phone: ' ' })];
+  const withPeople = (whole: boolean): ExportSources => {
+    const base = sources({}, whole);
+    return { ...base, dashboard: { ...base.dashboard, exportAccounts: async () => ({ accounts: people, whole }) } };
+  };
+
+  const all = await new ExportService(withPeople(true)).workbook(actor);
+  assert.deepEqual(idsOf(sheet(await read(all.buffer), 'الأعضاء')), [7]);
+
+  const investors = await new ExportService(withPeople(false)).workbook(actor, { q: '', state: 'all', persona: 'investor', ends: 'all', wa: 'all', photo: 'all' });
+  assert.deepEqual(idsOf(sheet(await read(investors.buffer), 'الأعضاء')), [7]);
+
+  const honorary = await new ExportService(withPeople(false)).workbook(actor, { q: '', state: 'honorary', persona: 'all', ends: 'all', wa: 'all', photo: 'all' });
+  assert.deepEqual(idsOf(sheet(await read(honorary.buffer), 'الأعضاء')), [7, 9], 'chosen: the honorary ones come, still never without a phone');
+});

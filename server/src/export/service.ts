@@ -17,6 +17,7 @@ import { COUNTRIES } from '../hub/phone.js';
 import type { HubAccount } from '../hub/types.js';
 import type { InterestsService } from '../interests/service.js';
 import type { InvitesService } from '../invites/service.js';
+import { isHonorary } from '../membership/honorary.js';
 import type { PayLinksService } from '../paylinks/service.js';
 import type { PaymentsService } from '../payments/service.js';
 import type { RequestsService } from '../requests/service.js';
@@ -139,7 +140,12 @@ export class ExportService {
   private async members(admin: AdminActor, view: ExportView): Promise<{ spec: SheetSpec; whole: boolean }> {
     const { dashboard, auth, interests, invites, affiliate } = this.sources;
     const own = await dashboard.ownPhotos();
-    const { accounts, whole } = await dashboard.exportAccounts(admin, view, new Set(own.keys()));
+    const chosen = await dashboard.exportAccounts(admin, view, new Set(own.keys()));
+    const { whole } = chosen;
+    // Owner, 2026-12-14: «عزل كامل… كإنهم مش موجودين غير لو فقط انا حبيت» — the honorary members leave every file
+    // except the one he asks for by choosing «عضوية شرفية»; «اي رقم بدون جوال ميطلعش» — an account with no phone never does.
+    const honoraryChosen = view.state === 'honorary';
+    const accounts = chosen.accounts.filter((account) => Boolean(account.phone?.trim()) && (honoraryChosen || !isHonorary(account)));
     const optional = async <T>(read: (() => Promise<T>) | undefined, empty: T): Promise<T> => (read ? read().catch(() => empty) : empty);
     const [active, labels, invited, affiliates] = await Promise.all([
       optional(() => auth.lastActiveAll(), new Map<number, string>()),
