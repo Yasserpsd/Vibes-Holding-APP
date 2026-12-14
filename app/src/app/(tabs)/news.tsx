@@ -26,7 +26,7 @@ import { sized } from '@/lib/imageUrl';
 import { isPostUnread, useReadPosts, useUnreadPosts } from '@/lib/readPosts';
 import { markSeen, useSeenMarks } from '@/lib/seen';
 import { themedStyles } from '@/theme/styles';
-import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
 
 // M214 (owner, 2026-11-07: «لازم كل خبر معاه صورة جنبه»): no row without a picture — the club emblem stands in.
@@ -75,6 +75,10 @@ export default function InboxScreen() {
   const { status, me } = useAuth();
   const tips = useQuery({ queryKey: ['companion', 'tips', me?.id ?? 0], queryFn: companionApi.tips, enabled: status === 'signedIn', staleTime: 30 * 60_000 });
   const todayTip = tips.data?.tips[0] ?? null;
+  // M363 (seen on the emulator): inside the golden card the picture's box came out two screens tall from
+  // `aspectRatio`, so its height is worked out from the screen: the page's and the card's paddings and the border.
+  const { width: windowWidth } = useWindowDimensions();
+  const tipWidth = windowWidth - spacing.md * 4 - 2;
   useAdvisorScreen({ type: 'screen', id: 'news', title: t('tabs.inbox') }, true);
 
   // Entering the center acknowledges the fresh events, projects and profiles (their dots reset here).
@@ -178,7 +182,15 @@ export default function InboxScreen() {
           <PressScale onPress={() => router.push(todayTip.route as Href)} glow glowRadius={radii.lg} accessibilityRole="button" accessibilityLabel={todayTip.title}>
             <GlassCard golden style={styles.tipCard}>
               {/* M214: the day's suggestion opens on the picture of what it offers. */}
-              <Image source={todayTip.image ? { uri: sized(todayTip.image, 340) } : clubEmblem} style={[styles.tipImage, !todayTip.image && styles.tipImageEmblem]} resizeMode={todayTip.image ? 'cover' : 'contain'} accessibilityIgnoresInvertColors />
+              {/* M363: the remote picture goes through the app's picture cache (memory + disk), like every other one.
+                  The box is a plain view of a worked-out height and the picture fills it. */}
+              {todayTip.image ? (
+                <View style={[styles.tipImage, { height: Math.round((tipWidth * 9) / 16) }]}>
+                  <CachedImage source={{ uri: sized(todayTip.image, 340) }} style={styles.tipImageFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+                </View>
+              ) : (
+                <Image source={clubEmblem} style={[styles.tipImage, { height: Math.round((tipWidth * 7) / 16) }]} resizeMode="contain" accessibilityIgnoresInvertColors />
+              )}
               <View style={styles.tipHead}>
                 <Ionicons name="bulb" size={18} color={colors.goldLightText} />
                 <Text style={styles.tipEyebrow}>{t('inbox.tipToday')}</Text>
@@ -247,9 +259,10 @@ function InboxThumb({ uri }: { uri: string | null }) {
 
 const styles = themedStyles(() => ({
   // M176: today's personal suggestion — golden, on top of the tab.
-  tipCard: { gap: spacing.xs, padding: spacing.md, boxShadow: shadows.glowGoldFaint },
-  tipImage: { width: '100%', aspectRatio: 16 / 9, borderRadius: radii.md, backgroundColor: colors.surfaceElevated, marginBottom: spacing.xs },
-  tipImageEmblem: { aspectRatio: 16 / 7 },
+  // M363: the golden card's own depth (lit warm edge + halo, `shadows.cardGold`) with the faint glow around it.
+  tipCard: { gap: spacing.xs, padding: spacing.md, boxShadow: `${shadows.cardGold}, ${shadows.glowGoldFaint}` },
+  tipImage: { width: '100%', borderRadius: radii.md, backgroundColor: colors.surfaceElevated, marginBottom: spacing.xs, overflow: 'hidden' },
+  tipImageFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   tipHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   tipEyebrow: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 18, color: colors.goldLightText, textAlign: textStart },
   tipTitle: { ...typography.subtitle, fontSize: 17, lineHeight: 27, color: colors.textPrimary, textAlign: textStart },
@@ -263,11 +276,16 @@ const styles = themedStyles(() => ({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.goldSoft,
+    // M363: a small well — gold rim and a lit top edge.
+    borderWidth: 1,
+    borderColor: colors.borderGoldSoft,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
-  iconBoxFresh: { backgroundColor: colors.gold, boxShadow: shadows.glowGoldFaint },
+  // M363: a fresh row's icon sits on the gold metal (gradient + bevel) with its faint halo.
+  iconBoxFresh: { backgroundColor: colors.gold, borderColor: colors.gold, experimental_backgroundImage: gradients.gold, boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}` },
   texts: { flex: 1, gap: 2 },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  moreMessages: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: spacing.sm, paddingVertical: spacing.sm, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderGoldSoft, backgroundColor: colors.goldFaint },
+  moreMessages: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: spacing.sm, paddingVertical: spacing.sm, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderGoldSoft, backgroundColor: colors.goldFaint, boxShadow: `inset 0 1px 0 ${colors.highlightGold}` },
   moreMessagesText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.goldLightText },
   kind: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 16, color: colors.goldLightText },
   freshDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.goldNeon, boxShadow: shadows.glowGoldFaint },

@@ -17,13 +17,18 @@ type GoldGradientProps = {
   style?: StyleProp<ViewStyle>;
   /** Gradient preset from the theme; `gold` reads like the logo's metal. */
   variant?: keyof typeof gradients;
+  /**
+   * M363: the metal bevel — a lit top edge and a shaded bottom edge inside the surface. On by default for the
+   * gold metal (icons, badges, call-to-action pills), off for the washes. A `boxShadow` in `style` replaces it.
+   */
+  bevel?: boolean;
 };
 
 /** A view washed in one of the brand gradients, with a solid fallback color underneath. */
-export function GoldGradient({ children, style, variant = 'gold' }: GoldGradientProps) {
+export function GoldGradient({ children, style, variant = 'gold', bevel = variant === 'gold' }: GoldGradientProps) {
   const fallback = variant === 'gold' ? colors.gold : colors.surfaceElevated;
   return (
-    <View style={[{ backgroundColor: fallback, experimental_backgroundImage: gradients[variant] }, style]}>
+    <View style={[{ backgroundColor: fallback, experimental_backgroundImage: gradients[variant] }, bevel ? { boxShadow: shadows.bevel } : null, style]}>
       {children}
     </View>
   );
@@ -36,10 +41,17 @@ type GlassCardProps = {
   golden?: boolean;
   /** Corner radius of the card (keep it in sync with inner content). */
   radius?: number;
+  /** M363: the diagonal glass light across the card's top corner; `false` keeps the plain machined surface. */
+  sheen?: boolean;
 };
 
-/** The standard premium card: machined dark surface, hairline border, soft depth. */
-export function GlassCard({ children, style, golden = false, radius = radii.lg }: GlassCardProps) {
+/**
+ * The standard premium card: machined dark surface, hairline border, soft depth.
+ * M363: the depth now carries a lit top edge (`shadows.card` / `cardGold`: an inset highlight + the drop shadow in
+ * one boxShadow), and a glass sheen is painted INTO the background (two gradients in one background image), so the
+ * card gains the look without a single extra view.
+ */
+export function GlassCard({ children, style, golden = false, radius = radii.lg, sheen = true }: GlassCardProps) {
   return (
     <View
       style={[
@@ -48,8 +60,8 @@ export function GlassCard({ children, style, golden = false, radius = radii.lg }
           borderWidth: 1,
           borderColor: golden ? colors.borderGold : colors.border,
           backgroundColor: colors.surface,
-          experimental_backgroundImage: gradients.surface,
-          boxShadow: golden ? shadows.glowGoldFaint : shadows.lift,
+          experimental_backgroundImage: sheen ? `${gradients.sheen}, ${gradients.surface}` : gradients.surface,
+          boxShadow: golden ? shadows.cardGold : shadows.card,
           overflow: 'hidden',
         },
         style,
@@ -58,6 +70,20 @@ export function GlassCard({ children, style, golden = false, radius = radii.lg }
       {children}
     </View>
   );
+}
+
+/**
+ * M363: the «aurora» — two soft lights (gold from above, navy from the side) behind the top of a screen. A still
+ * view: no animation, no touches, drawn once. Absolutely placed at the top of its parent, UNDER the content; a
+ * photograph heading covers it, so it is never seen over a picture.
+ */
+export function Aurora({ height = 360, style }: { height?: number; style?: StyleProp<ViewStyle> }) {
+  return <View pointerEvents="none" style={[styles.aurora, { height, experimental_backgroundImage: gradients.aurora }, style]} />;
+}
+
+/** M363: the glass light alone, for a surface that is not a GlassCard (a bar, a header). First child of the surface. */
+export function GlassSheen({ radius = 0, style }: { radius?: number; style?: StyleProp<ViewStyle> }) {
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, experimental_backgroundImage: gradients.sheen }, style]} />;
 }
 
 type NeonPulseProps = {
@@ -146,4 +172,5 @@ export function EmblemWatermark({ size = 220, opacity = 0.05, style }: EmblemWat
 
 const styles = StyleSheet.create({
   watermark: { position: 'absolute', top: -24, end: -40 },
+  aurora: { position: 'absolute', top: 0, left: 0, right: 0 },
 });

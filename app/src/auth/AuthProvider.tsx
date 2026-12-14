@@ -7,6 +7,7 @@ import { ApiError, setAuthToken, setUnauthorizedHandler } from '@/api/client';
 import { membershipApi } from '@/api/membership';
 import { pushApi } from '@/api/push';
 import { clearDeckFiles, loadSavedAccount, loadToken, saveAccount, saveToken } from '@/auth/storage';
+import { clearImageCaches } from '@/components/CachedImage';
 import { currentPushToken } from '@/lib/notifications';
 import { clearPurchaseWatch, loadPurchaseWatch, resetPurchases, savePurchaseWatch, type PurchaseWatch } from '@/lib/purchases';
 
@@ -160,6 +161,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // and shows the locked view; the persisted snapshot is rewritten empty by the cache subscriber.
     void queryClient.cancelQueries();
     queryClient.clear();
+    // M363: the pictures kept on the phone leave too — other members' photographs from the directory, the covers of
+    // what this account unlocked. The public ones are simply downloaded again by the gate.
+    void clearImageCaches();
   }, [queryClient]);
 
   useEffect(() => {

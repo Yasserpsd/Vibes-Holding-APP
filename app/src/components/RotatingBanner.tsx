@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Animated, I18nManager, Image, PanResponder, type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Animated, I18nManager, PanResponder, type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { PressScale } from '@/components/motion';
-import { sized } from '@/lib/imageUrl';
+import { ratioOf, rememberRatio, sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, radii } from '@/theme/tokens';
-import { CachedImage, prefetchImage } from '@/components/CachedImage';
+import { CachedImage, measureImage, prefetchImage } from '@/components/CachedImage';
 
+/** The width (in points) every slide is asked for; the launch prefetch (lib/prefetch.ts) warms the same variant. */
+export const BANNER_POINTS = 360;
 const ROTATE_MS = 5000;
 const FADE_OUT_MS = 240;
 const FADE_IN_MS = 340;
@@ -17,6 +19,8 @@ const SHAPE_TOLERANCE = 0.12;
 /** M130b (owner: «متبقاش مقصوصة»): the box follows the photo's own shape within these bounds. */
 const MIN_HEIGHT = 150;
 const MAX_HEIGHT = 320;
+/** M363: the width the last banner was laid out at — the first guess for the next one, so its first frame already has a fitted height. */
+let lastBoxWidth = 0;
 
 /**
  * M105 (owner): «بانر بيتحرك لوحده» — an auto-rotating fade banner for the owner's photo sets
@@ -89,26 +93,31 @@ export function RotatingBanner({ urls, height = 190, style, accessibilityLabel, 
   // M130b (owner: «تقليب الصور تقيل»): the set's other photos download behind the first one,
   // so every swap shows an already-cached image instead of a loading hitch. Never fatal.
   useEffect(() => {
-    // The SIZED address: the slide draws `sized(url, 360)`, so prefetching the original warmed a different cache entry (and downloaded the full picture for nothing).
-    for (const entry of key.split('|').slice(1)) prefetchImage(sized(entry, 360));
+    // The SIZED address: the slide draws `sized(url, BANNER_POINTS)`, so prefetching the original warmed a different cache entry (and downloaded the full picture for nothing).
+    for (const entry of key.split('|').slice(1)) prefetchImage(sized(entry, BANNER_POINTS));
   }, [key]);
 
   // M130b (owner: «الصور تظهر كاملة، متبقاش مقصوصة»): each photo's natural shape sizes the box,
   // so a wide marketing visual with text or a logo renders WHOLE instead of cover-cropped. A very
   // tall photo is capped (a phone portrait would swallow the page) and keeps the old cover crop.
-  const [boxWidth, setBoxWidth] = useState(0);
-  const [ratios, setRatios] = useState<Record<string, number>>({});
+  // M363: the shapes live in one memory for the whole app, saved across launches (lib/imageUrl.ts). A banner whose
+  // pictures were seen before has its final height in the first frame; a new picture is measured from expo-image's
+  // own store — React Native's `Image.getSize` downloaded every slide a second time through another pipeline.
+  const [boxWidth, setBoxWidth] = useState(lastBoxWidth);
+  const [, setShapes] = useState(0);
   useEffect(() => {
-    for (const entry of key.split('|')) {
-      // Measured on the same sized variant the slide draws (same shape, and the download is shared).
-      Image.getSize(
-        sized(entry, 360),
-        (w, h) => {
-          if (w > 0 && h > 0) setRatios((current) => (current[entry] ? current : { ...current, [entry]: w / h }));
-        },
-        () => undefined,
-      );
-    }
+    let alive = true;
+    void (async () => {
+      // One after the other, on the same sized variant the slide draws (same shape, and the download is shared).
+      for (const entry of key.split('|')) {
+        if (!entry || ratioOf(entry)) continue;
+        const size = await measureImage(sized(entry, BANNER_POINTS));
+        if (size && rememberRatio(entry, size.width, size.height) && alive) setShapes((count) => count + 1);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, [key]);
 
   const at = usable.length ? ((index % usable.length) + usable.length) % usable.length : 0;
@@ -117,28 +126,39 @@ export function RotatingBanner({ urls, height = 190, style, accessibilityLabel, 
 
   // The whole-photo height for the current slide; clamped, and the prop height until measured.
   // `steady`: the narrowest measured shape (the tallest picture) sizes the box for every slide.
-  const measured = usable.map((entry) => ratios[entry]).filter((ratio): ratio is number => Boolean(ratio));
-  const ratio = steady && measured.length ? Math.min(...measured) : ratios[url];
+  const measured = usable.map((entry) => ratioOf(entry)).filter((ratio): ratio is number => Boolean(ratio));
+  const ratio = steady && measured.length ? Math.min(...measured) : ratioOf(url);
   const fitted = boxWidth > 0 && ratio ? boxWidth / ratio : null;
   const boxHeight = fitted ? Math.round(Math.min(Math.max(fitted, MIN_HEIGHT), maxHeight)) : height;
   // Owner (2026-11-25: «استخدم كله… اكبر كمية ممكنة»): a service page now mixes his wide photos with the taller
   // posters. The steady box takes the tallest shape, so a wider picture is drawn WHOLE over a blurred, dimmed copy
   // of itself instead of losing its sides to a cover crop.
-  const own = ratios[url];
+  const own = ratioOf(url);
   const whole = steady && boxWidth > 0 && own !== undefined && Math.abs(own / (boxWidth / boxHeight) - 1) > SHAPE_TOLERANCE;
 
   const box = (
-    <View style={[styles.box, { height: boxHeight }, style]} onLayout={(event) => setBoxWidth(event.nativeEvent.layout.width)} {...(usable.length > 1 ? swipe.panHandlers : null)}>
+    <View
+      style={[styles.box, { height: boxHeight }, style]}
+      onLayout={(event) => {
+        lastBoxWidth = event.nativeEvent.layout.width;
+        setBoxWidth(lastBoxWidth);
+      }}
+      {...(usable.length > 1 ? swipe.panHandlers : null)}
+    >
       <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
-        {whole ? <CachedImage key="backdrop" source={{ uri: sized(url, 360) }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={24} accessibilityIgnoresInvertColors /> : null}
+        {whole ? <CachedImage key="backdrop" source={{ uri: sized(url, BANNER_POINTS) }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={24} accessibilityIgnoresInvertColors /> : null}
         {whole ? <View key="dim" style={[StyleSheet.absoluteFill, styles.dim]} /> : null}
         <CachedImage
           key="photo"
-          source={{ uri: sized(url, 360) }}
+          source={{ uri: sized(url, BANNER_POINTS) }}
           style={StyleSheet.absoluteFill}
           resizeMode={whole ? 'contain' : 'cover'}
           resizeMethod="resize"
           accessibilityLabel={accessibilityLabel}
+          // The picture on screen reports its own shape the moment it lands: no wait for the measuring loop above.
+          onSize={(width, height) => {
+            if (rememberRatio(url, width, height)) setShapes((count) => count + 1);
+          }}
           onError={() => setFailed((current) => (current.includes(url) ? current : [...current, url]))}
         />
       </Animated.View>

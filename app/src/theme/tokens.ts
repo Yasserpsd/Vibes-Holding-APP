@@ -73,6 +73,14 @@ const darkColors = {
   paperBorder: '#E7E0D1',
   /** Gold dark enough to read on paper. */
   paperGold: '#8A6D1D',
+
+  // M363 (owner, 2026-12-14: «التصميم جي من المستقبل»): the lit top edge of a card (a 1 px line, never a fill).
+  highlight: 'rgba(255, 255, 255, 0.08)',
+  /** M363: the same lit edge on a golden card. */
+  highlightGold: 'rgba(255, 236, 170, 0.22)',
+  /** M363: the ghost blocks of a skeleton (thumb, text bars) and the card they sit on. */
+  skeleton: '#1F1F25',
+  skeletonCard: '#121215',
 } as const;
 
 export type ColorTokens = { -readonly [K in keyof typeof darkColors]: string };
@@ -130,6 +138,11 @@ const lightColors: ColorTokens = {
   paperFaint: '#BDB6A6',
   paperBorder: '#E7E0D1',
   paperGold: '#8A6D1D',
+
+  highlight: 'rgba(255, 255, 255, 0.95)',
+  highlightGold: 'rgba(255, 255, 255, 0.95)',
+  skeleton: '#E3E9F1',
+  skeletonCard: '#FFFFFF',
 };
 
 /** The active palette (dark until applyTheme() says otherwise). Mutated in place, never reassigned. */
@@ -152,6 +165,16 @@ const darkShadows = {
   glowGoldFaint: '0 0 16px rgba(255, 216, 101, 0.14)',
   /** Depth without color: lifts floating elements off the black. */
   lift: '0 10px 30px rgba(0, 0, 0, 0.55)',
+  // M363: depth with a lit top edge. RN boxShadow takes several shadows and `inset`; two tokens
+  // join with ', ' (`${shadows.bevel}, ${shadows.glowGold}`).
+  /** The standard card: a 1 px inner highlight along the top + soft depth below. */
+  card: 'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 28px rgba(0, 0, 0, 0.5)',
+  /** The golden card: a warm inner highlight, a whisper of gold around it, depth below. */
+  cardGold: 'inset 0 1px 0 rgba(255, 236, 170, 0.18), 0 0 18px rgba(255, 216, 101, 0.14), 0 12px 26px rgba(0, 0, 0, 0.45)',
+  /** The metal bevel of a GOLD surface (button, gold bubble): light on the top edge, shade on the bottom. Inset only. */
+  bevel: 'inset 0 1px 0 rgba(255, 250, 225, 0.65), inset 0 -2px 0 rgba(96, 66, 8, 0.32)',
+  /** A floating bar at the bottom of the screen (tab bar, sticky action bar): shadow going UP + a lit top edge. */
+  bar: 'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -10px 28px rgba(0, 0, 0, 0.55)',
 } as const;
 
 export type ShadowTokens = { -readonly [K in keyof typeof darkShadows]: string };
@@ -162,6 +185,10 @@ const lightShadows: ShadowTokens = {
   glowGoldStrong: '0 8px 24px rgba(184, 132, 42, 0.24)',
   glowGoldFaint: '0 4px 14px rgba(13, 39, 74, 0.08)',
   lift: '0 8px 24px rgba(13, 39, 74, 0.10)',
+  card: 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(13, 39, 74, 0.06), 0 10px 24px rgba(13, 39, 74, 0.08)',
+  cardGold: 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(184, 132, 42, 0.12), 0 10px 24px rgba(184, 132, 42, 0.14)',
+  bevel: 'inset 0 1px 0 rgba(255, 250, 225, 0.7), inset 0 -2px 0 rgba(96, 66, 8, 0.28)',
+  bar: 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 -8px 22px rgba(13, 39, 74, 0.09)',
 };
 
 export const shadows: ShadowTokens = { ...darkShadows };
@@ -182,6 +209,17 @@ const darkGradients = {
   hairline: 'linear-gradient(90deg, rgba(230, 186, 84, 0) 0%, rgba(242, 206, 116, 0.9) 50%, rgba(230, 186, 84, 0) 100%)',
   /** Review 2026-11-15: the light band that sweeps a golden card's rim (GoldSweep). */
   rim: 'linear-gradient(90deg, rgba(242, 206, 116, 0) 0%, rgba(242, 206, 116, 0) 38%, rgba(242, 206, 116, 0.95) 50%, rgba(242, 206, 116, 0) 62%, rgba(242, 206, 116, 0) 100%)',
+  // M363 — the «aurora»: two soft lights behind the top of a screen (gold from the top, navy from the
+  // side), fading to nothing. Draw it on a transparent, absolutely placed view about 360 pt tall; never
+  // over a photo. `aurora` is the radial pair, `auroraLinear` the plain fallback (same feel, no ellipse).
+  aurora: 'radial-gradient(85% 70% at 50% 0%, rgba(242, 206, 116, 0.15) 0%, rgba(242, 206, 116, 0.05) 45%, rgba(242, 206, 116, 0) 100%), radial-gradient(70% 80% at 100% 10%, rgba(46, 92, 160, 0.20) 0%, rgba(46, 92, 160, 0) 100%)',
+  auroraLinear: 'linear-gradient(180deg, rgba(242, 206, 116, 0.10) 0%, rgba(46, 92, 160, 0.06) 45%, rgba(0, 0, 0, 0) 100%)',
+  /** M363: the glass sheen — a diagonal light across the top-start corner of a card or bar. An overlay, never a fill. */
+  sheen: 'linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 36%, rgba(255, 255, 255, 0) 60%)',
+  /** M363: the light band that sweeps the skeleton (one band, clipped by the ghost cards). */
+  shimmer: 'linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.10) 50%, rgba(255, 255, 255, 0) 100%)',
+  /** M363: the glass sheet of a floating bar or header (top a touch lighter than the bottom). Pair with colors.glass. */
+  glass: 'linear-gradient(180deg, rgba(34, 34, 40, 0.94) 0%, rgba(16, 16, 19, 0.94) 100%)',
 } as const;
 
 export type GradientTokens = { -readonly [K in keyof typeof darkGradients]: string };
@@ -196,6 +234,11 @@ const lightGradients: GradientTokens = {
   // The pale filament and rim light vanish on white: in the light they are the deeper gold.
   hairline: 'linear-gradient(90deg, rgba(184, 132, 42, 0) 0%, rgba(184, 132, 42, 0.85) 50%, rgba(184, 132, 42, 0) 100%)',
   rim: 'linear-gradient(90deg, rgba(184, 132, 42, 0) 0%, rgba(184, 132, 42, 0) 38%, rgba(184, 132, 42, 0.9) 50%, rgba(184, 132, 42, 0) 62%, rgba(184, 132, 42, 0) 100%)',
+  aurora: 'radial-gradient(85% 70% at 50% 0%, rgba(217, 168, 60, 0.16) 0%, rgba(217, 168, 60, 0.05) 45%, rgba(217, 168, 60, 0) 100%), radial-gradient(70% 80% at 100% 10%, rgba(13, 39, 74, 0.08) 0%, rgba(13, 39, 74, 0) 100%)',
+  auroraLinear: 'linear-gradient(180deg, rgba(217, 168, 60, 0.12) 0%, rgba(13, 39, 74, 0.04) 45%, rgba(255, 255, 255, 0) 100%)',
+  sheen: 'linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.4) 36%, rgba(255, 255, 255, 0) 60%)',
+  shimmer: 'linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.9) 50%, rgba(255, 255, 255, 0) 100%)',
+  glass: 'linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(246, 248, 252, 0.97) 100%)',
 };
 
 export const gradients: GradientTokens = { ...darkGradients };
@@ -253,6 +296,13 @@ export const typography = {
   body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 26 },
   caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 20 },
   tabLabel: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14 },
+  // M363: three extra steps between the existing ones (no letter-spacing: Arabic joins its letters).
+  /** A card's or block's own heading — between subtitle (18) and title (24). */
+  headline: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 30 },
+  /** Buttons, chips, field labels, list-row titles — between caption (13) and body (16). */
+  label: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22 },
+  /** Badges, counters, tiny meta — the smallest readable step. */
+  micro: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 16 },
 } as const;
 
 /**

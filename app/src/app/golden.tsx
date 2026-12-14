@@ -8,7 +8,7 @@ import { useAdvisorScreen, useAskAdvisorClearance } from '@/components/advisor/A
 import { AppButton } from '@/components/AppButton';
 import { GoldenCompanyCard } from '@/components/GoldenCompanyCard';
 import { GlassCard } from '@/components/lux';
-import { entranceDelay, FadeInView, Sheen, useCountUp } from '@/components/motion';
+import { CountUp, entranceDelay, FadeInView, Sheen } from '@/components/motion';
 import { SarText } from '@/components/SarText';
 import { SlotBanner } from '@/components/SlotBanner';
 import { StateView } from '@/components/StateView';
@@ -27,10 +27,8 @@ export default function GoldenScreen() {
   useAdvisorScreen({ type: 'screen', id: 'golden', title: content?.title ?? t('nav.golden') });
   // Keeps the disclaimer at the end clear of the floating «اسأل المستشار» button.
   const clearance = useAskAdvisorClearance();
-  // V2: the portfolio number counts up to its value — measured, not pasted.
-  const portfolioShown = useCountUp(content?.portfolioValueSarMillions ?? 0);
-  // Icons pass: the portfolio's size counts up beside its value.
-  const companiesShown = useCountUp(content?.companies.length ?? 0);
+  // V2: the portfolio number and the portfolio's size count up to their values — measured, not pasted. M363: each
+  // counts inside its own <CountUp>, so the page (hero, sheen, the companies' list) renders once, not per step.
   // The hero's metal sheen sweeps the card's rendered size.
   const [heroSize, setHeroSize] = useState({ width: 0, height: 0 });
 
@@ -73,12 +71,12 @@ export default function GoldenScreen() {
             <View style={styles.valueRow}>
               <View style={styles.valueBadge}>
                 <Text style={styles.valueLabel}>{t('golden.portfolioValue')}</Text>
-                <SarText style={styles.valueText}>{formatMillionsSar(portfolioShown)}</SarText>
+                <CountUp value={content?.portfolioValueSarMillions ?? 0} render={(shown) => <SarText style={styles.valueText}>{formatMillionsSar(shown)}</SarText>} />
               </View>
               {/* Icons pass: how many companies stand under the umbrella — the same live feed. */}
               <View style={styles.valueBadge}>
                 <Text style={styles.valueLabel}>{t('stats.companies')}</Text>
-                <Text style={styles.valueText}>{formatNumber(companiesShown)}</Text>
+                <CountUp value={content?.companies.length ?? 0} format={formatNumber} style={styles.valueText} />
               </View>
             </View>
             {/* §5.1: the umbrella's offer opens as a native page in the app, never in the browser. */}

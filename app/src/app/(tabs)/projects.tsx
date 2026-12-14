@@ -10,7 +10,8 @@ import { useAuth } from '@/auth/AuthProvider';
 import { ASK_ADVISOR_CLEARANCE, useAdvisorScreen, useAskAdvisor } from '@/components/advisor/AskAdvisor';
 import { Chip } from '@/components/Chip';
 import { QuietBackdrop } from '@/components/QuietBackdrop';
-import { entranceDelay, FadeInView, PressScale, useCountUp } from '@/components/motion';
+import { Aurora } from '@/components/lux';
+import { CountUp, entranceDelay, FadeInView, PressScale } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { ProjectCard } from '@/components/ProjectCard';
 import { ProjectFiltersSheet } from '@/components/ProjectFiltersSheet';
@@ -22,7 +23,7 @@ import { markSeen } from '@/lib/seen';
 import { formatProjectCount, formatRelativeTime, formatSectorCount } from '@/lib/format';
 import { useDebounced } from '@/lib/useDebounced';
 import { themedStyles } from '@/theme/styles';
-import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { PROJECT_COVER_POINTS, sized } from '@/lib/imageUrl';
 import { prefetchImage } from '@/components/CachedImage';
 
@@ -207,7 +208,9 @@ export default function ProjectsScreen() {
           <View style={styles.statsRow}>
             <View style={styles.statPill}>
               <Ionicons name="briefcase-outline" size={14} color={colors.goldText} />
-              <BankTotal total={total} />
+              {/* M363: the bank's headline figure counts up inside its own Text (the screen is not re-drawn per step).
+                  Whole numbers only: the helper picks the Arabic noun form from the count itself («مشروعان»، «5 مشاريع»). */}
+              <CountUp value={total} duration={600} format={(n) => formatProjectCount(Math.round(n))} style={styles.statPillText} />
             </View>
             {!sector && (filters.data?.sectors.length ?? 0) > 0 ? (
               <View style={styles.statPill}>
@@ -233,6 +236,8 @@ export default function ProjectsScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <QuietBackdrop />
+      {/* M363: the still aurora behind the top of the bank (this tab draws its own list, not `Screen`). */}
+      <Aurora />
       <FlatList
         data={rows}
         keyExtractor={(item) => String(item.id)}
@@ -311,13 +316,6 @@ function Separator() {
   return <View style={styles.separator} />;
 }
 
-/** Icons pass: the bank's headline figure, counting up into its pill. */
-function BankTotal({ total }: { total: number }) {
-  const shown = useCountUp(total, 600);
-  // Whole numbers only: the helper picks the Arabic noun form from the count itself («مشروعان»، «5 مشاريع»).
-  return <Text style={styles.statPillText}>{formatProjectCount(Math.round(shown))}</Text>;
-}
-
 const styles = themedStyles(() => ({
   safeArea: { flex: 1, backgroundColor: colors.black },
   // The bottom padding keeps the last card clear of the floating «اسأل المستشار» button.
@@ -336,11 +334,14 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
+    // M363: a glass field — sheen over the surface gradient, a lit top edge and depth below.
+    experimental_backgroundImage: `${gradients.sheen}, ${gradients.surface}`,
+    boxShadow: shadows.card,
   },
-  // Focus lights the box: golden border with a faint neon halo.
+  // Focus lights the box: golden border with a faint neon halo (the lit edge and depth stay).
   searchBoxFocused: {
     borderColor: colors.gold,
-    boxShadow: shadows.glowGoldFaint,
+    boxShadow: `${shadows.card}, ${shadows.glowGoldFaint}`,
   },
   searchInput: { ...typography.body, flex: 1, color: colors.textPrimary, paddingVertical: spacing.sm + 2 },
   sortRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -357,8 +358,15 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGold,
     backgroundColor: colors.goldFaint,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
-  filterButtonActive: { backgroundColor: colors.gold, borderColor: colors.gold, boxShadow: shadows.glowGoldFaint },
+  // M363: lit, it is a piece of the gold metal — gradient, bevel and the faint halo.
+  filterButtonActive: {
+    backgroundColor: colors.gold,
+    borderColor: colors.gold,
+    experimental_backgroundImage: gradients.gold,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
+  },
   filterButtonText: { ...typography.caption, color: colors.goldLightText },
   filterButtonTextActive: { color: colors.goldInk, fontFamily: fonts.semiBold },
   activeFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -374,6 +382,8 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGoldSoft,
     backgroundColor: colors.goldFaint,
+    // M363: a lit top edge.
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
   statPillText: { ...typography.caption, fontFamily: fonts.medium, color: colors.goldLightText },
   // The freshness line sits beside the pills as plain quiet text, not a third pill.
@@ -393,6 +403,7 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGold,
     backgroundColor: colors.goldFaint,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
   footerRetryText: { ...typography.caption, color: colors.goldLightText },
 }));

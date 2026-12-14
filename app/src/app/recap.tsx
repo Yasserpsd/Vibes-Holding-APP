@@ -8,7 +8,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AppButton } from '@/components/AppButton';
 import { GlassCard } from '@/components/lux';
-import { entranceDelay, FadeInView, useCountUp } from '@/components/motion';
+import { CountUp, entranceDelay, FadeInView } from '@/components/motion';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { t } from '@/i18n';
@@ -228,13 +228,12 @@ function YearView() {
 }
 
 function RecapLine({ icon, count, label }: { icon: IoniconName; count: number; label: string }) {
-  const shown = useCountUp(count);
   return (
     <GlassCard style={styles.line}>
       <View style={styles.iconBox}>
         <Ionicons name={icon} size={22} color={colors.goldText} />
       </View>
-      <Text style={styles.count}>{shown}</Text>
+      <CountUp value={count} style={styles.count} />
       <Text style={styles.label}>{label}</Text>
     </GlassCard>
   );

@@ -4,6 +4,7 @@ import { ActivityIndicator, Animated, Pressable, type StyleProp, type ViewStyle 
 
 import { useFormPalette } from '@/components/form/FormTheme';
 import { SarText } from '@/components/SarText';
+import { tick } from '@/lib/haptics';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing } from '@/theme/tokens';
 
@@ -35,9 +36,10 @@ export function AppButton({ label, onPress, variant = 'primary', icon, style, di
   const color = whatsapp ? '#FFFFFF' : palette ? (primary ? palette.buttonText : palette.accent) : primary ? colors.goldInk : colors.goldText;
   const formStyle = palette
     ? primary
-      ? { backgroundColor: palette.buttonBg, borderColor: palette.buttonBorder, experimental_backgroundImage: undefined, boxShadow: undefined }
+      ? // M363: still flat gold without neon — only the metal's own bevel (a lit top edge, a shaded bottom edge).
+        { backgroundColor: palette.buttonBg, borderColor: palette.buttonBorder, experimental_backgroundImage: undefined, boxShadow: shadows.bevel }
       : variant === 'outline'
-        ? { backgroundColor: 'transparent', borderColor: palette.accent }
+        ? { backgroundColor: 'transparent', borderColor: palette.accent, boxShadow: undefined }
         : null
     : null;
   const muted = disabled || loading;
@@ -47,7 +49,11 @@ export function AppButton({ label, onPress, variant = 'primary', icon, style, di
   return (
     <AnimatedPressable
       onPress={muted ? undefined : onPress}
-      onPressIn={() => !muted && to(0.96)}
+      onPressIn={() => {
+        if (muted) return;
+        to(0.96);
+        tick();
+      }}
       onPressOut={() => to(1)}
       disabled={muted}
       accessibilityRole="button"
@@ -84,11 +90,14 @@ const styles = themedStyles(() => ({
     backgroundColor: colors.gold,
     borderColor: colors.goldLight,
     experimental_backgroundImage: gradients.gold,
-    boxShadow: shadows.glowGold,
+    // M363: the metal bevel inside, the halo outside (one boxShadow, two layers).
+    boxShadow: `${shadows.bevel}, ${shadows.glowGold}`,
   },
   outline: {
     backgroundColor: colors.goldFaint,
     borderColor: colors.borderGold,
+    // M363: a lit top edge makes the hairline button read as glass, not as an empty box.
+    boxShadow: `inset 0 1px 0 ${colors.highlight}`,
   },
   ghost: {
     backgroundColor: 'transparent',

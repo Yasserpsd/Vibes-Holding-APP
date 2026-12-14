@@ -8,7 +8,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { Chip } from '@/components/Chip';
 import { FormField } from '@/components/FormField';
-import { entranceDelay, FadeInView, PopIn, useCountUp } from '@/components/motion';
+import { CountUp, entranceDelay, FadeInView, PopIn } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
@@ -38,7 +38,6 @@ export default function InterestsScreen() {
   const data = query.data;
   const selected = picked ?? (data ? (data.saved ? (data.mine?.keys ?? []) : data.suggested) : null);
   const otherText = other ?? data?.mine?.other ?? '';
-  const shownCount = useCountUp(selected?.length ?? 0, 450);
 
   // The saved session is still being read: do not flash the sign-in notice at a member who is signed in.
   if (restoring) {
@@ -138,7 +137,12 @@ export default function InterestsScreen() {
           onPress={() => void submit()}
         />
       </FadeInView>
-      <Text style={styles.footnote}>{selected.length === 0 ? t('interests.pickAtLeastOne') : t('interests.count', { count: shownCount, max })}</Text>
+      {/* M363: the running count lives in its own Text — a tap on a chip no longer redraws the whole form per step. */}
+      {selected.length === 0 ? (
+        <Text style={styles.footnote}>{t('interests.pickAtLeastOne')}</Text>
+      ) : (
+        <CountUp value={selected.length} duration={450} format={(count) => t('interests.count', { count, max })} style={styles.footnote} />
+      )}
     </Screen>
   );
 }

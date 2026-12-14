@@ -13,11 +13,11 @@ import { useAuth } from '@/auth/AuthProvider';
 import { hasSecureStorage } from '@/auth/storage';
 import { AppButton } from '@/components/AppButton';
 import { showAppDialog } from '@/components/AppDialog';
-import { GlassCard, GoldGradient } from '@/components/lux';
+import { Aurora, GlassCard, GoldGradient } from '@/components/lux';
 import { legalUrl } from '@/components/StorePurchaseCard';
 import { BanCard } from '@/components/BanNotice';
 import { MembershipStatusCard } from '@/components/MembershipStatusCard';
-import { entranceDelay, FadeInView, PopIn, PressScale, SkeletonCards } from '@/components/motion';
+import { entranceDelay, FadeInView, PopIn, PressScale, Skeleton, SkeletonBlock, SkeletonFrame } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { PlaceholderScreen } from '@/components/PlaceholderScreen';
 import { CompleteProfilePopup, CompletionMeter, profileCompletion } from '@/components/ProfileCompleteness';
@@ -36,7 +36,7 @@ import { sized } from '@/lib/imageUrl';
 import { markSeen } from '@/lib/seen';
 
 import { themedStyles } from '@/theme/styles';
-import { colors, radii, shadows, spacing, typography } from '@/theme/tokens';
+import { colors, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
@@ -59,8 +59,38 @@ export default function AccountScreen() {
 
   if (status === 'loading') {
     return (
-      <SafeAreaView style={styles.loading}>
-        <SkeletonCards count={4} />
+      // M363: the page's own shape while the session is read — the profile header (picture + three lines), the
+      // membership card, then two menu groups — so it fills in without a jump. One light band sweeps all of it.
+      <SafeAreaView style={styles.loading} accessibilityLabel={t('common.loading')}>
+        <Aurora />
+        <Skeleton style={styles.ghost}>
+          <View style={styles.header}>
+            <SkeletonBlock width={78} height={78} radius={radii.pill} />
+            <View style={styles.ghostLines}>
+              <SkeletonBlock width="56%" height={16} />
+              <SkeletonBlock width="38%" />
+              <SkeletonBlock width="68%" />
+            </View>
+          </View>
+          <SkeletonFrame style={styles.ghostCard}>
+            <SkeletonBlock width="44%" height={16} />
+            <SkeletonBlock width="80%" />
+            <SkeletonBlock width="100%" height={44} radius={radii.pill} />
+          </SkeletonFrame>
+          {[0, 1].map((group) => (
+            <View key={group} style={styles.group}>
+              <SkeletonBlock width="30%" style={styles.ghostEyebrow} />
+              <SkeletonFrame style={styles.ghostMenu}>
+                {[0, 1, 2].map((row) => (
+                  <View key={row} style={styles.ghostRow}>
+                    <SkeletonBlock width={32} height={32} radius={radii.pill} />
+                    <SkeletonBlock width={row === 1 ? '46%' : '62%'} />
+                  </View>
+                ))}
+              </SkeletonFrame>
+            </View>
+          ))}
+        </Skeleton>
       </SafeAreaView>
     );
   }
@@ -321,7 +351,10 @@ function MenuRow({ icon, label, onPress, danger = false, trailing, hideChevron =
     <PressScale onPress={onPress} style={styles.row}>
       {/* M84e: every menu icon pops into place — the reorganized groups read icon-first. */}
       <PopIn delay={80}>
-        <Ionicons name={icon} size={22} color={color} />
+        {/* M363: the icon sits in a small lit well, like the home's quick tiles. */}
+        <View style={styles.rowIcon}>
+          <Ionicons name={icon} size={18} color={color} />
+        </View>
       </PopIn>
       <Text style={[styles.rowLabel, danger && styles.rowLabelDanger]}>{label}</Text>
       {trailing}
@@ -331,7 +364,14 @@ function MenuRow({ icon, label, onPress, danger = false, trailing, hideChevron =
 }
 
 const styles = themedStyles(() => ({
-  loading: { flex: 1, backgroundColor: colors.black, padding: spacing.lg, justifyContent: 'center' },
+  loading: { flex: 1, backgroundColor: colors.black },
+  // The same paddings and gaps as the page itself (Screen), so the real blocks land where the ghosts stood.
+  ghost: { padding: spacing.md, gap: spacing.md },
+  ghostLines: { flex: 1, gap: spacing.sm },
+  ghostCard: { gap: spacing.md, padding: spacing.md },
+  ghostEyebrow: { marginHorizontal: spacing.xs },
+  ghostMenu: { paddingVertical: spacing.xs },
+  ghostRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 1 },
   actions: { alignSelf: 'stretch', gap: spacing.sm, marginTop: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   badge: { position: 'absolute', bottom: -4, end: -6 },
@@ -343,10 +383,11 @@ const styles = themedStyles(() => ({
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: shadows.glowGoldFaint,
+    // M363: the ring is a piece of the gold metal — bevel inside, the faint halo outside.
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
   },
   avatar: { width: 70, height: 70, borderRadius: radii.pill },
-  avatarEdit: { position: 'absolute', bottom: 0, start: 0, width: 22, height: 22, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gold, borderWidth: 1.5, borderColor: colors.black },
+  avatarEdit: { position: 'absolute', bottom: 0, start: 0, width: 22, height: 22, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gold, experimental_backgroundImage: gradients.gold, borderWidth: 1.5, borderColor: colors.black },
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceElevated },
   avatarInitial: { ...typography.title, color: colors.gold },
   headerText: { flex: 1, gap: 2 },
@@ -359,6 +400,7 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGold,
     backgroundColor: colors.goldSoft,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
   adminBadgeText: { ...typography.caption, color: colors.goldLightText, fontSize: 11 },
   meta: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
@@ -372,7 +414,19 @@ const styles = themedStyles(() => ({
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 6,
+    // M363: 9 + a 32 pt well = the old 14 + a 22 pt icon — every row keeps its 50 pt height.
+    paddingVertical: spacing.sm + 1,
+  },
+  rowIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.goldFaint,
+    borderWidth: 1,
+    borderColor: colors.borderGoldSoft,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
   rowLabel: { ...typography.body, color: colors.textPrimary, flex: 1, textAlign: textStart },
   rowLabelDanger: { color: colors.danger },

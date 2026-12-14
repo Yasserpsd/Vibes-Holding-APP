@@ -6,7 +6,7 @@ import { FadeInView, PopIn, Wiggle } from '@/components/motion';
 import { SupportLink } from '@/components/SupportLink';
 import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, gradients, radii, spacing, typography } from '@/theme/tokens';
 
 // `support`: the notice reports a problem, so the WhatsApp support line sits right under it (owner, 2026-11-03).
 type Props = { text: string; tone?: 'info' | 'warning' | 'success'; support?: boolean };
@@ -16,7 +16,9 @@ export function Notice({ text, tone = 'info', support = false }: Props) {
   // M195: inside a FormCard the notice follows the form identity (gold wash, navy ink; red for a warning).
   const palette = useFormPalette();
   const color = tone === 'warning' ? (palette ? palette.danger : colors.warning) : tone === 'success' ? colors.success : palette ? palette.accent : colors.goldLightText;
-  const formBox = palette ? (tone === 'warning' ? { backgroundColor: palette.dangerBg, borderColor: palette.danger } : { backgroundColor: palette.noticeBg, borderColor: palette.noticeBorder }) : null;
+  // M363: the form identity stays flat — the app-theme wash and lit edge are switched off inside a FormCard.
+  const flat = { experimental_backgroundImage: undefined, boxShadow: undefined };
+  const formBox = palette ? (tone === 'warning' ? { backgroundColor: palette.dangerBg, borderColor: palette.danger, ...flat } : { backgroundColor: palette.noticeBg, borderColor: palette.noticeBorder, ...flat }) : null;
   const formText = palette ? { color: tone === 'warning' ? palette.danger : palette.noticeText } : null;
   const formChip = palette ? { backgroundColor: 'transparent' } : null;
   const icon = tone === 'warning' ? 'warning-outline' : tone === 'success' ? 'checkmark-circle-outline' : 'information-circle-outline';
@@ -57,7 +59,10 @@ const styles = themedStyles(() => ({
   // Gold tone reads as a soft golden wash instead of a hard outline.
   boxGold: {
     borderColor: colors.borderGoldSoft,
-    backgroundColor: colors.goldSoft,
+    backgroundColor: colors.goldFaint,
+    // M363: a wash that fades across the box (lit corner → quiet) instead of one flat tint, under a lit top edge.
+    experimental_backgroundImage: gradients.goldWash,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
   iconChip: {
     width: 28,

@@ -8,7 +8,7 @@ import { FadeInView, SkeletonCards, usePulse, Wiggle } from '@/components/motion
 import { SupportLink } from '@/components/SupportLink';
 import { t } from '@/i18n';
 import { themedStyles } from '@/theme/styles';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 
 type Props = {
   loading?: boolean;
@@ -22,10 +22,8 @@ type Props = {
 
 /** Loading, error and empty states for list and detail screens. */
 export function StateView({ loading, error, onRetry, empty, emptyText, action }: Props) {
-  // Hook order must not depend on which state renders.
-  const pulse = usePulse(0.55, 1, 900);
   if (loading) {
-    // M38: ghost cards breathe while the list loads, instead of a bare spinner.
+    // M38: ghost cards while the list loads, instead of a bare spinner (M363: a light band sweeps them).
     return (
       <View style={styles.skeleton} accessibilityLabel={t('common.loading')}>
         <SkeletonCards />
@@ -68,11 +66,7 @@ export function StateView({ loading, error, onRetry, empty, emptyText, action }:
     return (
       <View style={styles.box}>
         <FadeInView offset={10}>
-          <Animated.View style={{ opacity: pulse }}>
-            <View style={styles.iconRing}>
-              <Ionicons name="search-outline" size={32} color={colors.goldLightText} />
-            </View>
-          </Animated.View>
+          <EmptyMark />
         </FadeInView>
         <FadeInView delay={90} offset={10}>
           <Text style={styles.text}>{emptyText ?? t('common.noResults')}</Text>
@@ -81,6 +75,22 @@ export function StateView({ loading, error, onRetry, empty, emptyText, action }:
     );
   }
   return null;
+}
+
+/**
+ * The empty state's breathing mark. M363: its own component, so the breath runs only while an empty state is on
+ * screen — the hook used to sit in StateView itself and kept an endless loop alive on every screen that mounts a
+ * StateView, even when it drew nothing.
+ */
+function EmptyMark() {
+  const pulse = usePulse(0.55, 1, 900);
+  return (
+    <Animated.View style={{ opacity: pulse }}>
+      <View style={styles.iconRing}>
+        <Ionicons name="search-outline" size={32} color={colors.goldLightText} />
+      </View>
+    </Animated.View>
+  );
 }
 
 const styles = themedStyles(() => ({
@@ -102,6 +112,9 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGoldSoft,
     backgroundColor: colors.goldFaint,
+    // M363: a small glass medallion — golden wash, lit top edge, the cards' own depth.
+    experimental_backgroundImage: gradients.goldWash,
+    boxShadow: shadows.cardGold,
     alignItems: 'center',
     justifyContent: 'center',
   },

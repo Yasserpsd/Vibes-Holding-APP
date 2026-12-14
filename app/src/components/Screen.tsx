@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { pagePhotoOf, usePagePhotos } from '@/api/images';
 import { QuietBackdrop } from '@/components/QuietBackdrop';
 import { useAskAdvisorClearance } from '@/components/advisor/AskAdvisor';
-import { EmblemWatermark, GoldHairline } from '@/components/lux';
+import { Aurora, EmblemWatermark, GoldHairline } from '@/components/lux';
 import { FadeInView } from '@/components/motion';
 import { textStart } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
@@ -38,6 +38,11 @@ type Props = {
    * its top (see QuietBackdrop). `false` keeps the plain background.
    */
   backdrop?: boolean;
+  /**
+   * M363: the aurora — a still, faint gold and navy light behind the top of the page (see lux.tsx). It lies under
+   * the scrolled content, so a photo heading covers it. `false` keeps the top plain.
+   */
+  aurora?: boolean;
 };
 
 /**
@@ -148,7 +153,7 @@ export function useFieldScroller(scrollRef: RefObject<ScrollView | null>) {
 const SUBTITLE_ON_PHOTO = 96;
 
 /** Scrollable screen with keyboard handling, used by forms and detail pages. */
-export function Screen({ title, subtitle, children, refreshControl, edges = ['top'], aboveTabBar = false, watermark = false, scrollRef, photo = true, backdrop = true }: Props) {
+export function Screen({ title, subtitle, children, refreshControl, edges = ['top'], aboveTabBar = false, watermark = false, scrollRef, photo = true, backdrop = true, aurora = true }: Props) {
   // M270 (owner, on the gate's photograph: «عايز كله يكون كده… نفس الفكرة دي كل الصفحات»): the heading of every
   // titled page is a photograph of the club that melts into the page, each page its own picture.
   const pagePhotos = usePagePhotos();
@@ -175,6 +180,7 @@ export function Screen({ title, subtitle, children, refreshControl, edges = ['to
   return (
     <SafeAreaView style={styles.safeArea} edges={safeEdges}>
       {backdrop && !heroPhoto ? <QuietBackdrop /> : null}
+      {aurora ? <Aurora /> : null}
       {watermark && !heroPhoto && !backdrop ? <EmblemWatermark /> : null}
       {/* Review 2026-11-16: `padding` on Android too. Edge-to-edge means the window is not resized for the keyboard,
           so `undefined` (a plain View) left every form behind the keys. The offset is the header above this view on

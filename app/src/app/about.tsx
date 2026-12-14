@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useState } from 'react';
 import { Image, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { useAboutContent, type AboutSection } from '@/api/content';
@@ -26,6 +27,8 @@ import { CachedImage } from '@/components/CachedImage';
 export default function AboutScreen() {
   const { data, isLoading, error, refetch } = useAboutContent();
   useAdvisorScreen({ type: 'screen', id: 'about', title: t('about.title') });
+  // M363: a dashboard logo that cannot be fetched (no network, a refused certificate) leaves the bundled mark, never an empty disc.
+  const [logoFailed, setLogoFailed] = useState(false);
 
   if (!data) {
     return (
@@ -42,12 +45,12 @@ export default function AboutScreen() {
             the bundled official logo is only the fallback while no URL is configured. */}
         <Floating>
           <View style={styles.logoHalo}>
-            <Image
-              source={data.logoUrl ? { uri: sized(data.logoUrl, 96) } : require('../../assets/images/club-logo.png')}
-              style={styles.logo}
-              resizeMode="contain"
-              accessibilityLabel={t('common.clubName')}
-            />
+            {data.logoUrl && !logoFailed ? (
+              // M363: the dashboard's logo is kept on the phone like every other remote picture (it was downloaded on each visit).
+              <CachedImage source={{ uri: sized(data.logoUrl, 96) }} style={styles.logo} resizeMode="contain" accessibilityLabel={t('common.clubName')} onError={() => setLogoFailed(true)} />
+            ) : (
+              <Image source={require('../../assets/images/club-logo.png')} style={styles.logo} resizeMode="contain" accessibilityLabel={t('common.clubName')} />
+            )}
           </View>
         </Floating>
         <Text style={styles.title}>{data.title}</Text>

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Animated, Easing, I18nManager, Pressable, StyleSheet, Text, View, type AccessibilityRole, type AccessibilityState, type DimensionValue, type LayoutChangeEvent, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
 
+import { tick } from '@/lib/haptics';
 import { themedStyles } from '@/theme/styles';
-import { colors, radii, shadows, spacing } from '@/theme/tokens';
+import { colors, gradients, radii, shadows, spacing } from '@/theme/tokens';
 
 /**
  * M38: the app's motion, with the core `Animated` API only — no new native module, so every
@@ -27,19 +28,24 @@ type FadeInProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** Mount entrance: fade in while sliding up a little. Vertical only, so RTL never mirrors it. */
+/**
+ * Mount entrance: fade in while sliding up a little. Vertical only, so RTL never mirrors it.
+ * M363: the content also settles from 98.5% to its full size (a lens coming into focus — one transform more on
+ * the same native-driver value, no extra animation), and under the OS «reduce motion» switch it only fades.
+ * The switch is read from the module's own copy: 450 entrances must not each open a listener.
+ */
 export function FadeInView({ children, delay = 0, duration = 340, offset = 16, style }: FadeInProps) {
   const [progress] = useState(() => new Animated.Value(0));
+  const [still] = useState(() => reduceMotion);
   useEffect(() => {
     const animation = Animated.timing(progress, { toValue: 1, duration, delay: delay * DELAY_SCALE, easing: Easing.out(Easing.cubic), useNativeDriver: true });
     animation.start();
     return () => animation.stop();
   }, [progress, delay, duration]);
-  return (
-    <Animated.View style={[style, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }) }] }]}>
-      {children}
-    </Animated.View>
-  );
+  const transform = still
+    ? undefined
+    : [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }) }, { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] }) }];
+  return <Animated.View style={[style, { opacity: progress, transform }]}>{children}</Animated.View>;
 }
 
 type PressScaleProps = {
@@ -60,10 +66,12 @@ type PressScaleProps = {
   /** Forwarded to the inner Pressable so selected/checked states keep announcing. */
   accessibilityState?: AccessibilityState;
   hitSlop?: number;
+  /** M363: the light tick under the finger (silent on a binary without the haptics module). */
+  haptic?: boolean;
 };
 
 /** A touch the finger can feel: the card dips under the press and springs back (optionally lighting up). */
-export function PressScale({ children, onPress, onLongPress, disabled, style, wrapStyle, glow = false, glowRadius = radii.lg, accessibilityRole = 'button', accessibilityLabel, accessibilityState, hitSlop }: PressScaleProps) {
+export function PressScale({ children, onPress, onLongPress, disabled, style, wrapStyle, glow = false, glowRadius = radii.lg, accessibilityRole = 'button', accessibilityLabel, accessibilityState, hitSlop, haptic = true }: PressScaleProps) {
   const [scale] = useState(() => new Animated.Value(1));
   const [halo] = useState(() => new Animated.Value(0));
   const to = (value: number) => {
@@ -82,7 +90,10 @@ export function PressScale({ children, onPress, onLongPress, disabled, style, wr
         onPress={onPress}
         onLongPress={onLongPress}
         disabled={disabled}
-        onPressIn={() => to(0.965)}
+        onPressIn={() => {
+          to(0.965);
+          if (haptic && onPress) tick();
+        }}
         onPressOut={() => to(1)}
         accessibilityRole={accessibilityRole}
         accessibilityLabel={accessibilityLabel}
@@ -165,6 +176,10 @@ AccessibilityInfo.isReduceMotionEnabled()
     reduceMotion = on;
   })
   .catch(() => undefined);
+// M363: the module's copy follows the switch by itself, so a component can read it at mount without a listener.
+AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => {
+  reduceMotion = on;
+});
 
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(reduceMotion);
@@ -279,34 +294,183 @@ export function usePulse(from = 0.4, to = 1, duration = 700): Animated.Value {
   return pulse;
 }
 
-/** Ghost cards while a list loads: alive, instead of an empty page with a spinner. */
-export function SkeletonCards({ count = 3 }: { count?: number }) {
-  const pulse = usePulse();
+/**
+ * M363: the skeleton. ONE native-driver value sweeps a light band across the ghost cards while a page loads; each
+ * ghost card clips its own copy of the band, so the light is only ever seen on the cards. It replaces the old
+ * opacity breath (the same single loop, alive only while something loads) and stands still under «reduce motion».
+ *
+ * `Skeleton` owns the sweep. Every shape below works alone (it makes its own `Skeleton`) or inside a shared one.
+ */
+type Sweep = { progress: Animated.Value; width: number };
+
+const SkeletonContext = createContext<Sweep | null | undefined>(undefined);
+
+function SkeletonRoot({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const [progress] = useState(() => new Animated.Value(0));
+  const [width, setWidth] = useState(0);
+  const reduced = useReducedMotion();
+  const moving = !reduced && width > 0;
+  useEffect(() => {
+    if (!moving) return;
+    progress.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(progress, { toValue: 1, duration: 1250, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.delay(350),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [progress, moving]);
+  const sweep = useMemo<Sweep | null>(() => (moving ? { progress, width } : null), [moving, progress, width]);
+  const onLayout = (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.width);
+    if (next !== width) setWidth(next);
+  };
   return (
-    <Animated.View style={[skeletonStyles.wrap, { opacity: pulse }]}>
-      {Array.from({ length: count }, (_, index) => (
-        <View key={index} style={skeletonStyles.card}>
-          <View style={skeletonStyles.thumb} />
-          <View style={skeletonStyles.lines}>
-            <View style={[skeletonStyles.bar, skeletonStyles.barWide]} />
-            <View style={[skeletonStyles.bar, skeletonStyles.barMid]} />
-            <View style={[skeletonStyles.bar, skeletonStyles.barShort]} />
-          </View>
-        </View>
-      ))}
-    </Animated.View>
+    <SkeletonContext.Provider value={sweep}>
+      <View style={[skeletonStyles.wrap, style]} onLayout={onLayout} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {children}
+      </View>
+    </SkeletonContext.Provider>
   );
 }
 
-/** Counts the shown number from where it stands to its target (the first render counts up from zero). */
+/** The frame that owns the one sweep. Shapes placed inside share it; a nested Skeleton is a plain column. */
+export function Skeleton({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const outer = useContext(SkeletonContext);
+  if (outer !== undefined) return <View style={[skeletonStyles.wrap, style]}>{children}</View>;
+  return <SkeletonRoot style={style}>{children}</SkeletonRoot>;
+}
+
+/** A ghost card: clips the light band to its own rounded box. Put SkeletonBlock children inside. */
+export function SkeletonFrame({ children, style }: { children?: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const sweep = useContext(SkeletonContext);
+  if (sweep === undefined) {
+    return (
+      <SkeletonRoot>
+        <SkeletonFrame style={style}>{children}</SkeletonFrame>
+      </SkeletonRoot>
+    );
+  }
+  // The band enters from the side the reading starts on and leaves at the other; translateX is never mirrored by RTL.
+  const far = sweep ? sweep.width : 0;
+  const range = I18nManager.isRTL ? [far, -far] : [-far, far];
+  return (
+    <View style={[skeletonStyles.frame, style]}>
+      {children}
+      {sweep ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            skeletonStyles.band,
+            { width: Math.min(260, Math.round(sweep.width * 0.6)), experimental_backgroundImage: gradients.shimmer, transform: [{ translateX: sweep.progress.interpolate({ inputRange: [0, 1], outputRange: range }) }] },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** A plain ghost block (a thumb, a line of text, a button). */
+export function SkeletonBlock({ width = '100%', height = 12, radius = radii.sm, style }: { width?: DimensionValue; height?: DimensionValue; radius?: number; style?: StyleProp<ViewStyle> }) {
+  return <View style={[{ width, height, borderRadius: radius, backgroundColor: colors.skeleton }, style]} />;
+}
+
+/** Ghost cards while a list loads: alive, instead of an empty page with a spinner. */
+export function SkeletonCards({ count = 3 }: { count?: number }) {
+  return (
+    <Skeleton>
+      {Array.from({ length: count }, (_, index) => (
+        <SkeletonFrame key={index} style={skeletonStyles.card}>
+          <SkeletonBlock width={72} height={72} radius={radii.md} />
+          <View style={skeletonStyles.lines}>
+            <SkeletonBlock />
+            <SkeletonBlock width="70%" />
+            <SkeletonBlock width="45%" />
+          </View>
+        </SkeletonFrame>
+      ))}
+    </Skeleton>
+  );
+}
+
+/** One ghost text card: a heading bar and a few lines. */
+export function SkeletonLines({ lines = 3 }: { lines?: number }) {
+  return (
+    <Skeleton>
+      <SkeletonFrame style={skeletonStyles.text}>
+        <SkeletonBlock width="55%" height={16} />
+        {Array.from({ length: lines }, (_, index) => (
+          <SkeletonBlock key={index} width={index === lines - 1 ? '62%' : '100%'} />
+        ))}
+      </SkeletonFrame>
+    </Skeleton>
+  );
+}
+
+/** A ghost banner or hero block. */
+export function SkeletonHero({ height = 200 }: { height?: number }) {
+  return (
+    <Skeleton>
+      <SkeletonFrame style={[skeletonStyles.hero, { height }]}>
+        <SkeletonBlock width="48%" height={18} />
+        <SkeletonBlock width="72%" />
+      </SkeletonFrame>
+    </Skeleton>
+  );
+}
+
+/** A ghost grid of tiles (doors, services, companies). */
+export function SkeletonTiles({ count = 4, columns = 2, height = 96 }: { count?: number; columns?: number; height?: number }) {
+  const rows = Math.ceil(count / columns);
+  return (
+    <Skeleton>
+      {Array.from({ length: rows }, (_, row) => (
+        <View key={row} style={skeletonStyles.tileRow}>
+          {Array.from({ length: columns }, (_unused, column) =>
+            row * columns + column < count ? (
+              <SkeletonFrame key={column} style={[skeletonStyles.tile, { height }]}>
+                <SkeletonBlock width={32} height={32} radius={radii.md} />
+                <SkeletonBlock width="70%" />
+              </SkeletonFrame>
+            ) : (
+              <View key={column} style={skeletonStyles.tileGap} />
+            ),
+          )}
+        </View>
+      ))}
+    </Skeleton>
+  );
+}
+
+/** The home's shape while its first data arrives: the hero, a row of doors, then two list rows. */
+export function SkeletonHome() {
+  return (
+    <Skeleton>
+      <SkeletonHero height={210} />
+      <SkeletonTiles count={2} columns={2} />
+      <SkeletonCards count={2} />
+    </Skeleton>
+  );
+}
+
+/**
+ * Counts the shown number from where it stands to its target (the first render counts up from zero).
+ * M363: a screen that calls this hook re-renders WHOLE about 20 times while the number runs — prefer <CountUp>,
+ * which keeps the counting inside one Text. Under «reduce motion» the number is simply there.
+ */
 export function useCountUp(target: number, duration = 800): number {
-  const [value, setValue] = useState(0);
-  const latest = useRef(0);
+  const [value, setValue] = useState(() => (reduceMotion ? target : 0));
+  const latest = useRef(value);
   useEffect(() => {
     const from = latest.current;
+    if (from === target) return;
+    // Under «reduce motion» the first step is also the last: the number lands on its value at once.
+    const span = reduceMotion ? 0 : duration;
     const start = Date.now();
     const timer = setInterval(() => {
-      const progress = Math.min(1, (Date.now() - start) / duration);
+      const progress = span > 0 ? Math.min(1, (Date.now() - start) / span) : 1;
       const eased = 1 - Math.pow(1 - progress, 3);
       const next = Math.round(from + (target - from) * eased);
       latest.current = next;
@@ -316,6 +480,32 @@ export function useCountUp(target: number, duration = 800): number {
     return () => clearInterval(timer);
   }, [target, duration]);
   return value;
+}
+
+type CountUpProps = Omit<TextProps, 'children'> & {
+  value: number;
+  duration?: number;
+  /** How the running number is written (default: the plain integer). */
+  format?: (shown: number) => string;
+  prefix?: string;
+  suffix?: string;
+  /** For a number that is not written by a plain Text (a price with the riyal sign): draws the running number itself. */
+  render?: (shown: number) => ReactNode;
+};
+
+/**
+ * M363: a number that counts to its value inside its OWN Text — the screen around it renders once, not on every
+ * step. Takes every Text prop (style, numberOfLines…). Screen readers get the final value, not the running one.
+ */
+export function CountUp({ value, duration = 800, format, prefix = '', suffix = '', render, accessibilityLabel, ...text }: CountUpProps) {
+  const shown = useCountUp(value, duration);
+  if (render) return <>{render(shown)}</>;
+  const write = (n: number) => `${prefix}${format ? format(n) : n}${suffix}`;
+  return (
+    <Text accessibilityLabel={accessibilityLabel ?? write(value)} {...text}>
+      {write(shown)}
+    </Text>
+  );
 }
 
 /** A light band sweeping across gold surfaces (the membership card's metal sheen). */
@@ -373,19 +563,20 @@ export function GrowBar({ percent, color = colors.gold, height = 8, trackColor =
 
 const skeletonStyles = themedStyles(() => ({
   wrap: { gap: spacing.sm, alignSelf: 'stretch' },
-  card: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    padding: spacing.md,
+  frame: {
+    overflow: 'hidden',
     borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.skeletonCard,
   },
-  thumb: { width: 72, height: 72, borderRadius: radii.md, backgroundColor: colors.surfaceElevated },
+  // Wider than it needs to be and placed by translateX alone, so the same numbers work in both directions.
+  band: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  card: { flexDirection: 'row', gap: spacing.md, padding: spacing.md },
   lines: { flex: 1, gap: spacing.sm, justifyContent: 'center' },
-  bar: { height: 12, borderRadius: radii.sm, backgroundColor: colors.surfaceElevated },
-  barWide: { alignSelf: 'stretch' },
-  barMid: { width: '70%' },
-  barShort: { width: '45%' },
+  text: { gap: spacing.sm, padding: spacing.md },
+  hero: { justifyContent: 'flex-end', gap: spacing.sm, padding: spacing.md, borderRadius: radii.xl },
+  tileRow: { flexDirection: 'row', gap: spacing.sm },
+  tile: { flex: 1, justifyContent: 'space-between', padding: spacing.md },
+  tileGap: { flex: 1 },
 }));

@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { PressScale } from '@/components/motion';
 import { t } from '@/i18n';
 import { themedStyles } from '@/theme/styles';
-import { colors, radii, spacing } from '@/theme/tokens';
+import { colors, gradients, radii, shadows, spacing } from '@/theme/tokens';
 
 /**
  * M302: the home's door to the search (`/search`). The owner's rule stands — the home opens with the logo and the
@@ -34,8 +34,11 @@ const styles = themedStyles(() => ({
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.goldFaint,
+    // M363: a small glass button — the cards' sheen and lit top edge, a golden rim.
+    backgroundColor: colors.surface,
+    experimental_backgroundImage: `${gradients.sheen}, ${gradients.surface}`,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderGoldSoft,
+    boxShadow: shadows.card,
   },
 }));

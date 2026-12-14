@@ -12,7 +12,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { GlassCard } from '@/components/lux';
 import { showMembershipGate } from '@/components/MembershipGate';
-import { entranceDelay, FadeInView, PopIn, PressScale, Sheen, useCountUp } from '@/components/motion';
+import { CountUp, entranceDelay, FadeInView, PopIn, PressScale, Sheen } from '@/components/motion';
 import { Notice } from '@/components/Notice';
 import { isProfileGate, ProfileGateNotice } from '@/components/ProfileGate';
 import { hubText, t } from '@/i18n';
@@ -205,12 +205,11 @@ function UnlockedBox({ contact, balance, projectTitle }: { contact: ProjectConta
 
 function BalanceRow({ balance }: { balance: ProjectsBalance }) {
   const total = balance.credits + balance.granted;
-  const left = useCountUp(balance.left);
   return (
     <View style={styles.balance}>
       <Ionicons name="wallet-outline" size={18} color={colors.goldText} />
       <Text style={styles.balanceLabel}>{t('unlock.balance')}</Text>
-      <Text style={styles.balanceValue}>{t('unlock.balanceLeft', { left: formatNumber(left), total: formatNumber(total) })}</Text>
+      <CountUp value={balance.left} format={(left) => t('unlock.balanceLeft', { left: formatNumber(left), total: formatNumber(total) })} style={styles.balanceValue} />
     </View>
   );
 }

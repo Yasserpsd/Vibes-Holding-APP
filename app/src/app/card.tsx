@@ -15,7 +15,7 @@ import { FormFailure, failureOf, type Failure } from '@/components/form/FormFail
 import { useFormErrors } from '@/components/form/useFormErrors';
 import { FormField } from '@/components/FormField';
 import { GlassCard, NeonPulse } from '@/components/lux';
-import { entranceDelay, FadeInView, Sheen, useCountUp } from '@/components/motion';
+import { CountUp, entranceDelay, FadeInView, Sheen } from '@/components/motion';
 import { cardGlow, cardKindOf, cardLook, PARTNERS_LOGO, type CardKind } from '@/components/membershipLook';
 import { Notice } from '@/components/Notice';
 import { Screen } from '@/components/Screen';
@@ -56,8 +56,8 @@ export default function CardScreen() {
   const router = useRouter();
   // The membership card (number + QR): no screenshot, no recording.
   useScreenShield('membership-card');
-  // M38: the countdown counts itself up, and a light band sweeps the gold now and then.
-  const daysShown = useCountUp(me?.membership.daysLeft ?? 0);
+  // M38: the countdown counts itself up (M363: inside its own Text, the card around it renders once), and a light
+  // band sweeps the gold now and then.
   const [cardSize, setCardSize] = useState<{ width: number; height: number } | null>(null);
   // M68: the member's partners promo code, printed on the card beside the membership number.
   const partners = usePartners();
@@ -211,7 +211,7 @@ export default function CardScreen() {
                 <Text style={[styles.cellLabel, { color: look.label }]}>{t('card.daysLabel')}</Text>
                 <View style={styles.daysRow}>
                   <Ionicons name="hourglass-outline" size={13} color={look.accent} />
-                  <Text style={[styles.cellValue, { color: look.strong }]}>{t('card.daysValue', { days: daysShown })}</Text>
+                  <CountUp value={me?.membership.daysLeft ?? 0} format={(days) => t('card.daysValue', { days })} style={[styles.cellValue, { color: look.strong }]} />
                 </View>
               </View>
             ) : null}

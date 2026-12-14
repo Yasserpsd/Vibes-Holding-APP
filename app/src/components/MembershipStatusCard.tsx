@@ -7,7 +7,7 @@ import { AppButton } from '@/components/AppButton';
 import { GlassCard } from '@/components/lux';
 import { showMembershipGate } from '@/components/MembershipGate';
 import { cardGlow, cardKindOf, cardLook, PARTNERS_LOGO } from '@/components/membershipLook';
-import { PopIn, Sheen, useCountUp } from '@/components/motion';
+import { CountUp, PopIn, Sheen } from '@/components/motion';
 import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { showAdvisorBalance } from '@/lib/advisorBalance';
@@ -31,8 +31,6 @@ export function MembershipStatusCard({ membership, texts, activationNote, title,
   const active = status === 'active';
   // V2: an active membership is a golden card with a metal sheen; the numbers count up into place.
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const daysShown = useCountUp(active ? membership?.daysLeft ?? 0 : 0);
-  const advisorLeftShown = useCountUp(active ? membership?.aiDailyLeft ?? 0 : 0);
   const tone = active ? colors.success : status === 'expired' ? colors.danger : status === 'unactivated' ? colors.warning : colors.textMuted;
   const icon = active ? 'shield-checkmark' : status === 'guest' ? 'person-circle-outline' : 'alert-circle-outline';
   // M205: the honorary membership is its own status — never the paid wording, no days, no end date, nothing to buy.
@@ -47,10 +45,10 @@ export function MembershipStatusCard({ membership, texts, activationNote, title,
   const meta =
     membership?.status === 'active' ? (
       <View style={styles.meta}>
-        {membership.daysLeft !== null && !honorary ? <Text style={[styles.metaText, given && { color: given.body }]}>{t('membership.daysLeft', { days: daysShown })}</Text> : null}
+        {membership.daysLeft !== null && !honorary ? <CountUp value={active ? membership.daysLeft : 0} format={(days) => t('membership.daysLeft', { days })} style={[styles.metaText, given && { color: given.body }]} /> : null}
         {membership.endDate && !honorary ? <Text style={[styles.metaText, given && { color: given.body }]}>{t('membership.endsOn', { date: formatArabicDate(membership.endDate) })}</Text> : null}
         {showAdvisorBalance(membership.aiDailyLeft, membership.aiDailyLimit) ? (
-          <Text style={[styles.metaText, given && { color: given.body }]}>{t('membership.advisorBalance', { left: advisorLeftShown, limit: membership.aiDailyLimit })}</Text>
+          <CountUp value={active ? membership.aiDailyLeft ?? 0 : 0} format={(left) => t('membership.advisorBalance', { left, limit: membership.aiDailyLimit })} style={[styles.metaText, given && { color: given.body }]} />
         ) : null}
       </View>
     ) : null;

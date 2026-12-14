@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
-import { useCallback, useState, type ReactElement } from 'react';
+import { memo, useCallback, useState, type ReactElement } from 'react';
 import { Image, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAgenda } from '@/api/agenda';
 import { displayProfile } from '@/api/auth';
-import { useHomeContent, useMeetupsContent, useServices, type HomeContent, type HomePortal, type HomeCta, type HomeSectionKey, type PortalKey } from '@/api/content';
+import { useHomeContent, useMeetupsContent, useServices, type HomeContent, type HomePortal, type HomeCta, type HomeSectionKey, type PortalKey, type Service } from '@/api/content';
 import { useHq } from '@/api/hq';
 import { launchStart, useAppImages, usePhotoSetOrStandin } from '@/api/images';
 import { usePartners, type Partner } from '@/api/partners';
@@ -18,27 +18,27 @@ import { useAuth } from '@/auth/AuthProvider';
 import { ClampText } from '@/components/ClampText';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
 import { AffiliateHomeCard } from '@/components/AffiliateHomeCard';
-import { AgendaBlock } from '@/components/AgendaBlock';
-import { MeetupsBlock } from '@/components/MeetupsBlock';
-import { ClubTourStrip } from '@/components/ClubTourStrip';
+import { AgendaBlock as AgendaBlockPlain } from '@/components/AgendaBlock';
+import { MeetupsBlock as MeetupsBlockPlain } from '@/components/MeetupsBlock';
+import { ClubTourStrip as ClubTourStripPlain } from '@/components/ClubTourStrip';
 import { WorkshopAdPopup } from '@/components/WorkshopAd';
 import { GlassCard, GoldGradient, GoldHairline } from '@/components/lux';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
-import { HomeDoorTiles } from '@/components/HomeDoorTiles';
+import { HomeDoorTiles as HomeDoorTilesPlain } from '@/components/HomeDoorTiles';
 import { HomeSearchButton } from '@/components/HomeSearchButton';
 import { HomeTopVideo } from '@/components/HomeTopVideo';
-import { MembershipBenefitsBlock } from '@/components/MembershipBenefitsBlock';
+import { MembershipBenefitsBlock as MembershipBenefitsBlockPlain } from '@/components/MembershipBenefitsBlock';
 import { MembershipHomeCard } from '@/components/MembershipGate';
-import { entranceDelay, FadeInView, Floating, PressScale, SkeletonCards } from '@/components/motion';
-import { PeopleBlock } from '@/components/PeopleBlock';
+import { entranceDelay, FadeInView, Floating, PressScale, Skeleton, SkeletonBlock, SkeletonFrame } from '@/components/motion';
+import { PeopleBlock as PeopleBlockPlain } from '@/components/PeopleBlock';
 import { PhotoDoorCard } from '@/components/PhotoDoorCard';
-import { ProjectsBankCarousel } from '@/components/ProjectsBankCarousel';
-import { HOME_POSTS_LIMIT, PostsBlock } from '@/components/PostsBlock';
+import { ProjectsBankCarousel as ProjectsBankCarouselPlain } from '@/components/ProjectsBankCarousel';
+import { HOME_POSTS_LIMIT, PostsBlock as PostsBlockPlain } from '@/components/PostsBlock';
 import { RotatingBanner } from '@/components/RotatingBanner';
 import { SatisfactionCard } from '@/components/SatisfactionCard';
 import { UnlockFollowUp } from '@/components/project/UnlockFollowUp';
 import { Screen } from '@/components/Screen';
-import { NewsCarousel } from '@/components/NewsCarousel';
+import { NewsCarousel as NewsCarouselPlain } from '@/components/NewsCarousel';
 import { JourneyChecklist } from '@/components/JourneyChecklist';
 import { PhotoStepCard } from '@/components/PhotoStepCard';
 import { NextVisitCard } from '@/components/NextVisitCard';
@@ -77,6 +77,21 @@ const FLAGSHIP_SERVICE = 'success-partners';
 const SECTIONS_SHOWN = 4;
 const VIDEO_WIDTH = 240;
 
+// M363 (speed): the home is one component with ten queries, the account and three local states; each of them
+// landing draws the WHOLE page again — at a cold start that is several full passes in the first second, exactly
+// while the entrance animations run. The heavy blocks below take no props, or only values that keep their identity
+// between passes (a string, the same object out of the query cache), and each reads its own data through its own
+// hooks: memoised, a pass of the home skips them unless their own data changed. Nothing about them changes.
+const PeopleBlock = memo(PeopleBlockPlain);
+const PostsBlock = memo(PostsBlockPlain);
+const AgendaBlock = memo(AgendaBlockPlain);
+const MeetupsBlock = memo(MeetupsBlockPlain);
+const ClubTourStrip = memo(ClubTourStripPlain);
+const NewsCarousel = memo(NewsCarouselPlain);
+const ProjectsBankCarousel = memo(ProjectsBankCarouselPlain);
+const MembershipBenefitsBlock = memo(MembershipBenefitsBlockPlain);
+const HomeDoorTiles = memo(HomeDoorTilesPlain);
+
 // M74: the default block order (an older server sends no personas map). New blocks render only when the server carries them.
 // The membership block left the home page for good (owner, 2026-10-17), and the golden strip followed it
 // (owner, 2026-10-18) — «جولة في النادي» stands in its place; a server order naming either is skipped.
@@ -101,9 +116,6 @@ export default function HomeScreen() {
   const hq = useHq();
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
-  // M102 / M261: the services grid opens in full behind «اضغط للمزيد».
-  const [gridOpen, setGridOpen] = useState(false);
-  const [sectionsOpen, setSectionsOpen] = useState(false);
   // Tab screens keep the floating «اسأل المستشار» button above the tab bar.
   useAdvisorScreen({ type: 'screen', id: 'home', title: t('tabs.home') }, true);
   // M75: opening the home clears its +N badge.
@@ -154,7 +166,7 @@ export default function HomeScreen() {
     return (
       <Screen aboveTabBar backdrop={false}>
         {home.isLoading ? (
-          <SkeletonCards count={4} />
+          <HomeSkeleton />
         ) : (
           <StateView loading={false} error={home.error} onRetry={() => void home.refetch()} />
         )}
@@ -229,8 +241,6 @@ export default function HomeScreen() {
   const flagship = personaKey === 'neutral' || personaKey === 'entrepreneur' ? (allServices.find((service) => service.key === FLAGSHIP_SERVICE) ?? null) : null;
   const fullGrid = orderedServices.filter((service) => !(flagship && service.key === FLAGSHIP_SERVICE) && !(personaKey === 'entrepreneur' && service.key === 'app-publish'));
   const shownFirst = personaKey === 'entrepreneur' ? 2 : 4;
-  const teaser = gridOpen ? fullGrid : fullGrid.slice(0, shownFirst);
-  const gridCollapsible = fullGrid.length > shownFirst;
 
   const sections: Partial<Record<HomeSectionKey, () => ReactElement | null>> = {
     famous: () => <PeopleBlock key="famous" block={content.famous} />,
@@ -256,33 +266,11 @@ export default function HomeScreen() {
     // Owner's TestFlight pass (2026-11-22: «واقسام النادي نفس الفكرة… يكون بس 4 واضغط للمزيد»): one row of four —
     // the HQ, the meetups and workshops calendar, the workshops and the membership — and the same gold bar opens
     // the other eight.
-    quickActions: () => {
-      const tiles: { icon: IoniconName; label: string; route: string }[] = [
-        { icon: 'business-outline', label: t('account.menu.hq'), route: '/hq' },
-        { icon: 'calendar-outline', label: t('nav.agenda'), route: '/agenda' },
-        { icon: 'easel-outline', label: t('nav.workshops'), route: '/workshops' },
-        { icon: 'ribbon-outline', label: t('nav.membership'), route: '/membership' },
-        signedIn ? { icon: 'card-outline', label: t('nav.card'), route: '/card' } : { icon: 'grid-outline', label: t('nav.services'), route: '/services' },
-        { icon: 'stats-chart-outline', label: t('nav.markets'), route: '/markets' },
-        { icon: 'sparkles-outline', label: t('nav.people'), route: '/people' },
-        { icon: 'pricetags-outline', label: t('nav.partners'), route: '/partners' },
-        { icon: 'document-text-outline', label: t('nav.decisions'), route: '/news/decisions' },
-        { icon: 'play-circle-outline', label: t('account.menu.videos'), route: '/videos' },
-        signedIn ? { icon: 'gift-outline', label: t('account.menu.invite'), route: '/invite' } : { icon: 'information-circle-outline', label: t('nav.about'), route: '/about' },
-        { icon: 'chatbubbles-outline', label: t('account.menu.contact'), route: '/contact' },
-      ];
-      return (
-        <FadeInView key="quickActions" delay={180}>
-          <SectionHeader icon="apps-outline" title={t('home.sections')} />
-          <View style={styles.quickRow}>
-            {(sectionsOpen ? tiles : tiles.slice(0, SECTIONS_SHOWN)).map((tile) => (
-              <QuickAction key={tile.route} icon={tile.icon} label={tile.label} onPress={() => pushRoute(tile.route)} />
-            ))}
-          </View>
-          <MoreBar open={sectionsOpen} onPress={() => setSectionsOpen((open) => !open)} moreLabel={t('home.moreSections')} lessLabel={t('home.lessSections')} />
-        </FadeInView>
-      );
-    },
+    quickActions: () => (
+      <FadeInView key="quickActions" delay={180}>
+        <ClubSections signedIn={signedIn} onOpen={pushRoute} />
+      </FadeInView>
+    ),
     // M84 (owner): the Projects Bank block with the auto-rotating images, «زي الموقع بالظبط».
     projectsBank: () =>
       content.projectsBank ? (
@@ -367,16 +355,7 @@ export default function HomeScreen() {
             <AppPublishDoor onPress={() => pushRoute('/service/app-publish')} />
           </View>
         ) : null}
-        {/* M85: the light 2-column tiles, on the home too. */}
-        <View style={serviceGridStyle}>
-          {teaser.map((service, index) => (
-            <FadeInView key={service.key} delay={entranceDelay(index)} style={serviceTileWrapStyle}>
-              <ServiceTile service={service} onPress={() => router.push({ pathname: '/service/[key]', params: { key: service.key } })} />
-            </FadeInView>
-          ))}
-        </View>
-        {/* M102 / M261 (owner: «يفضل اضغط للمزيد… ده اهم شئ»): the rest of the grid, behind one loud tap. */}
-        {gridCollapsible ? <MoreBar open={gridOpen} onPress={() => setGridOpen((open) => !open)} moreLabel={t('home.moreServices')} lessLabel={t('home.lessServices')} /> : null}
+        <ServicesGrid services={fullGrid} shownFirst={shownFirst} onOpen={(key) => router.push({ pathname: '/service/[key]', params: { key } })} />
       </FadeInView>
     ),
     // M68 «شركاؤنا»: renders only when the server already carries the block and at least one partner is visible.
@@ -432,8 +411,12 @@ export default function HomeScreen() {
             alongside every other animation and dragged weaker phones. The floating emblem stays. */}
         <FadeInView offset={12}>
           <Floating>
-            <View style={styles.emblemRing}>
-              <Image source={clubEmblem} style={styles.emblem} resizeMode="contain" accessibilityLabel={t('common.clubName')} />
+            {/* M363: the emblem on a medallion — a quiet outer ring, then a glass disc with a golden rim, a lit top
+                edge and a STILL golden glow (no loop: the home's endless animations left in 2026-10-19). */}
+            <View style={styles.emblemHalo}>
+              <View style={styles.emblemRing}>
+                <Image source={clubEmblem} style={styles.emblem} resizeMode="contain" accessibilityLabel={t('common.clubName')} />
+              </View>
             </View>
           </Floating>
         </FadeInView>
@@ -506,6 +489,107 @@ export default function HomeScreen() {
         </View>
       </FadeInView>
     </Screen>
+  );
+}
+
+/**
+ * M363: the home's own shape while its first data arrives (a first open with nothing saved) — the medallion, the
+ * title and the two lines under it stand exactly where the hero will, then the picture, the two door tiles and a
+ * row of four, so the page fills in without a jump. One light band sweeps all of it (Skeleton); still under
+ * «reduce motion».
+ */
+function HomeSkeleton() {
+  return (
+    <Skeleton>
+      <View style={styles.hero}>
+        <SkeletonBlock width={88} height={88} radius={radii.pill} style={styles.ghostEmblem} />
+        <View style={styles.ghostTitle}>
+          <SkeletonBlock width="58%" height={18} />
+        </View>
+        <View style={styles.ghostLine}>
+          <SkeletonBlock width="86%" />
+        </View>
+        <View style={styles.ghostLine}>
+          <SkeletonBlock width="64%" />
+        </View>
+      </View>
+      <SkeletonFrame style={styles.ghostBanner} />
+      <View style={styles.ghostPair}>
+        <SkeletonFrame style={styles.ghostDoor} />
+        <SkeletonFrame style={styles.ghostDoor} />
+      </View>
+      <View style={styles.ghostHeading}>
+        <SkeletonBlock width="42%" height={16} />
+      </View>
+      <View style={styles.ghostPair}>
+        {[0, 1, 2, 3].map((index) => (
+          <SkeletonFrame key={index} style={styles.ghostTile}>
+            <SkeletonBlock width={40} height={40} radius={radii.pill} />
+            <SkeletonBlock width="70%" height={10} />
+          </SkeletonFrame>
+        ))}
+      </View>
+    </Skeleton>
+  );
+}
+
+/**
+ * M261: the club's whole map as icon tiles, one row of four up front and the gold bar for the other eight.
+ * M363: the block keeps its own «open» state — a tap on the bar draws these twelve tiles again, not the whole home.
+ *
+ * M261 (owner: «نبين كل… المخفية»): the four quick tiles grew into the club's whole map, for everyone — the screens
+ * that only the account menu (or nothing at all, like the prices) used to reach. Twelve tiles either way, so the
+ * rows of four stay full: the member's card and invite stand where the guest reads the services and «عنّا».
+ * Owner's TestFlight pass (2026-11-22: «واقسام النادي نفس الفكرة… يكون بس 4 واضغط للمزيد»): one row of four — the HQ,
+ * the meetups and workshops calendar, the workshops and the membership — and the same gold bar opens the other eight.
+ */
+function ClubSections({ signedIn, onOpen }: { signedIn: boolean; onOpen: (route: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const tiles: { icon: IoniconName; label: string; route: string }[] = [
+    { icon: 'business-outline', label: t('account.menu.hq'), route: '/hq' },
+    { icon: 'calendar-outline', label: t('nav.agenda'), route: '/agenda' },
+    { icon: 'easel-outline', label: t('nav.workshops'), route: '/workshops' },
+    { icon: 'ribbon-outline', label: t('nav.membership'), route: '/membership' },
+    signedIn ? { icon: 'card-outline', label: t('nav.card'), route: '/card' } : { icon: 'grid-outline', label: t('nav.services'), route: '/services' },
+    { icon: 'stats-chart-outline', label: t('nav.markets'), route: '/markets' },
+    { icon: 'sparkles-outline', label: t('nav.people'), route: '/people' },
+    { icon: 'pricetags-outline', label: t('nav.partners'), route: '/partners' },
+    { icon: 'document-text-outline', label: t('nav.decisions'), route: '/news/decisions' },
+    { icon: 'play-circle-outline', label: t('account.menu.videos'), route: '/videos' },
+    signedIn ? { icon: 'gift-outline', label: t('account.menu.invite'), route: '/invite' } : { icon: 'information-circle-outline', label: t('nav.about'), route: '/about' },
+    { icon: 'chatbubbles-outline', label: t('account.menu.contact'), route: '/contact' },
+  ];
+  return (
+    <>
+      <SectionHeader icon="apps-outline" title={t('home.sections')} />
+      <View style={styles.quickRow}>
+        {(open ? tiles : tiles.slice(0, SECTIONS_SHOWN)).map((tile) => (
+          <QuickAction key={tile.route} icon={tile.icon} label={tile.label} onPress={() => onOpen(tile.route)} />
+        ))}
+      </View>
+      <MoreBar open={open} onPress={() => setOpen((value) => !value)} moreLabel={t('home.moreSections')} lessLabel={t('home.lessSections')} />
+    </>
+  );
+}
+
+/**
+ * M85: the light 2-column service tiles, on the home too; M102 / M261 (owner: «يفضل اضغط للمزيد… ده اهم شئ»): the
+ * rest of the grid waits behind one loud tap. M363: the grid keeps its own «open» state, like ClubSections.
+ */
+function ServicesGrid({ services, shownFirst, onOpen }: { services: Service[]; shownFirst: number; onOpen: (key: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? services : services.slice(0, shownFirst);
+  return (
+    <>
+      <View style={serviceGridStyle}>
+        {shown.map((service, index) => (
+          <FadeInView key={service.key} delay={entranceDelay(index)} style={serviceTileWrapStyle}>
+            <ServiceTile service={service} onPress={() => onOpen(service.key)} />
+          </FadeInView>
+        ))}
+      </View>
+      {services.length > shownFirst ? <MoreBar open={open} onPress={() => setOpen((value) => !value)} moreLabel={t('home.moreServices')} lessLabel={t('home.lessServices')} /> : null}
+    </>
   );
 }
 
@@ -767,16 +851,41 @@ function FooterLink({ icon, label, onPress }: { icon: IoniconName; label: string
 const styles = themedStyles(() => ({
   // M85c: the hero got compact — the screen belongs to the content, not the emblem.
   hero: { alignItems: 'center', gap: 2, paddingTop: spacing.xs },
-  emblemRing: {
+  // M363: the medallion keeps the hero's 88 pt — an outer ring as a quiet wash, the lit disc inside it.
+  emblemHalo: {
     width: 88,
     height: 88,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.goldFaint,
+    borderWidth: 1,
+    borderColor: colors.borderGoldSoft,
     marginBottom: 2,
   },
-  emblem: { width: 62, height: 62 },
+  emblemRing: {
+    width: 74,
+    height: 74,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    experimental_backgroundImage: `${gradients.goldWash}, ${gradients.surface}`,
+    borderWidth: 1,
+    borderColor: colors.borderGold,
+    // A still glow: the warm lit edge inside, the golden halo outside (navy depth in the light theme).
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}, ${shadows.glowGoldStrong}`,
+  },
+  emblem: { width: 58, height: 58 },
+  // M363: the skeleton's ghosts — the same boxes as the hero's lines (title 34, text 26) and the blocks under it.
+  ghostEmblem: { marginBottom: 2 },
+  ghostTitle: { height: 34, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  ghostLine: { height: 26, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  ghostBanner: { height: 200, borderRadius: radii.xl, marginTop: spacing.md },
+  ghostPair: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  ghostDoor: { flex: 1, aspectRatio: 4 / 6, borderRadius: radii.xl },
+  ghostHeading: { height: 28, justifyContent: 'center', marginTop: spacing.sm },
+  ghostTile: { flex: 1, height: 92, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
   heroDivider: { width: 72, marginTop: spacing.xs, alignSelf: 'center' },
   heroTitle: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 34, color: colors.textPrimary, textAlign: 'center' },
   heroSubtitle: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
@@ -803,7 +912,8 @@ const styles = themedStyles(() => ({
     borderRadius: radii.md,
     backgroundColor: colors.gold,
     experimental_backgroundImage: gradients.gold,
-    boxShadow: shadows.glowGold,
+    // M363: the metal bevel inside the bar, its halo outside.
+    boxShadow: `${shadows.bevel}, ${shadows.glowGold}`,
     marginTop: spacing.sm,
   },
   moreServicesText: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 23, color: colors.goldInk },
@@ -817,7 +927,7 @@ const styles = themedStyles(() => ({
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: shadows.glowGoldFaint,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
   },
   portalChipTitle: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 22, color: colors.textPrimary, textAlign: 'center' },
   portalChipSubtitle: { ...typography.caption, fontSize: 10, lineHeight: 15, color: colors.textSecondary, textAlign: 'center' },
@@ -826,6 +936,7 @@ const styles = themedStyles(() => ({
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   quickItem: { flexBasis: '21%', flexGrow: 1 },
   quickCard: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm, paddingHorizontal: 4 },
+  // M363: the icon sits in a small lit well — a golden rim and a warm top edge instead of a flat wash.
   quickIcon: {
     width: 40,
     height: 40,
@@ -833,7 +944,9 @@ const styles = themedStyles(() => ({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.goldSoft,
-    boxShadow: shadows.glowGoldFaint,
+    borderWidth: 1,
+    borderColor: colors.borderGoldSoft,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}, ${shadows.glowGoldFaint}`,
   },
   // Reserved two-line height: a one-line label keeps its tile as tall as the rest of the row.
   quickLabel: { ...typography.caption, fontSize: 10, lineHeight: 15, minHeight: 30, fontFamily: fonts.medium, color: colors.textPrimary, textAlign: 'center' },
@@ -846,7 +959,7 @@ const styles = themedStyles(() => ({
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: shadows.glowGoldFaint,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
   },
   advisorTexts: { flex: 1, gap: 2 },
   advisorTitle: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 24, color: colors.textPrimary, textAlign: textStart },
@@ -868,7 +981,7 @@ const styles = themedStyles(() => ({
     gap: spacing.xs,
     paddingVertical: spacing.sm,
     borderRadius: radii.md,
-    boxShadow: shadows.glowGoldFaint,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
   },
   advisorCtaText: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 22, color: colors.goldInk },
   // M74-7: the podcast stage card.
@@ -879,7 +992,7 @@ const styles = themedStyles(() => ({
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: shadows.glowGold,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGold}`,
   },
   podcastTexts: { flex: 1, gap: 2 },
   podcastTitle: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 23, color: colors.textPrimary, textAlign: textStart },
@@ -913,7 +1026,7 @@ const styles = themedStyles(() => ({
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: shadows.glowGold,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGold}`,
   },
   membershipTexts: { flex: 1, gap: 2 },
   membershipTitle: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 23, color: colors.textPrimary, textAlign: textStart },
@@ -927,8 +1040,10 @@ const styles = themedStyles(() => ({
     gap: spacing.md,
     padding: spacing.md,
     borderRadius: radii.xl,
-    boxShadow: shadows.glowGold,
+    // M363: a slab of the logo's metal — bevelled edges inside, the halo outside.
+    boxShadow: `${shadows.bevel}, ${shadows.glowGold}`,
   },
+  // The dark socket the icon sits in: pressed into the metal (a shade along its top edge).
   plusBadge: {
     width: 48,
     height: 48,
@@ -936,6 +1051,7 @@ const styles = themedStyles(() => ({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.goldInk,
+    boxShadow: 'inset 0 2px 3px rgba(0, 0, 0, 0.55)',
   },
   plusTexts: { flex: 1, gap: 2 },
   plusTitle: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 24, color: colors.goldInk, textAlign: textStart },
@@ -974,6 +1090,9 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
+    // M363: the same glass as the cards — the sheen, the lit top edge and the depth.
+    experimental_backgroundImage: `${gradients.sheen}, ${gradients.surface}`,
+    boxShadow: shadows.card,
   },
   footerLinkText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.textPrimary },
 }));

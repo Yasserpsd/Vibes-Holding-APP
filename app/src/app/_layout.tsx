@@ -22,6 +22,7 @@ import { AuthProvider } from '@/auth/AuthProvider';
 import { GuestGate, GuestGateProvider } from '@/auth/GuestGate';
 import { GlobalTabBar } from '@/components/GlobalTabBar';
 import { GuestNudge } from '@/components/GuestNudge';
+import { glassHeader } from '@/components/HeaderGlass';
 import { AppLockGate } from '@/components/AppLockGate';
 import { AdminPopup } from '@/components/AdminPopup';
 import { CrashScreen } from '@/components/CrashScreen';
@@ -48,11 +49,13 @@ import { initI18n, t } from '@/i18n';
 import { isRTL, syncDirection } from '@/i18n/direction';
 import { syncStrings } from '@/i18n/remote';
 import { installNotificationHandler } from '@/lib/notifications';
-import { persistQueryCache, restoreQueryCache } from '@/lib/queryCache';
+import { restoreRatios } from '@/lib/imageUrl';
+import { LaunchPrefetch } from '@/lib/prefetch';
+import { keepLonger, persistQueryCache, restoreQueryCache } from '@/lib/queryCache';
 import { memberMayBeTyping, reloadApp } from '@/lib/reloadApp';
 import { coverAppSwitcher } from '@/lib/screenShield';
 import { loadTheme } from '@/theme/theme';
-import { colors, fonts, getThemeName, typography } from '@/theme/tokens';
+import { colors, getThemeName } from '@/theme/tokens';
 
 installNotificationHandler();
 // iPhone: the app is blurred in the app switcher (binary 1.5.0 on; a no-op before it).
@@ -74,6 +77,11 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 60_000,
+      // M363: an answer nobody is looking at stays in memory for half an hour (the library's default is five minutes):
+      // going back to a screen draws it at once and refreshes behind, instead of a skeleton. What the cache FILE
+      // keeps lives a whole day (keepLonger, lib/queryCache.ts); a query that sets its own life (the project access
+      // answer, `gcTime: 0`) keeps it.
+      gcTime: 30 * 60_000,
       // One more try for a lost connection, a 5xx, a deadline (408) or a rate limit (429). Any other 4xx is final:
       // asking again for a 401 / 403 / 404 / 426 only doubles the call and delays the error state by a second.
       // Owner, 2026-11-30 («يوصل نوتفكيشن… افتح يطلعلي تعذّر الاتصال بالخادم»; the server's log shows no failed and no
@@ -89,6 +97,8 @@ const queryClient = new QueryClient({
   },
 });
 
+keepLonger(queryClient);
+
 // TanStack's refetch-on-focus listens to a browser window, which a phone does not have: the app's own foreground
 // state drives it, so what is stale on screen refreshes when the member comes back to the app.
 focusManager.setEventListener((handleFocus) => {
@@ -99,14 +109,12 @@ focusManager.setEventListener((handleFocus) => {
 // M196: a function, not a constant — it reads the active palette at render, after loadTheme().
 const detailHeader = () => ({
   headerShown: true,
-  headerStyle: { backgroundColor: colors.surface },
-  headerTintColor: colors.gold,
-  headerTitleStyle: { fontFamily: fonts.semiBold, fontSize: typography.subtitle.fontSize, color: colors.textPrimary },
   headerTitleAlign: 'center' as const,
   headerBackButtonDisplayMode: 'minimal' as const,
-  headerShadowVisible: false,
   // V2: detail pages rise in with a fade — softer than the default hard slide.
   animation: 'fade_from_bottom' as const,
+  // M363: the glass header — transparent native bar over the sheet, gold back arrow, title style.
+  ...glassHeader(),
 });
 
 /**
@@ -160,7 +168,8 @@ export default function RootLayout() {
   useEffect(() => {
     if (!i18nReady) return;
     let unsubscribe: (() => void) | null = null;
-    void restoreQueryCache(queryClient).finally(() => {
+    // M363: the banners' remembered shapes come back in the same wait (one small file), so their boxes open at their final height.
+    void Promise.allSettled([restoreQueryCache(queryClient), restoreRatios()]).finally(() => {
       unsubscribe = persistQueryCache(queryClient);
       setCacheReady(true);
     });
@@ -241,6 +250,8 @@ export default function RootLayout() {
           <VisitorPush />
           <AdsAttribution />
           <SyncPoller />
+          {/* M363: once the home has its data, the other tabs' answers and first pictures are fetched ahead (lib/prefetch.ts). */}
+          <LaunchPrefetch />
           <ScreenTracker />
           <StatusBar style={getThemeName() === 'light' ? 'dark' : 'light'} />
           <AskAdvisorProvider>

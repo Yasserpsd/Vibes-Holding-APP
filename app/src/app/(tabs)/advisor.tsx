@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuthConfig } from '@/api/auth';
@@ -9,11 +9,12 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AdvisorChat } from '@/components/advisor/AdvisorChat';
 import { openingFor, parseContextParams, type ChatContext, type ChatOpening, type ContextParams } from '@/components/advisor/context';
 import { AppButton } from '@/components/AppButton';
-import { entranceDelay, FadeInView } from '@/components/motion';
+import { Aurora } from '@/components/lux';
+import { entranceDelay, FadeInView, Skeleton, SkeletonBlock, SkeletonFrame } from '@/components/motion';
 import { PlaceholderScreen } from '@/components/PlaceholderScreen';
 import { t } from '@/i18n';
 import { themedStyles } from '@/theme/styles';
-import { colors, spacing } from '@/theme/tokens';
+import { colors, radii, spacing } from '@/theme/tokens';
 
 export default function AdvisorScreen() {
   const router = useRouter();
@@ -45,8 +46,26 @@ export default function AdvisorScreen() {
 
   if (status === 'loading') {
     return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator color={colors.gold} size="large" />
+      // M363: the chat's own shape while the session is read — the advisor's bubble, the member's, the advisor's
+      // again, and the composer at the bottom — instead of a lone spinner. One light band sweeps all of it.
+      <SafeAreaView style={styles.loading} accessibilityLabel={t('common.loading')}>
+        <Aurora />
+        <Skeleton style={styles.ghostChat}>
+          <SkeletonFrame style={[styles.ghostBubble, styles.ghostTheirs]}>
+            <SkeletonBlock width="82%" />
+            <SkeletonBlock width="56%" />
+          </SkeletonFrame>
+          <SkeletonFrame style={[styles.ghostBubble, styles.ghostMine]}>
+            <SkeletonBlock width="70%" />
+          </SkeletonFrame>
+          <SkeletonFrame style={[styles.ghostBubble, styles.ghostTheirs, styles.ghostLong]}>
+            <SkeletonBlock width="90%" />
+            <SkeletonBlock width="76%" />
+            <SkeletonBlock width="44%" />
+          </SkeletonFrame>
+          <View style={styles.ghostSpace} />
+          <SkeletonFrame style={styles.ghostComposer} />
+        </Skeleton>
       </SafeAreaView>
     );
   }
@@ -82,6 +101,13 @@ export default function AdvisorScreen() {
 }
 
 const styles = themedStyles(() => ({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.black },
+  loading: { flex: 1, backgroundColor: colors.black },
+  ghostChat: { flex: 1, gap: spacing.md, padding: spacing.md },
+  ghostBubble: { gap: spacing.sm, padding: spacing.md, borderRadius: radii.lg },
+  ghostTheirs: { width: '74%', alignSelf: 'flex-start' },
+  ghostMine: { width: '52%', alignSelf: 'flex-end' },
+  ghostLong: { width: '82%' },
+  ghostSpace: { flex: 1 },
+  ghostComposer: { height: 52, borderRadius: radii.pill },
   actions: { gap: spacing.sm, alignSelf: 'stretch' },
 }));

@@ -119,8 +119,10 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGold,
     backgroundColor: colors.goldSoft,
+    // M363: a warm lit edge inside the ring.
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
-  badgeLocked: { borderColor: colors.border, backgroundColor: colors.surfaceElevated },
+  badgeLocked: { borderColor: colors.border, backgroundColor: colors.surfaceElevated, boxShadow: undefined },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

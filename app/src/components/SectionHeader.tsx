@@ -65,7 +65,8 @@ const styles = themedStyles(() => ({
     borderRadius: 2,
     backgroundColor: colors.gold,
     experimental_backgroundImage: gradients.gold,
-    boxShadow: shadows.glowGoldFaint,
+    // M363: the bar is a strip of the same metal as the buttons — bevel inside, a whisper of light outside.
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
     marginBottom: 2,
   },
   texts: { flex: 1, gap: 2 },
@@ -80,6 +81,7 @@ const styles = themedStyles(() => ({
     backgroundColor: colors.goldSoft,
     borderWidth: 1,
     borderColor: colors.borderGoldSoft,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}`,
   },
   title: { ...typography.subtitle, color: colors.gold, textAlign: textStart, flex: 1 },
   subtitle: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
@@ -95,7 +97,7 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: colors.borderGold,
     backgroundColor: colors.goldSoft,
-    boxShadow: shadows.glowGoldFaint,
+    boxShadow: `inset 0 1px 0 ${colors.highlightGold}, ${shadows.glowGoldFaint}`,
   },
   ctaText: { fontFamily: fonts.semiBold, fontSize: 12, lineHeight: 19, color: colors.goldLightText },
   // M75: the unread «+N» pill.
@@ -105,8 +107,9 @@ const styles = themedStyles(() => ({
     paddingVertical: 1,
     borderRadius: 999,
     backgroundColor: colors.gold,
+    experimental_backgroundImage: gradients.gold,
     alignItems: 'center',
-    boxShadow: shadows.glowGoldFaint,
+    boxShadow: `${shadows.bevel}, ${shadows.glowGoldFaint}`,
   },
-  badgeText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 17, color: colors.goldInk },
+  badgeText: { ...typography.micro, fontFamily: fonts.bold, lineHeight: 17, color: colors.goldInk },
 }));

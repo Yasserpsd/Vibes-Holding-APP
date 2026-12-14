@@ -21,7 +21,17 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const WRITE_DELAY_MS = 1000;
 // M165: 'auth' holds only the public registration config (countries, personas): the completion gate and
 // the register screen draw their fields from the file at once and refresh behind.
-const KEEP_ROOTS = new Set(['content', 'services', 'videos', 'partners', 'posts', 'people', 'agenda', 'projects', 'golden', 'meetups', 'auth']);
+// M363: 'images' (the home's moving banners, the photo sets, the page photographs), 'markets' and the affiliate guide
+// are the same for every viewer and are what the first screens draw, so they come back from the file too.
+const KEEP_ROOTS = new Set(['content', 'services', 'videos', 'partners', 'posts', 'people', 'agenda', 'projects', 'golden', 'meetups', 'auth', 'images', 'markets', 'affiliate-guide']);
+// M363: roots of which only the shared part is kept — the second word of the key must be one of these. Everything
+// else under them belongs to the member and never reaches the disk: 'hq' visits / wallet / pass / slots / waitlist /
+// admin, 'news' prefs and the feed keyed by the member, and any other 'membership' key.
+const KEEP_PARTS: Record<string, readonly string[]> = {
+  hq: ['overview'],
+  news: ['home', 'number', 'topics'],
+  membership: ['content', 'store'],
+};
 
 // The server answers in the app's language (x-app-lang), so a snapshot belongs to the language it was
 // saved in: after a language switch the other language's copy is dropped, never painted (owner, 2026-11-01).
@@ -66,11 +76,29 @@ export async function dropQueryCacheFile(): Promise<void> {
 }
 
 function keepQuery(queryKey: readonly unknown[]): boolean {
-  if (typeof queryKey[0] !== 'string' || !KEEP_ROOTS.has(queryKey[0])) return false;
-  // The member's ticket (name and QR) and the signed recording links never go to disk (keys in api/agenda.ts:
-  // ['agenda', 'ticket', …] and ['agenda', 'recordings', …]). The same test drops them from an older file on restore.
-  if (queryKey[0] === 'agenda' && (queryKey[1] === 'ticket' || queryKey[1] === 'recordings')) return false;
+  const [root, part] = queryKey;
+  if (typeof root !== 'string') return false;
+  const parts = KEEP_PARTS[root];
+  if (parts) return typeof part === 'string' && parts.includes(part);
+  if (!KEEP_ROOTS.has(root)) return false;
+  // The member's ticket (name and QR), the guest ticket he holds and the signed recording links never go to disk
+  // (keys in api/agenda.ts: ['agenda', 'ticket' | 'guest-ticket' | 'recordings', …]). The same test drops them from
+  // an older file on restore.
+  if (root === 'agenda' && (part === 'ticket' || part === 'guest-ticket' || part === 'recordings')) return false;
+  // M363: a projects list that was SEARCHED is not kept. With the longer life in memory (keepLonger below) every
+  // word typed in the bank's search box would otherwise stay in the file as a list of its own for a day.
+  if (root === 'projects' && typeof part === 'object' && part !== null && Boolean((part as { q?: unknown }).q)) return false;
   return true;
+}
+
+/**
+ * M363: what the file keeps also stays in memory for as long as the file would hold it. The default life of an
+ * unwatched query (30 minutes, app/_layout.tsx) removed the restored answers of every tab the member did not open in
+ * that time — and a removal is written at once, so they left the file too and the next launch waited for the network.
+ */
+export function keepLonger(client: QueryClient): void {
+  for (const root of KEEP_ROOTS) client.setQueryDefaults([root], { gcTime: MAX_AGE_MS });
+  for (const [root, parts] of Object.entries(KEEP_PARTS)) for (const part of parts) client.setQueryDefaults([root, part], { gcTime: MAX_AGE_MS });
 }
 
 /** Fills the cache from the last launch's file (call after initI18n). Never throws: a missing or bad file is an empty cache. */
@@ -92,7 +120,12 @@ export async function restoreQueryCache(client: QueryClient): Promise<boolean> {
   }
 }
 
-/** Mirrors the kept queries to the file after every change (coalesced). Returns the unsubscribe. */
+/**
+ * Mirrors the kept queries to the file whenever one of them changes (coalesced). Returns the unsubscribe.
+ * M363: the cache announces every observer that comes and goes and every fetch that starts; each of them used to
+ * schedule a write, so the whole cache was turned into text and written about once a second while the member
+ * browsed. Now only what changes the file's content writes it: new data for a kept query, or a kept query removed.
+ */
 export function persistQueryCache(client: QueryClient): () => void {
   const uri = fileUri();
   if (!uri) return () => undefined;
@@ -120,6 +153,8 @@ export function persistQueryCache(client: QueryClient): () => void {
   // of that synchronous run (a microtask): one write, taken when every removal of the run is done.
   let removalQueued = false;
   const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'removed' && event.type !== 'updated') return;
+    if (!keepQuery(event.query.queryKey)) return;
     if (event.type === 'removed') {
       if (removalQueued) return;
       removalQueued = true;
@@ -130,6 +165,9 @@ export function persistQueryCache(client: QueryClient): () => void {
       });
       return;
     }
+    // 'success' = an answer from the server or setQueryData; 'setState' = a reset. A fetch that starts, fails or is
+    // only marked stale leaves the data as it is: the file keeps the last good answer.
+    if (event.action.type !== 'success' && event.action.type !== 'setState') return;
     timer ??= setTimeout(flush, WRITE_DELAY_MS);
   });
   return () => {
