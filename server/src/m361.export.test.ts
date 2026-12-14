@@ -318,3 +318,18 @@ test('the honorary members and the accounts with no phone never reach a file; th
   const honorary = await new ExportService(withPeople(false)).workbook(actor, { q: '', state: 'honorary', persona: 'all', ends: 'all', wa: 'all', photo: 'all' });
   assert.deepEqual(idsOf(sheet(await read(honorary.buffer), 'الأعضاء')), [7, 9], 'chosen: the honorary ones come, still never without a phone');
 });
+
+test('in the whole file every other sheet leaves out the honorary members and the phoneless accounts too, by account number or by phone', async () => {
+  const people = [account(7, 'سارة المطيري'), account(9, 'فهد الشمري', { state: 'member', honorary: 1 }), account(10, 'نورة القحطاني', { phone: '' })];
+  const base = sources({}, true);
+  const forms = {
+    list: async () => [7, 9, 10].map((id) => submission(`s${id}`, id, 'success_partners', 'شركاء النجاح', [{ key: 'company', label: 'اسم الشركة', value: `شركة ${id}` }])),
+  } as unknown as ExportSources['forms'];
+  const link = (id: string, phone: string) => ({ id, kind: 'other', label: 'خدمة', amountSar: 100, days: 0, contactId: null, contactName: null, customer: { name: 'عميل', phone, email: 'c@example.com' }, paymentId: null, checkoutUrl: 'https://pay.example.com/x', createdBy: 'الإدارة', createdAt: '2026-12-12T08:00:00.000Z', paidAt: null, activation: 'none', activationNote: null });
+  const paylinks = { list: async () => [link('l1', '+966 55 000 0009'), link('l2', '+966550000077')] } as unknown as ExportSources['paylinks'];
+  const file = await new ExportService({ ...base, forms, paylinks, dashboard: { ...base.dashboard, exportAccounts: async () => ({ accounts: people, whole: true }) } }).workbook(actor);
+  const book = await read(file.buffer);
+  assert.equal(sheet(book, 'نموذج شركاء النجاح').rowCount, 2, 'only the plain member’s submission is left');
+  assert.equal(sheet(book, 'روابط الدفع').rowCount, 2, 'the link to the honorary member’s phone is gone, the stranger’s stays');
+  assert.deepEqual(file.sheets.find((entry) => entry.name === 'نموذج شركاء النجاح'), { name: 'نموذج شركاء النجاح', rows: 1, ok: true });
+});

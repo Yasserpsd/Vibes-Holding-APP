@@ -102,6 +102,22 @@ export function exportFileName(now = new Date(), whole = true): string {
   return `investors-club-${whole ? 'data' : 'selection'}-${new Date(now.getTime() + 3 * 60 * 60_000).toISOString().slice(0, 10)}.xlsx`;
 }
 
+/** The accounts no sheet may show (M361c/d): the honorary members and every account with no phone. */
+type Hidden = { ids: Set<number>; phones: Set<string> };
+const digits = (phone: unknown): string => (typeof phone === 'string' ? phone.replace(/\D/g, '') : '');
+const isIdColumn = (header: string): boolean => header === 'رقم الحساب' || header === 'رقم الحساب المطابق' || header.startsWith('رقم حساب ');
+const isPhoneColumn = (header: string): boolean => header === 'الجوال' || header.startsWith('جوال ');
+
+/** A sheet without any row that names a hidden account, by its account number or its phone. */
+function withoutHidden(spec: SheetSpec, hidden: Hidden): SheetSpec {
+  if (!hidden.ids.size) return spec;
+  const ids = spec.columns.flatMap((column, i) => (isIdColumn(column.header) ? [i] : []));
+  const phones = spec.columns.flatMap((column, i) => (isPhoneColumn(column.header) ? [i] : []));
+  if (!ids.length && !phones.length) return spec;
+  const rows = spec.rows.filter((row) => !ids.some((i) => typeof row[i] === 'number' && hidden.ids.has(row[i] as number)) && !phones.some((i) => hidden.phones.has(digits(row[i]))));
+  return rows.length === spec.rows.length ? spec : { ...spec, rows };
+}
+
 export class ExportService {
   constructor(private readonly sources: ExportSources) {}
 
@@ -109,7 +125,7 @@ export class ExportService {
     const specs: SheetSpec[] = [];
     const report: ExportResult['sheets'] = [];
     // The accounts are the file: without them there is no export, and the hub's own sentence is the answer.
-    const { spec: members, whole } = await this.members(admin, view);
+    const { spec: members, whole, hidden } = await this.members(admin, view);
     specs.push(members);
     report.push({ name: members.name, rows: members.rows.length, ok: true });
     // A selection is that list and nothing beside it.
@@ -117,7 +133,8 @@ export class ExportService {
     // Every other list stands alone: one that fails leaves a sheet saying so, never a failed download.
     for (const [name, build] of this.others(admin)) {
       try {
-        for (const spec of await build()) {
+        for (const built of await build()) {
+          const spec = withoutHidden(built, hidden);
           specs.push(spec);
           report.push({ name: spec.name, rows: spec.rows.length, ok: true });
         }
@@ -137,7 +154,7 @@ export class ExportService {
   }
 
   /** Sheet one: every account, every field the members page and the member sheet show for it. */
-  private async members(admin: AdminActor, view: ExportView): Promise<{ spec: SheetSpec; whole: boolean }> {
+  private async members(admin: AdminActor, view: ExportView): Promise<{ spec: SheetSpec; whole: boolean; hidden: Hidden }> {
     const { dashboard, auth, interests, invites, affiliate } = this.sources;
     const own = await dashboard.ownPhotos();
     const chosen = await dashboard.exportAccounts(admin, view, new Set(own.keys()));
@@ -146,6 +163,13 @@ export class ExportService {
     // except the one he asks for by choosing «عضوية شرفية»; «اي رقم بدون جوال ميطلعش» — an account with no phone never does.
     const honoraryChosen = view.state === 'honorary';
     const accounts = chosen.accounts.filter((account) => Boolean(account.phone?.trim()) && (honoraryChosen || !isHonorary(account)));
+    // M361d («شيلهم من باقي الشيتات كمان»): the same people leave every other sheet of the whole file, by account or phone.
+    const hidden: Hidden = { ids: new Set(), phones: new Set() };
+    for (const account of chosen.accounts) {
+      if (!isHonorary(account) && account.phone?.trim()) continue;
+      hidden.ids.add(account.id);
+      if (digits(account.phone)) hidden.phones.add(digits(account.phone));
+    }
     const optional = async <T>(read: (() => Promise<T>) | undefined, empty: T): Promise<T> => (read ? read().catch(() => empty) : empty);
     const [active, labels, invited, affiliates] = await Promise.all([
       optional(() => auth.lastActiveAll(), new Map<number, string>()),
@@ -206,7 +230,7 @@ export class ExportService {
       ],
       accounts,
     );
-    return { spec, whole };
+    return { spec, whole, hidden };
   }
 
   private others(admin: AdminActor): [string, () => Promise<SheetSpec[]>][] {
