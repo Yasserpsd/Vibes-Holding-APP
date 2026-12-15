@@ -40,7 +40,6 @@ function InlineFile({ url, poster, title }: { url: string; poster: string | null
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} style={styles.box} onPress={() => (video ? start() : undefined)}>
       {poster ? <CachedImage source={{ uri: sized(poster, 720) }} style={StyleSheet.absoluteFill} resizeMode="contain" /> : null}
-      <View style={styles.scrim} />
       {video ? (
         <View style={styles.playBadge}>
           <Ionicons name="play" size={30} color={colors.goldInk} />
@@ -79,7 +78,6 @@ const styles = themedStyles(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay },
   playBadge: {
     width: 64,
     height: 64,
