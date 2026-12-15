@@ -9,10 +9,11 @@ import { APP_STORE_BADGE, PLAY_STORE_BADGE } from '../legal/badges.js';
 import { APP_STORE_URL, PLAY_STORE_URL } from '../legal/applink.js';
 import { cityChoices, cityKeyOf } from './cities.js';
 import { ibanIssueMessage, saudiIbanIssue } from './iban.js';
-import { AffiliateService, type AffiliateRecord } from './service.js';
+import type { StreamCoverStore } from '../media/covers.js';
+import { AffiliateService, isGuideFilm, type AffiliateRecord } from './service.js';
 import { parseYoutubeId } from '../posts/service.js';
 
-export type AffiliateRoutesOptions = { service: AffiliateService; auth: AuthService; names?: NameTransliterator };
+export type AffiliateRoutesOptions = { service: AffiliateService; auth: AuthService; names?: NameTransliterator; covers?: StreamCoverStore | null };
 
 /** M195: a Saudi IBAN (SA + 22, mod-97 checked); spaces and case are forgiven. */
 const ibanSchema = z
@@ -85,6 +86,9 @@ const configSchema = z
       .trim()
       .max(300)
       .refine((value) => value === '' || parseYoutubeId(value) !== null, 'الصق رابط الفيديو الإنجليزي من يوتيوب، أو اترك الحقل فارغًا لعرض الفيديو العربي'),
+    // M364c: the guide as a club film (uploaded in the dashboard); empty removes it.
+    guideFilm: z.string().trim().max(300).refine((value) => value === '' || isGuideFilm(value), 'ارفع الفيديو من اللوحة، أو اترك الحقل فارغًا'),
+    guideFilmEn: z.string().trim().max(300).refine((value) => value === '' || isGuideFilm(value), 'ارفع الفيديو الإنجليزي من اللوحة، أو اترك الحقل فارغًا'),
     shareText: z.string().trim().min(10, 'اكتب نص المشاركة').max(1000),
     heardOptions: z.array(z.string().trim().min(1).max(60)).min(2).max(30),
     heardOptionsEn: z.array(z.string().trim().max(80)).max(30),
@@ -133,7 +137,7 @@ function ownApplication(record: AffiliateRecord) {
  * membership number (the hub-verified M32 channel); «paid» comes only from the server-confirmed
  * membership activation.
  */
-export const affiliateRoutes: FastifyPluginAsync<AffiliateRoutesOptions> = async (app, { service, auth, names }) => {
+export const affiliateRoutes: FastifyPluginAsync<AffiliateRoutesOptions> = async (app, { service, auth, names, covers }) => {
   const requireSession = sessionGuard(auth);
   const requireAdmin = dashboardGuard(auth);
 
@@ -143,7 +147,15 @@ export const affiliateRoutes: FastifyPluginAsync<AffiliateRoutesOptions> = async
   // M351: an English app (`x-app-lang`) gets the English video where the owner gave one, else the Arabic.
   app.get('/api/affiliate/guide', async (request) => {
     const config = await service.config();
-    return { video: (langOf(request) === 'en' && config.guideVideoEn) || config.guideVideo || null };
+    const en = langOf(request) === 'en';
+    // M364c: the club film for apps that know `film` (with its poster, the owner's cover; tagged so phones refetch it).
+    const film = (en && config.guideFilmEn) || config.guideFilm || null;
+    const tagged = film && covers ? await covers.tagLinks(film) : film;
+    return {
+      video: (en && config.guideVideoEn) || config.guideVideo || null,
+      film: tagged,
+      poster: tagged ? tagged.replace(/\/playlist\.m3u8$/u, '/thumbnail.jpg') : null,
+    };
   });
 
   app.get(

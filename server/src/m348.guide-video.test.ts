@@ -30,7 +30,7 @@ type ServiceRow = { key: string; videoUrl?: string };
 const formVideo = async (key: string, headers: Record<string, string> = {}) => ((await call('GET', `/api/forms/${key}`, undefined, undefined, headers)).json().form as { video?: string }).video;
 const serviceVideo = async (key: string) => ((await call('GET', `/api/services/${key}`)).json().service as ServiceRow).videoUrl;
 const saveValue = (value: string | null, token = admin) => call('PUT', '/api/admin/content/value', { block: 'forms', path: FORM_VIDEO, value }, token);
-const guide = async () => (await call('GET', '/api/affiliate/guide')).json() as { video: string | null };
+const guide = async () => ({ video: ((await call('GET', '/api/affiliate/guide')).json() as { video: string | null }).video });
 const saveConfig = (input: Record<string, unknown>) => call('POST', '/api/admin/affiliates/config', input, admin);
 
 before(async () => {
@@ -163,9 +163,9 @@ test('m348: a visitor reads the ممثلي نادي المستثمرين guide v
   assert.equal(AFFILIATE_GUIDE_VIDEO, '4x4FsQ-itH0');
   const answer = await call('GET', '/api/affiliate/guide');
   assert.equal(answer.statusCode, 200, answer.body);
-  assert.deepEqual(answer.json(), { video: '4x4FsQ-itH0' });
+  assert.deepEqual(answer.json(), { video: '4x4FsQ-itH0', film: null, poster: null });
   // The same for the English app, and the page's own data still needs the account.
-  assert.deepEqual((await call('GET', '/api/affiliate/guide', undefined, undefined, { 'x-app-lang': 'en' })).json(), { video: '4x4FsQ-itH0' });
+  assert.deepEqual((await call('GET', '/api/affiliate/guide', undefined, undefined, { 'x-app-lang': 'en' })).json(), { video: '4x4FsQ-itH0', film: null, poster: null });
   assert.equal((await call('GET', '/api/affiliate')).statusCode, 401);
 });
 
@@ -194,4 +194,23 @@ test('m348: a wrong affiliate link is refused, an empty one removes the video fo
   assert.equal((await saveConfig({ minPayoutPaid: 5 })).json().config.guideVideo, '');
   assert.deepEqual(await guide(), { video: null });
   assert.equal((await call('POST', '/api/admin/affiliates/config', { guideVideo: OTHER })).statusCode, 401);
+});
+
+test('m364c: the guide as a club film — new apps get the film and its poster, old apps keep the YouTube id', async () => {
+  const AR_FILM = 'https://api.example.test/media/stream/0d93faa3-275f-48ff-be13-67437eb0b9fa/playlist.m3u8';
+  const EN_FILM = 'https://api.example.test/media/stream/3916ffc9-d17f-4a7b-959c-8d0f30d388e3/playlist.m3u8';
+  assert.equal((await saveConfig({ guideVideo: OTHER })).statusCode, 200);
+  assert.equal((await saveConfig({ guideFilm: 'https://www.youtube.com/watch?v=abc' })).statusCode, 400);
+  const saved = await saveConfig({ guideFilm: AR_FILM, guideFilmEn: EN_FILM });
+  assert.equal(saved.statusCode, 200, saved.body);
+  const ar = (await call('GET', '/api/affiliate/guide')).json();
+  assert.deepEqual(ar, { video: OTHER, film: AR_FILM, poster: AR_FILM.replace('/playlist.m3u8', '/thumbnail.jpg') });
+  const en = (await call('GET', '/api/affiliate/guide', undefined, undefined, { 'x-app-lang': 'en' })).json();
+  assert.equal(en.film, EN_FILM);
+  // A save of another field keeps the films; an empty field removes one (English then plays the Arabic film).
+  assert.equal((await saveConfig({ minPayoutPaid: 4 })).json().config.guideFilm, AR_FILM);
+  assert.equal((await saveConfig({ guideFilmEn: '' })).statusCode, 200);
+  assert.equal((await call('GET', '/api/affiliate/guide', undefined, undefined, { 'x-app-lang': 'en' })).json().film, AR_FILM);
+  assert.equal((await saveConfig({ guideFilm: '' })).statusCode, 200);
+  assert.deepEqual((await call('GET', '/api/affiliate/guide')).json(), { video: OTHER, film: null, poster: null });
 });

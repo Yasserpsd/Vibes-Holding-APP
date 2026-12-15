@@ -43,10 +43,11 @@ export default function AffiliateScreen() {
   const overview = useAffiliate(status === 'signedIn');
   const guide = useAffiliateGuide();
   const video = guide.data?.video?.trim() || null;
+  const film = guide.data?.film?.trim() || null;
   // While the video's id is still on its way the page keeps the plain heading, so the photograph never flashes
   // and then gives its place to the video. No video (removed by the owner, or an older server): the photograph.
-  const noVideo = !guide.isPending && !video;
-  const guideVideo = video ? <GuideVideo video={video} title={t('affiliate.title')} note={t('affiliate.guideVideo')} /> : null;
+  const noVideo = !guide.isPending && !video && !film;
+  const guideVideo = video || film ? <GuideVideo video={video ?? ''} film={film} poster={guide.data?.poster ?? null} title={t('affiliate.title')} note={t('affiliate.guideVideo')} /> : null;
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);

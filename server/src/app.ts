@@ -946,7 +946,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     kv,
     config.OPENAI_API_KEY ? new OpenAITranslator({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl, system: NAMES_TRANSLATE_SYSTEM }) : new OffTranslator(),
   );
-  await app.register(affiliateRoutes, { service: affiliate, auth, names });
+  await app.register(affiliateRoutes, { service: affiliate, auth, names, covers: streamCovers });
   await app.register(legalRoutes, { notifier });
   await app.register(appLinkRoutes);
   await app.register(deepLinkRoutes);

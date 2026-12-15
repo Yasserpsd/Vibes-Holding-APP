@@ -159,6 +159,14 @@ export type AffiliateConfig = {
   guideVideo: string;
   /** M351: the English reader's guide video (a YouTube id); empty = the English page plays `guideVideo`, the Arabic one. */
   guideVideoEn: string;
+  /**
+   * M364c (owner, 2026-12-15: «ارفع علي سيرفر مش يوتيوب و حط الصورة»): the same guide as a club film (a Bunny link,
+   * `…/media/stream/<id>/playlist.m3u8`) with the owner's cover; empty = none. Apps that know it play the film; older
+   * apps keep the YouTube `guideVideo`.
+   */
+  guideFilm: string;
+  /** M364c: the English film; empty = the English page plays `guideFilm`. */
+  guideFilmEn: string;
   /** What the affiliate shares; {link} and {code} are filled per affiliate. */
   shareText: string;
   /** «كيف تعرّفت على نادي المستثمرين؟» options (owner: formal Arabic, many choices). */
@@ -290,6 +298,11 @@ export const DEFAULT_AGREEMENT_EN = [
   'This agreement is governed by the laws of the Kingdom of Saudi Arabia, and electronic acceptance inside the app constitutes a binding acknowledgment and signature.',
 ].join('\n');
 
+/** M364c: a club film link (Bunny Stream through this server's stable `/media/stream/<id>/playlist.m3u8`). */
+export function isGuideFilm(value: string): boolean {
+  return /^https:\/\/[^/\s]+\/media\/stream\/[0-9a-f-]{36}\/playlist\.m3u8$/iu.test(value);
+}
+
 /** M348: the guide video of «ممثلي نادي المستثمرين» (youtu.be/4x4FsQ-itH0) until the owner changes or removes it. */
 export const AFFILIATE_GUIDE_VIDEO = '4x4FsQ-itH0';
 
@@ -319,6 +332,8 @@ export const DEFAULT_AFFILIATE_CONFIG: AffiliateConfig = {
   ].join('\n'),
   guideVideo: AFFILIATE_GUIDE_VIDEO,
   guideVideoEn: '',
+  guideFilm: '',
+  guideFilmEn: '',
   shareText: [
     'أدعوك للانضمام إلى نادي المستثمرين Investors Club — مجتمع أعمال وشراكات وخدمات لروّاد الأعمال والمستثمرين.',
     'سجّل عبر رابطي الشخصي: {link}',
@@ -496,6 +511,8 @@ export class AffiliateService {
       // M348: a config saved before the field existed plays the default; one saved empty stays empty (the owner removed it).
       guideVideo: typeof stored?.guideVideo === 'string' ? (parseYoutubeId(stored.guideVideo) ?? '') : DEFAULT_AFFILIATE_CONFIG.guideVideo,
       guideVideoEn: typeof stored?.guideVideoEn === 'string' ? (parseYoutubeId(stored.guideVideoEn) ?? '') : '',
+      guideFilm: typeof stored?.guideFilm === 'string' && isGuideFilm(stored.guideFilm) ? stored.guideFilm : '',
+      guideFilmEn: typeof stored?.guideFilmEn === 'string' && isGuideFilm(stored.guideFilmEn) ? stored.guideFilmEn : '',
       shareText: stored?.shareText?.trim() || DEFAULT_AFFILIATE_CONFIG.shareText,
       heardOptions: options.length ? options : DEFAULT_AFFILIATE_CONFIG.heardOptions,
       heardOptionsEn: optionsEn.some(Boolean) ? optionsEn : options.length ? [] : DEFAULT_AFFILIATE_CONFIG.heardOptionsEn,
@@ -524,6 +541,9 @@ export class AffiliateService {
       guideVideo: input.guideVideo !== undefined ? (parseYoutubeId(input.guideVideo) ?? '') : current.guideVideo,
       // M351: a save that does not name the English video (a dashboard tab opened before it) keeps it.
       guideVideoEn: input.guideVideoEn !== undefined ? (parseYoutubeId(input.guideVideoEn) ?? '') : current.guideVideoEn,
+      // M364c: absent = keep; empty removes the film.
+      guideFilm: input.guideFilm !== undefined ? (isGuideFilm(input.guideFilm.trim()) ? input.guideFilm.trim() : '') : current.guideFilm,
+      guideFilmEn: input.guideFilmEn !== undefined ? (isGuideFilm(input.guideFilmEn.trim()) ? input.guideFilmEn.trim() : '') : current.guideFilmEn,
       shareText: (input.shareText ?? current.shareText).trim() || DEFAULT_AFFILIATE_CONFIG.shareText,
       heardOptions: (input.heardOptions ?? current.heardOptions).map((option) => option.trim()).filter(Boolean),
       heardOptionsEn: (input.heardOptionsEn ?? current.heardOptionsEn).map((option) => option.trim()),

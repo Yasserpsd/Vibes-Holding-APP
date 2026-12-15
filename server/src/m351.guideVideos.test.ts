@@ -34,7 +34,7 @@ const formVideo = async (key: string, headers: Record<string, string> = {}) => (
 const serviceVideo = async (key: string, headers: Record<string, string> = {}) => ((await call('GET', `/api/services/${key}`, undefined, undefined, headers)).json().service as { videoUrl?: string }).videoUrl;
 const saveValue = (block: string, path: string, value: string | null, lang?: 'ar' | 'en') => call('PUT', '/api/admin/content/value', { block, path, value, ...(lang ? { lang } : {}) }, admin);
 const valueRow = async (block: string, path: string) => ((await call('GET', '/api/admin/content/values', undefined, admin)).json().items as ValueRow[]).find((item) => item.block === block && item.path === path);
-const guide = async (headers: Record<string, string> = {}) => (await call('GET', '/api/affiliate/guide', undefined, undefined, headers)).json() as { video: string | null };
+const guide = async (headers: Record<string, string> = {}) => ({ video: ((await call('GET', '/api/affiliate/guide', undefined, undefined, headers)).json() as { video: string | null }).video });
 const saveConfig = (input: Record<string, unknown>) => call('POST', '/api/admin/affiliates/config', input, admin);
 
 before(async () => {

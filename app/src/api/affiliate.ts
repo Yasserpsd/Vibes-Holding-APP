@@ -94,7 +94,8 @@ export type AffiliateOverview = {
 };
 
 /** M348: the programme's guide video (a YouTube id the owner sets from the dashboard); null = none. Readable without an account. */
-export type AffiliateGuide = { video: string | null };
+/** M364c: `film` (a club film, with the owner's cover as `poster`) wins over the YouTube `video` where the server sends it. */
+export type AffiliateGuide = { video: string | null; film?: string | null; poster?: string | null };
 
 export type AffiliateForm = {
   entityType: AffiliateEntityType;

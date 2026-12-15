@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { api, type AffiliateConfig, type AffiliatePayoutRow, type AffiliateRow } from '../api';
+import { FilmField } from '../FilmField';
 import { formatDateTime, formatNumber } from '../format';
 import { Async, DataTable, MemberLink, messageOf, Pill, SectionHead, sessionOver, useLoad, useShell, type Tone } from '../ui';
 
@@ -384,6 +385,18 @@ export function Affiliates() {
                   <input type="text" inputMode="url" dir="ltr" maxLength={300} placeholder={config.guideVideo || 'https://youtu.be/…'} value={config.guideVideoEn ?? ''} onChange={(event) => setConfig({ ...config, guideVideoEn: event.target.value })} />
                   <span className="muted hint">إن تُرك فارغًا يُعرض الفيديو العربي نفسه لقرّاء الإنجليزية.</span>
                 </label>
+                {(['guideFilm', 'guideFilmEn'] as const).map((field) => (
+                  <FilmField
+                    key={field}
+                    title={field === 'guideFilm' ? 'فيديو البرنامج من خادم النادي (بدل يوتيوب)' : 'النسخة الإنجليزية من فيديو خادم النادي (اختيارية)'}
+                    hint={field === 'guideFilm' ? 'يُعرض بصورة الغلاف التي تختارها، ويحل محل فيديو يوتيوب في التطبيق من الإصدار القادم؛ الإصدارات الأقدم تعرض يوتيوب.' : 'إن تُرك فارغًا يُعرض الفيديو العربي لقرّاء الإنجليزية.'}
+                    value={config[field] ?? ''}
+                    save={async (url) => {
+                      const saved = await api.affiliateConfig({ [field]: url });
+                      setConfig({ ...config, [field]: saved.config[field] ?? '' });
+                    }}
+                  />
+                ))}
                 <label>
                   نص المشاركة الذي يرسله الممثل ({'{link}'} رابطه و{'{code}'} رمزه)
                   <textarea rows={3} maxLength={1000} value={config.shareText} onChange={(event) => setConfig({ ...config, shareText: event.target.value })} />

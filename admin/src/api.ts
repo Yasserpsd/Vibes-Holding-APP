@@ -335,6 +335,9 @@ export type AffiliateConfig = {
   guideVideo?: string;
   /** M351: the English version of the guide video; empty = the English app plays `guideVideo`. */
   guideVideoEn?: string;
+  /** M364c: the guide as a club film (Bunny link); empty = none. Apps from the next build play it instead of YouTube. */
+  guideFilm?: string;
+  guideFilmEn?: string;
   shareText: string;
   heardOptions: string[];
   /** M195: the English labels, line by line in the same order (the English app shows these). */
