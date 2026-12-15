@@ -81,6 +81,8 @@ export class MediaService {
   private timers: NodeJS.Timeout[] = [];
   /** M191: Bunny videos that only members may play (workshop recordings); the public stream link refuses them. */
   private isPrivateStream: (id: string) => Promise<boolean> = async () => false;
+  /** M364: the owner's cover picture for a film, when he set one (see media/covers.ts). */
+  private coverOf: (id: string) => Promise<string | null> = async () => null;
   /** M192: uploaded files only members may open (workshop slides); the public `/media/<key>` link refuses them. */
   private isPrivateKey: (key: string) => Promise<boolean> = async () => false;
   private swept: { at: string; removed: number } | null = null;
@@ -131,6 +133,11 @@ export class MediaService {
     this.isPrivateKey = keys;
   }
 
+  /** M364: where a film's own cover picture is read from. */
+  useCovers(coverOf: (id: string) => Promise<string | null>): void {
+    this.coverOf = coverOf;
+  }
+
   isPrivate(key: string): Promise<boolean> {
     return this.isPrivateKey(key);
   }
@@ -148,6 +155,11 @@ export class MediaService {
   async streamRedirect(id: string, file: string): Promise<string | null> {
     if (!this.options.stream || !isStreamId(id) || (file !== 'playlist.m3u8' && file !== 'thumbnail.jpg')) return null;
     if (await this.isPrivateStream(id)) return null;
+    if (file === 'thumbnail.jpg') {
+      // M364: the owner's cover replaces Bunny's frame (a WebP at the poster's width, from our own /media link).
+      const cover = await this.coverOf(id);
+      if (cover) return MediaService.keyInPath(cover) ? `${cover}?w=960` : cover;
+    }
     return this.options.stream.playbackUrl(id, file);
   }
 

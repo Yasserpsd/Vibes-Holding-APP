@@ -19,11 +19,19 @@ const PERSONAS: { key: string; label: string }[] = [
 ];
 const pathOf = (persona: string) => `personas.${persona}.videoUrl`;
 
-/** Bunny's own still for a streamed film; null for any other link. */
+/** The poster of a streamed film (the owner's cover when he set one, else Bunny's frame); null for any other link. */
 const thumbOf = (url: string): string | null => (/\/playlist\.m3u8(\?.*)?$/u.test(url) ? url.replace(/\/playlist\.m3u8(\?.*)?$/u, '/thumbnail.jpg') : null);
+/** The Bunny video id of one of our film links; null for YouTube or any other link. */
+const streamIdOf = (url: string): string | null => /\/media\/stream\/([0-9a-f-]{36})\/playlist\.m3u8(\?.*)?$/iu.exec(url)?.[1] ?? null;
+type Covers = Record<string, { url: string; at: string }>;
 
 export function HomeVideos() {
   const state = useLoad(() => api.contentValues(), []);
+  const [covers, setCovers] = useState<Covers>({});
+  const loadCovers = () => api.streamCovers().then((loaded) => setCovers(loaded.covers)).catch(() => undefined);
+  useEffect(() => {
+    void loadCovers();
+  }, []);
   const [config, setConfig] = useState<UploadConfig>(DEFAULT_UPLOAD_CONFIG);
   useEffect(() => {
     let alive = true;
@@ -37,7 +45,7 @@ export function HomeVideos() {
     <div className="stack">
       <SectionHead
         title="فيديو أعلى الرئيسية"
-        hint="فيديو ثابت أعلى الصفحة الرئيسية لكل فئة، مكان الصور. يشغّله العضو بضغطة داخل الصفحة. إذا حذفت الفيديو عادت الصور كما كانت. التطبيق الإنجليزي يعرض الفيديو الإنجليزي، وإن تركته فارغًا عرض الفيديو العربي."
+        hint="فيديو ثابت أعلى الصفحة الرئيسية لكل فئة، مكان الصور. يشغّله العضو بضغطة داخل الصفحة. إذا حذفت الفيديو عادت الصور كما كانت. التطبيق الإنجليزي يعرض الفيديو الإنجليزي، وإن تركته فارغًا عرض الفيديو العربي. ولكل فيديو صورة غلاف تختارها بنفسك بدل اللقطة التلقائية."
         onReload={state.reload}
         busy={state.loading}
       />
@@ -47,7 +55,7 @@ export function HomeVideos() {
             {PERSONAS.map((persona) => {
               const item = data.items.find((entry) => entry.block === 'home' && entry.path === pathOf(persona.key));
               return item ? (
-                <PersonaVideo key={persona.key} label={persona.label} item={item} config={config} onSaved={state.reload} />
+                <PersonaVideo key={persona.key} label={persona.label} item={item} config={config} covers={covers} onSaved={state.reload} onCover={loadCovers} />
               ) : (
                 <div key={persona.key} className="card">
                   <h3>{persona.label}</h3>
@@ -62,19 +70,19 @@ export function HomeVideos() {
   );
 }
 
-function PersonaVideo({ label, item, config, onSaved }: { label: string; item: ContentValue; config: UploadConfig; onSaved: () => void }) {
+function PersonaVideo({ label, item, config, covers, onSaved, onCover }: { label: string; item: ContentValue; config: UploadConfig; covers: Covers; onSaved: () => void; onCover: () => void }) {
   return (
     <div className="card">
       <h3>{label}</h3>
       <div className="stack">
-        <VideoSlot title="الفيديو العربي" item={item} lang="ar" value={String(item.value ?? '')} config={config} onSaved={onSaved} />
-        <VideoSlot title="الفيديو الإنجليزي" item={item} lang="en" value={item.en ?? ''} config={config} onSaved={onSaved} />
+        <VideoSlot title="الفيديو العربي" item={item} lang="ar" value={String(item.value ?? '')} config={config} covers={covers} onSaved={onSaved} onCover={onCover} />
+        <VideoSlot title="الفيديو الإنجليزي" item={item} lang="en" value={item.en ?? ''} config={config} covers={covers} onSaved={onSaved} onCover={onCover} />
       </div>
     </div>
   );
 }
 
-function VideoSlot({ title, item, lang, value, config, onSaved }: { title: string; item: ContentValue; lang: 'ar' | 'en'; value: string; config: UploadConfig; onSaved: () => void }) {
+function VideoSlot({ title, item, lang, value, config, covers, onSaved, onCover }: { title: string; item: ContentValue; lang: 'ar' | 'en'; value: string; config: UploadConfig; covers: Covers; onSaved: () => void; onCover: () => void }) {
   const { signOut, notify } = useShell();
   const [busy, setBusy] = useState<string | null>(null);
   const [link, setLink] = useState('');
@@ -116,7 +124,50 @@ function VideoSlot({ title, item, lang, value, config, onSaved }: { title: strin
     }
   };
 
-  const thumb = value ? thumbOf(value) : null;
+  // M364 (owner, 2026-12-15): the owner's own cover picture for a Bunny film, shown in the app instead of Bunny's frame.
+  const streamId = value ? streamIdOf(value) : null;
+  const cover = streamId ? (covers[streamId] ?? null) : null;
+  const pickCover = async (raw: File | undefined) => {
+    if (!raw || !streamId) return;
+    const file = typedFile(raw);
+    if (!file.type.startsWith('image/')) {
+      notify('error', 'اختر صورة (JPG أو PNG أو WebP).');
+      return;
+    }
+    const problem = fileProblem(file, config.images);
+    if (problem) {
+      notify('error', problem);
+      return;
+    }
+    try {
+      const uploaded = await uploadFile(file, (fraction) => setBusy(`${file.name} · ${Math.round(fraction * 100)}%`));
+      setBusy('جارٍ الحفظ…');
+      await api.setStreamCover(streamId, uploaded.url);
+      notify('ok', 'تم حفظ صورة الغلاف، وتظهر في التطبيق خلال دقائق.');
+      onCover();
+    } catch (error) {
+      if (sessionOver(error)) signOut();
+      else notify('error', messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const dropCover = async () => {
+    if (!streamId) return;
+    setBusy('جارٍ الحذف…');
+    try {
+      await api.removeStreamCover(streamId);
+      notify('ok', 'تم حذف صورة الغلاف، وعادت الصورة التلقائية من الفيديو.');
+      onCover();
+    } catch (error) {
+      if (sessionOver(error)) signOut();
+      else notify('error', messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const thumb = cover ? cover.url : value ? thumbOf(value) : null;
   return (
     <div className="sheet-block">
       <strong>{title}</strong>
@@ -126,6 +177,20 @@ function VideoSlot({ title, item, lang, value, config, onSaved }: { title: strin
           <a className="link" href={value} target="_blank" rel="noreferrer">
             {value}
           </a>
+          {streamId ? (
+            <div className="actions">
+              <span className="muted">{cover ? 'صورة الغلاف: صورتك' : 'صورة الغلاف: لقطة تلقائية من الفيديو'}</span>
+              <label className="primary" style={{ cursor: busy ? 'default' : 'pointer' }}>
+                {cover ? 'تغيير صورة الغلاف' : 'رفع صورة غلاف'}
+                <input type="file" accept="image/*" hidden disabled={busy !== null} onChange={(event) => void pickCover(event.target.files?.[0] ?? undefined)} />
+              </label>
+              {cover ? (
+                <button type="button" disabled={busy !== null} onClick={() => (window.confirm('حذف صورة الغلاف والعودة للقطة التلقائية؟') ? void dropCover() : undefined)}>
+                  حذف صورة الغلاف
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : (
         <p className="muted hint">{lang === 'en' ? 'لا يوجد فيديو إنجليزي: التطبيق الإنجليزي يعرض الفيديو العربي.' : 'لا يوجد فيديو: تظهر الصور أعلى الرئيسية.'}</p>

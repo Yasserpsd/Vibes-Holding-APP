@@ -1006,6 +1006,10 @@ export const api = {
   /** `value: null` goes back to the app's own text. */
   saveString: (input: { lang: WordingLang; key: string; value: string | null }) => call<{ ok: true; edit: WordingEdit | null }>('PUT', '/api/admin/strings', input),
   uploadsConfig: () => call<UploadConfig>('GET', '/api/admin/uploads/config'),
+  /** M364: the owner's cover pictures for Bunny films, by Bunny video id. */
+  streamCovers: () => call<{ covers: Record<string, { url: string; at: string }> }>('GET', '/api/admin/media/covers'),
+  setStreamCover: (id: string, url: string) => call<{ ok: true }>('PUT', `/api/admin/media/stream/${encodeURIComponent(id)}/cover`, { url }),
+  removeStreamCover: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/media/stream/${encodeURIComponent(id)}/cover`),
   uploadTicket: (file: { filename: string; contentType: string; size: number }) => call<UploadTicket>('POST', '/api/admin/uploads', file),
   profiles: () => call<{ profiles: Profile[]; config: ProfilesConfig }>('GET', '/api/admin/profiles'),
   createProfile: (input: { contactId: number | null; fields: ProfileFields }) => call<{ profile: Profile }>('POST', '/api/admin/profiles', input),

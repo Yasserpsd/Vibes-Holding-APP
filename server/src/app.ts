@@ -132,6 +132,7 @@ import { ImageVariants } from './media/images.js';
 import { BunnyStream } from './media/bunny.js';
 import { mediaRoutes } from './media/routes.js';
 import { S3MediaStore } from './media/s3.js';
+import { StreamCoverStore } from './media/covers.js';
 import { MediaService } from './media/service.js';
 import { DiskMediaStore, type MediaStore } from './media/store.js';
 import { PollsService } from './polls/service.js';
@@ -596,6 +597,9 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     sweepEnabled: config.UPLOADS_SWEEP === '1' && Boolean(config.DATABASE_URL),
     log: app.log,
   });
+  // M364: the owner's cover pictures for Bunny films (the poster link leads to them; /api/home tags the film links).
+  const streamCovers = new StreamCoverStore(kv);
+  media.useCovers(async (id) => (await streamCovers.get(id))?.url ?? null);
   // M194: the forms' attachments (the Success Partners pitch deck) share the media store, under forms/.
   const formFiles = new FormFiles({ store: mediaStore, origin: [...new Set(mediaOrigins)][0]!, enabled: mediaStore.durable || config.APP_ENV !== 'production' });
   forms.attachFiles(formFiles);
@@ -853,7 +857,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(ratingsRoutes, { service: ratings, auth, projects, english: { names: (list, lang) => names.names(list, lang), texts: (list, lang) => englishCache.textsSoon(list, lang) } });
   await app.register(interestsRoutes, { service: interests, auth });
   await app.register(discountsRoutes, { service: discounts, auth });
-  await app.register(contentRoutes, { kv, auth, notifier, sync, offers: golden, englishSweep, requests });
+  await app.register(contentRoutes, { kv, auth, notifier, sync, offers: golden, englishSweep, requests, covers: streamCovers });
   await app.register(appStringsRoutes, { kv, auth, sync });
   // M282: the dashboard's English mode leaves no Arabic word (names in Latin letters, texts translated, cached).
   await app.register(dashboardEnglishRoutes, {
@@ -986,7 +990,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     warmPictures.unref();
     app.addHook('onClose', async () => clearTimeout(warmPictures));
   }
-  await app.register(mediaRoutes, { service: media, auth, variants: imageVariants });
+  await app.register(mediaRoutes, { service: media, auth, variants: imageVariants, covers: streamCovers });
   await app.register(backupRoutes, { service: backup, auth });
   // M232: tokens stored before the honorary flag existed learn it from the hub, once, on the next broadcast.
   push.setHonoraryLookup(async (contactId) => {

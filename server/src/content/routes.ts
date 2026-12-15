@@ -6,6 +6,7 @@ import type { AuthService } from '../auth/service.js';
 import { langOf } from '../lang.js';
 import type { Notifier } from '../mail/notify.js';
 import type { RequestsService } from '../requests/service.js';
+import type { StreamCoverStore } from '../media/covers.js';
 import type { KV } from '../store.js';
 import type { SyncService } from '../sync/service.js';
 import { getAboutContent } from './about.js';
@@ -23,7 +24,7 @@ import { appImages, imageSlots, opportunityImage, saveImage, serviceGalleries, s
 import { getServicesContent, publicServices, withFormVideos } from './services.js';
 import { getFormsContent } from '../forms/content.js';
 
-export type ContentRoutesOptions = { kv: KV; auth: AuthService; notifier: Notifier; sync: SyncService; offers: GoldenOffersService; englishSweep?: EnglishSweep; requests?: RequestsService };
+export type ContentRoutesOptions = { kv: KV; auth: AuthService; notifier: Notifier; sync: SyncService; offers: GoldenOffersService; englishSweep?: EnglishSweep; requests?: RequestsService; covers?: StreamCoverStore | null };
 
 const requestSchema = z.object({
   answers: z.record(z.string().max(40), z.string().trim().max(300)).default({}),
@@ -65,7 +66,7 @@ const imageSchema = z.object({
  * otherwise). Services are the only list shaped per account (locked for non-members). The dashboard edits the
  * wording of every block in both languages through the admin routes.
  */
-export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (app, { kv, auth, notifier, sync, offers, englishSweep, requests }) => {
+export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (app, { kv, auth, notifier, sync, offers, englishSweep, requests, covers }) => {
   const whoIs = optionalSession(auth);
   const requireAdmin = dashboardGuard(auth);
 
@@ -131,7 +132,11 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
   // M270: plus the home's moving banners and the photo sets, each in the asking app's language.
   app.get('/api/images', async (request) => appImages(kv, langOf(request)));
   app.get('/api/membership', async (request) => getMembershipContent(kv, langOf(request)));
-  app.get('/api/home', async (request) => getHomeContent(kv, langOf(request)));
+  // M364: a persona film with an owner's cover reaches the app under the cover's tag (media/covers.ts).
+  app.get('/api/home', async (request) => {
+    const home = await getHomeContent(kv, langOf(request));
+    return covers ? covers.tagLinks(home) : home;
+  });
   // M119: the five club meetups — content only; registration goes through the forms module.
   app.get('/api/meetups', async (request) => getMeetupsContent(kv, langOf(request)));
   app.get('/api/about', async (request) => getAboutContent(kv, langOf(request)));

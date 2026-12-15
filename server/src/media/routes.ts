@@ -3,12 +3,18 @@ import type { FastifyPluginAsync } from 'fastify';
 
 import { dashboardGuard, guard, parse } from '../auth/guard.js';
 import type { AuthService } from '../auth/service.js';
+import { z } from 'zod';
+
+import { isStreamId } from './bunny.js';
+import { COVER_TAG, type StreamCoverStore } from './covers.js';
 import { ImageVariants, pickWidth } from './images.js';
 import { isMediaKey, uploadInputSchema, type MediaService } from './service.js';
 import { DiskMediaStore, UploadTokenError, UploadTooLargeError } from './store.js';
 
 /** M169: `variants` resizes pictures on the way out; absent (sharp unavailable, old tests) the originals answer as before. */
-export type MediaRoutesOptions = { service: MediaService; auth: AuthService; variants?: ImageVariants | null };
+export type MediaRoutesOptions = { service: MediaService; auth: AuthService; variants?: ImageVariants | null; covers?: StreamCoverStore | null };
+
+const coverSchema = z.object({ url: z.string().trim().url().max(2000) });
 
 const NOT_FOUND = { error: { code: 'not_found', message: 'الملف غير موجود' } };
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -23,7 +29,7 @@ function parseRange(header: string | undefined, size: number): { start: number; 
 }
 
 /** Uploaded media (M15): tickets for the dashboard and the public `/media/<key>` links the posts carry. */
-export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (app, { service, auth, variants }) => {
+export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (app, { service, auth, variants, covers }) => {
   const requireAdmin = dashboardGuard(auth, true); // M28: moderators publish posts
   const store = service.store;
 
@@ -80,6 +86,48 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (app, {
     if (!target) return reply.code(404).send(NOT_FOUND);
     return reply.header('cache-control', 'public, max-age=600').redirect(target, 302);
   });
+
+  // M364: the same film under its cover's tag (`/media/stream/<id>/<tag>/<file>`), the link the app receives once the
+  // owner set a cover, so a phone that cached Bunny's frame under the old link asks for the cover.
+  app.get('/media/stream/:id/:tag/:file', async (request, reply) => {
+    const { id, tag, file } = request.params as { id: string; tag: string; file: string };
+    const target = COVER_TAG.test(tag) ? await service.streamRedirect(id, file) : null;
+    if (!target) return reply.code(404).send(NOT_FOUND);
+    return reply.header('cache-control', 'public, max-age=600').redirect(target, 302);
+  });
+
+  if (covers) {
+    const requireOwner = dashboardGuard(auth);
+    app.get(
+      '/api/admin/media/covers',
+      guard(async (request, reply) => {
+        if (!(await requireOwner(request, reply))) return;
+        return { covers: await covers.all() };
+      }),
+    );
+    app.put(
+      '/api/admin/media/stream/:id/cover',
+      guard(async (request, reply) => {
+        if (!(await requireOwner(request, reply))) return;
+        const { id } = request.params as { id: string };
+        if (!isStreamId(id)) return reply.code(404).send(NOT_FOUND);
+        const input = parse(coverSchema, request.body, reply);
+        if (!input) return;
+        await service.check(input.url, 'image');
+        return { ok: true, cover: await covers.set(id, input.url) };
+      }),
+    );
+    app.delete(
+      '/api/admin/media/stream/:id/cover',
+      guard(async (request, reply) => {
+        if (!(await requireOwner(request, reply))) return;
+        const { id } = request.params as { id: string };
+        if (!isStreamId(id)) return reply.code(404).send(NOT_FOUND);
+        await covers.remove(id);
+        return { ok: true };
+      }),
+    );
+  }
 
   app.get('/media/*', async (request, reply) => {
     const key = (request.params as { '*': string })['*'];
