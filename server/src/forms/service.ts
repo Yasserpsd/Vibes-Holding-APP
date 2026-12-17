@@ -89,6 +89,13 @@ export class FormsService {
     this.files = files;
   }
 
+  /** «ملفاتي»: told of every attachment a signed-in member sent with a form (key, the field's label). */
+  private keepInLibrary: ((contactId: number, key: string, label: string) => void) | null = null;
+
+  attachLibrary(keep: (contactId: number, key: string, label: string) => void): void {
+    this.keepInLibrary = keep;
+  }
+
   private async load(): Promise<FormSubmission[]> {
     return (await this.deps.kv.get<{ submissions: FormSubmission[] }>(FORM_SUBMISSIONS_KEY))?.submissions ?? [];
   }
@@ -162,7 +169,10 @@ export class FormsService {
       if (field.type !== 'file' || !value || out.has(field.key)) continue;
       if (!this.files) throw new RequestError('uploads_unavailable', 'رفع الملفات غير متاح حاليًا، أرسل الطلب بدون الملف وستطلبه منك الإدارة', 503);
       await this.files.check(value, field.label);
-      fileLinks.set(field.key, this.files.linkFor(formFileKeyOf(value) ?? ''));
+      const fileKey = formFileKeyOf(value) ?? '';
+      fileLinks.set(field.key, this.files.linkFor(fileKey));
+      // Owner (2026-12-17): what a member uploads once stays in «ملفاتي» — also from a binary that does not ask for it.
+      if (me && fileKey) this.keepInLibrary?.(me.id, fileKey, field.label);
     }
 
     const answers: FormAnswer[] = form.fields.map((field) => {

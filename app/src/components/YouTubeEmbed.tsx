@@ -44,6 +44,11 @@ function takeSlot(slot: string | null): void {
   slotListeners.forEach((listener) => listener());
 }
 
+/** True while a video is playing in place somewhere in the app: a self-opening popup waits for it to end. */
+export function useInlineVideoPlaying(): boolean {
+  return useSyncExternalStore(subscribeSlot, () => activeSlot !== null);
+}
+
 /**
  * Owner (2026-11-15: «لما افتح فيديو يوتيوب يفضل في نفس الصفحة ويفتحلي الفيديو، ميودنيش لصفحة تانية»): a YouTube video
  * plays where its thumbnail sits. `start` takes the single playback slot, so starting another video stops the one

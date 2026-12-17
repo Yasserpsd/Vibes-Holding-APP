@@ -687,7 +687,7 @@ export class HqService {
   private offerNotice(entry: HqWaitEntry, content: HqContent): void {
     const until = riyadhClock(Date.parse(entry.holdUntil ?? ''));
     const endTime = timeOf(minutesOf(entry.time) + content.hours.slotMinutes * (entry.space ? Math.max(1, entry.hours) : 1));
-    const what = { ar: entry.space === 'meeting' ? 'قاعة الاجتماعات' : entry.space === 'office' ? 'المكتب الخاص' : 'زيارة المقر', en: entry.space === 'meeting' ? 'The meeting room' : entry.space === 'office' ? 'The private office' : 'Your HQ visit time' };
+    const what = { ar: entry.space === 'meeting' ? 'قاعة الاجتماعات' : entry.space === 'office' ? 'المكتب الخاص' : 'زيارة المقر', en: entry.space === 'meeting' ? 'The meeting room' : entry.space === 'office' ? 'The private office' : 'Your venue visit time' };
     const screen = `/hq/book?kind=${entry.space ?? 'visit'}&date=${entry.date}&time=${entry.time}&hours=${Math.max(1, entry.hours)}`;
     const data = { type: 'hq_waitlist', id: entry.id, screen };
     void this.deps.push

@@ -15,7 +15,7 @@ export const GUIDE_EN: Translation<GuideContent> = {
     {
       key: 'workshops',
       title: 'Attend the meetups and workshops',
-      text: 'Regular seminars and workshops held at the club HQ in Riyadh, and you can attend online from anywhere. Meet entrepreneurs and investors up close.',
+      text: 'Regular seminars and workshops held at the club venue in Riyadh, and you can attend online from anywhere. Meet entrepreneurs and investors up close.',
       cta: 'Upcoming workshops and registration',
     },
     {
@@ -27,20 +27,20 @@ export const GUIDE_EN: Translation<GuideContent> = {
     {
       key: 'membership',
       title: 'When your direction is clear: activate your membership',
-      text: 'The annual membership opens every club benefit: reaching the founders, member services, the advisor without tight daily limits, and the club HQ.',
+      text: 'The annual membership opens every club benefit: reaching the founders, member services, the advisor without tight daily limits, and the club venue.',
       cta: 'About the membership',
     },
   ],
   benefitsTitle: 'What does the club offer the neutral?',
   benefits: [
-    'Regular workshops and seminars all year, at the HQ or online.',
+    'Regular workshops and seminars all year, at the venue or online.',
     'A smart advisor with you from the first question until you choose your path.',
     'Full view of the entrepreneurs’ ventures with their public information.',
     'A community of entrepreneurs and investors you get to know before choosing your road.',
   ],
   workshops: {
     title: 'Workshops and meetups',
-    intro: 'A recurring program that opens the ecosystem’s doors: learn, ask, and meet the community. Attend at the club HQ in Riyadh or online.',
+    intro: 'A recurring program that opens the ecosystem’s doors: learn, ask, and meet the community. Attend at the club venue in Riyadh or online.',
     note: 'Your registration reaches the management directly, and the timing and attendance details reach your phone and e-mail.',
     registerCta: 'Register your interest',
     registeredText: 'Your interest is registered — the details will reach you from the management.',
@@ -61,7 +61,7 @@ export const GUIDE_EN: Translation<GuideContent> = {
       {
         id: 'club-meetup',
         title: 'The Recurring Networking Meetup',
-        blurb: 'An open gathering with club members, entrepreneurs and investors at the club HQ.',
+        blurb: 'An open gathering with club members, entrepreneurs and investors at the club venue.',
         schedule: 'The next date will be announced soon',
       },
     ],

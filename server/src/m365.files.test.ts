@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
+import sharp from 'sharp';
+
 import { buildApp, type BuiltApp } from './app.js';
 import { loadConfig } from './config.js';
-import { cleanFilename, LIBRARY_MAX_FILES, sniffMatches } from './files/library.js';
+import { cleanFilename, kindForLabel, LIBRARY_MAX_FILES, sniffMatches } from './files/library.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
 import { LogMailer } from './mail/mailer.js';
 import { MemoryKV } from './store.js';
@@ -215,4 +217,79 @@ test('M365-17: a deleted account takes its documents with it', async () => {
   assert.equal(removed.statusCode, 200, removed.body);
   assert.deepEqual(await readdir(folder).catch(() => []), []);
   assert.equal(await kv.get(`memberFiles:${member.id}`), null);
+});
+
+// Owner (2026-12-17: «لو حد رفع مرة اي ملفات تكون متخزنه اوتوماتيك في ملفاتي… حتى لو صورتي»).
+test('M365-17: a form field names its shelf by its label, in both languages', () => {
+  assert.equal(kindForLabel('السجل التجاري: ملف PDF أو صورة'), 'cr');
+  assert.equal(kindForLabel('سجل تجاري'), 'cr');
+  assert.equal(kindForLabel('Commercial registration: PDF or picture'), 'cr');
+  assert.equal(kindForLabel('عقد التأسيس: ملف PDF أو صورة'), 'articles');
+  assert.equal(kindForLabel('Articles of association'), 'articles');
+  assert.equal(kindForLabel('ملف Pitch Deck أو ملخص الجدوى: PDF أو PowerPoint أو Word أو صورة'), 'deck');
+  assert.equal(kindForLabel('العرض التقديمي'), 'deck');
+  assert.equal(kindForLabel('الصورة الشخصية'), 'photo');
+  assert.equal(kindForLabel('Profile photo'), 'photo');
+  // «صورة» alone (a picture OF a document) and anything unknown stay on the general shelf.
+  assert.equal(kindForLabel('صورة الهوية'), 'other');
+  assert.equal(kindForLabel('مرفق'), 'other');
+});
+
+test('M365-17: a form upload is kept in «ملفاتي» by itself, on its shelf, and never twice', async () => {
+  const { token } = await signUp('m365files.auto@example.com');
+  const other = await signUp('m365files.auto2@example.com');
+  // An ordinary form attachment (M193): ticket, bytes.
+  const ticket = await call('POST', '/api/forms/success-partners/upload', { filename: 'السجل التجاري 2026.pdf', contentType: PDF_TYPE, size: PDF.length }, token);
+  assert.equal(ticket.statusCode, 201, ticket.body);
+  const { url, upload } = ticket.json() as { url: string; upload: { url: string; headers: Record<string, string> } };
+  assert.equal((await app.inject({ method: 'PUT', url: upload.url.slice(PUBLIC_URL.length), headers: upload.headers, payload: PDF })).statusCode, 204);
+
+  // The app tells the server right after the upload: the document joins the library on the field's shelf.
+  const body = { form: 'success-partners', field: 'crFile', url, filename: 'السجل التجاري 2026.pdf' };
+  assert.equal((await call('POST', '/api/me/files/import', body)).statusCode, 401);
+  const kept = await call('POST', '/api/me/files/import', body, token);
+  assert.equal(kept.statusCode, 200, kept.body);
+  assert.equal(kept.headers['cache-control'], 'no-store');
+  assert.equal(kept.json().added, true);
+  assert.deepEqual({ kind: kept.json().file.kind, filename: kept.json().file.filename, size: kept.json().file.size }, { kind: 'cr', filename: 'السجل التجاري 2026.pdf', size: PDF.length });
+  const list = async (who = token) => ((await call('GET', '/api/me/files', undefined, who)).json().files as { id: string; kind: string }[]);
+  assert.deepEqual((await list()).map((file) => file.kind), ['cr']);
+  // The member renames it and moves it to another shelf, as with a file he uploaded there himself.
+  const id = kept.json().file.id as string;
+  assert.equal((await call('PATCH', `/api/me/files/${id}`, { label: 'سجل الشركة', kind: 'articles' }, token)).json().file.kind, 'articles');
+
+  // The same document again — told twice, or attached FROM the library to another field — adds nothing.
+  assert.equal((await call('POST', '/api/me/files/import', body, token)).json().added, false);
+  const copy = await call('POST', `/api/me/files/${id}/attach`, { form: 'success-partners' }, token);
+  assert.equal(copy.statusCode, 201, copy.body);
+  const again = await call('POST', '/api/me/files/import', { ...body, field: 'articlesFile', url: copy.json().url }, token);
+  assert.deepEqual({ added: again.json().added, id: again.json().file.id }, { added: false, id });
+  assert.equal((await list()).length, 1);
+
+  // Only a form's own file field, and only a form attachment that really arrived.
+  assert.equal((await call('POST', '/api/me/files/import', { ...body, form: 'workshop' }, token)).statusCode, 404);
+  assert.equal((await call('POST', '/api/me/files/import', { ...body, field: 'summary' }, token)).statusCode, 404);
+  for (const bad of ['https://example.com/x.pdf', `${PUBLIC_URL}/forms/files/forms/2026/12/00000000-0000-4000-8000-000000000000.pdf`, `${PUBLIC_URL}/media/posts/x.pdf`]) {
+    const refused = await call('POST', '/api/me/files/import', { ...body, url: bad }, token);
+    assert.deepEqual([refused.statusCode, refused.json().file, refused.json().added], [200, null, false], bad);
+  }
+  // Another member's library is untouched.
+  assert.deepEqual(await list(other.token), []);
+});
+
+test('M365-17: the picture a member uploads is kept with his documents', async () => {
+  const { token } = await signUp('m365files.photo@example.com');
+  const picture = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#335577' } }).jpeg().toBuffer();
+  const sent = await call('POST', '/api/me/picture/photo', { contentType: 'image/jpeg', data: picture.toString('base64') }, token);
+  assert.equal(sent.statusCode, 201, sent.body);
+  // Kept in the background: the upload's answer never waits for it.
+  let files: { kind: string; filename: string; size: number }[] = [];
+  for (let tries = 0; tries < 50 && files.length === 0; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    files = (await call('GET', '/api/me/files', undefined, token)).json().files;
+  }
+  assert.equal(files.length, 1);
+  assert.equal(files[0]?.kind, 'photo');
+  assert.match(files[0]?.filename ?? '', /^photo-\d{4}-\d{2}-\d{2}\.jpg$/);
+  assert.equal(files[0]?.size, picture.length);
 });

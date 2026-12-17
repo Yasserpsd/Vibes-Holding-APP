@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import { buildApp, type BuiltApp } from './app.js';
 import { androidOrigin } from './auth/passkeys.js';
 import { SoftAuthenticator } from './auth/softAuthenticator.js';
+import { totpCode } from './auth/totp.js';
 import { loadConfig } from './config.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
 import { androidFingerprints, appleAppSiteAssociation, assetLinks } from './legal/deeplink.js';
@@ -316,4 +317,40 @@ test('M365-2: a passkey stands in for the WhatsApp code of a new sign-in, in `st
   } finally {
     await strict.app.close();
   }
+});
+
+test('M365-2: with «حماية إضافية» on, the face is enough — the password and the WhatsApp code still stop at the authenticator', async () => {
+  const me = await member();
+  const { phone } = await enable(me.token);
+  // The member switches the authenticator on.
+  const setup = await call('POST', '/api/me/totp/setup', {}, me.token);
+  assert.equal(setup.statusCode, 200, setup.body);
+  const confirmed = await call('POST', '/api/me/totp/confirm', { setupToken: setup.json().setupToken, code: totpCode(setup.json().secret as string) }, me.token);
+  assert.equal(confirmed.statusCode, 200, confirmed.body);
+  await call('POST', '/api/auth/logout', {}, me.token);
+
+  // By password: no session, the authenticator step.
+  const byPassword = await call('POST', '/api/auth/login', { login: `m365.${seq}@gmail.com`, password: 'secret123' });
+  assert.equal(byPassword.statusCode, 200, byPassword.body);
+  assert.equal(byPassword.json().totp, true, 'the password still waits for the authenticator code');
+  assert.equal(byPassword.json().token, undefined);
+
+  // By WhatsApp code: the same.
+  wa.codes.length = 0;
+  const started = await call('POST', '/api/auth/code-login/start', { phone: `05365${String(10000 + seq)}`, country: 'sa' });
+  assert.equal(started.statusCode, 200, started.body);
+  const byCode = await call('POST', '/api/auth/code-login/verify', { stepToken: started.json().stepToken, code: wa.codes[0] });
+  assert.equal(byCode.statusCode, 200, byCode.body);
+  assert.equal(byCode.json().totp, true, 'the WhatsApp code still waits for the authenticator code');
+  assert.equal(byCode.json().token, undefined);
+
+  // By face: a session at once, no authenticator step.
+  const { answer } = await signIn(phone);
+  assert.equal(answer.statusCode, 200, answer.body);
+  assert.equal(answer.json().totp, undefined);
+  assert.equal(typeof answer.json().token, 'string');
+  assert.equal(answer.json().me.id, me.id);
+  assert.equal((await call('GET', '/api/me', undefined, answer.json().token)).statusCode, 200);
+  // The protection itself is untouched: still on for this account.
+  assert.equal((await call('GET', '/api/me/totp', undefined, answer.json().token)).json().enabled, true);
 });

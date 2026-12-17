@@ -243,8 +243,6 @@ async function runCheck() {
   const results = [];
   const passed = new Set();
   POPUPS.push({ title: ar['home.intro.title'], close: ar['home.intro.later'] });
-  // The home's notice of a coming event: any event the API holds (step 9 makes two) raises it for a member.
-  POPUPS.push({ title: ar['workshopAd.badge'], close: ar['workshopAd.later'] });
 
   const coldStart = () => {
     shell('am', 'force-stop', pkg);

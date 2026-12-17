@@ -52,44 +52,17 @@ test('M176: the daily tip greets by first name and follows membership and person
   assert.equal(guest.title.charAt(0), guest.title.charAt(0).toUpperCase());
 });
 
-test('M177: the daily workshop ad names the next open workshop, keeps the copy rules, and is written once a day', async () => {
-  const { WorkshopAdService } = await import('./agenda/ad.js');
-  const kv = new MemoryKV();
-  const event = { id: 'w1', title: 'ورشة الذكاء الاصطناعي', blurb: 'ورشة عملية.', date: '2026-11-17', dates: ['2026-11-17'], time: '19:00', endTime: '', place: '', imageUrl: null, coverUrl: null, mode: 'hq', feeSar: 290, memberFeeSar: 0, open: true };
-  let calls = 0;
-  const fetchImpl = (async () => {
-    calls += 1;
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ headline: 'مقعد مجاني ينتظرك', body: 'ورشة من 3-5 ساعات تخرج منها بأدوات عملية تطبّقها فورًا.', cta: 'احجز الآن' }) } }] }), { status: 200 });
-  }) as typeof fetch;
-  const agenda = { upcomingOpen: async () => [event] } as never;
-  const service = new WorkshopAdService({ kv, log: { warn: () => undefined } as never, agenda, apiKey: 'sk-test-key-123456789012', model: 'gpt-test', fetchImpl });
-  const ad = await service.today('ar', NOV);
-  assert.ok(ad);
-  assert.equal(ad.eventId, 'w1');
-  assert.ok(!/مجان/u.test(ad.headline + ad.body), 'never «مجاني»');
-  assert.ok(ad.body.includes('3–5'), 'no hyphen between two numbers');
-  await service.today('ar', NOV + 60_000);
-  assert.equal(calls, 1, 'one generation per day and language');
-  await service.today('ar', NOV + 86_400_000);
-  assert.equal(calls, 2, 'a new day writes a new ad');
-
-  const none = new WorkshopAdService({ kv: new MemoryKV(), log: { warn: () => undefined } as never, agenda: { upcomingOpen: async () => [] } as never, model: 'x' });
-  assert.equal(await none.today('ar', NOV), null);
-  const noKey = new WorkshopAdService({ kv: new MemoryKV(), log: { warn: () => undefined } as never, agenda, model: 'x' });
-  assert.ok((await noKey.today('ar', NOV))?.headline.includes('ورشة'), 'the template names the workshop without a key');
-
-  // M239: the English ad carries no Arabic — not from the model, not from the title, not from an older stored copy.
-  const arabic = /[؀-ۿ]/u;
-  const plain = await noKey.today('en', NOV);
-  assert.ok(plain && !arabic.test(plain.headline + plain.body + plain.cta + plain.title), 'no English title: a plain English line');
-  const translated = { ...event, en: { title: 'AI workshop', blurb: 'A hands-on workshop.', place: null } };
-  const stale = new MemoryKV();
-  await stale.set('agenda:workshopAd', { day: '2026-11-14', eventId: 'w1', copies: { en: { headline: 'عنوان قديم', body: 'نص قديم بالعربية.', cta: 'احجز' } } });
-  const english = new WorkshopAdService({ kv: stale, log: { warn: () => undefined } as never, agenda: { upcomingOpen: async () => [translated] } as never, apiKey: 'sk-test-key-123456789012', model: 'gpt-test', fetchImpl });
-  const en = await english.today('en', Date.parse('2026-11-14T12:00:00+03:00'));
-  assert.ok(en && !arabic.test(en.headline + en.body + en.cta + en.title), 'an Arabic answer from the model falls back to English');
-  assert.equal(en.title, 'AI workshop');
-  assert.ok(en.headline.includes('AI workshop'));
+test('the workshop ad popup is cancelled: released binaries are answered «no ad», whatever the agenda holds', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { workshopAdRoutes } = await import('./agenda/ad.js');
+  const app = Fastify();
+  await app.register(workshopAdRoutes);
+  for (const lang of ['ar', 'en']) {
+    const response = await app.inject({ method: 'GET', url: '/api/workshop-ad', headers: { 'x-app-lang': lang } });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { ad: null }, 'the shape old binaries already handle as «no workshop today»');
+  }
+  await app.close();
 });
 
 test('M214: every tip carries the picture of what it offers, from the uploaded photos and banners', async () => {

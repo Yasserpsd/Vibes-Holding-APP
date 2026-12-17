@@ -14,7 +14,7 @@ export type RequestsRoutesOptions = { service: RequestsService; auth: AuthServic
 const FIXED_VALUES_EN: Record<string, string> = {
   'نسخة بديلة عن بطاقة سبق تسليمها': 'A replacement for a card already delivered',
   'أكدت استلام البطاقة بنفسك': 'You confirmed receiving the card yourself',
-  'في المقر': 'At the HQ',
+  'في المقر': 'At the venue',
   'أونلاين': 'Online',
   // M294: the waiting line and a cancelled booking.
   'في قائمة الانتظار': 'On the waiting list',

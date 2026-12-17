@@ -3,7 +3,7 @@ import type { Translation } from '../i18n.js';
 
 /** The HQ page in English; hours, capacity, the map and the tour video are the Arabic block's. */
 export const HQ_EN: Translation<HqContent> = {
-  title: 'Club HQ',
+  title: 'Club Venue',
   intro:
     'When you arrive in Riyadh, the club is your second home in the business world — no need to worry about your essential business needs: a meeting room to receive your guests, a fully equipped venue seating 80 with an integrated stage for hosting your own meetups and workshops, 15 offices for temporary use, a podcast studio to carry your message, and a business incubator to embrace your project. All yours as a member, with discounts that lighten your business costs.',
   address: 'Riyadh, Al Olaya district, Prince Mohammed bin Abdulaziz Street (formerly Tahlia), Al Jawhara Tower',
@@ -15,5 +15,5 @@ export const HQ_EN: Translation<HqContent> = {
   ],
   memberOnlyText: 'This feature is exclusive to Investors Club members. Join now to enjoy all membership benefits.',
   guestText: 'This feature is exclusive to Investors Club members. Join now to enjoy all membership benefits.',
-  purposes: ['Meeting room booking', 'Business meeting', 'Introductory visit to the HQ', 'Filming or podcast', 'Attending an event', 'Other'],
+  purposes: ['Meeting room booking', 'Business meeting', 'Introductory visit to the venue', 'Filming or podcast', 'Attending an event', 'Other'],
 };

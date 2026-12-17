@@ -6,11 +6,12 @@ import type { AuthService } from '../auth/service.js';
 import { getFormsContent } from '../forms/content.js';
 import { DiskMediaStore } from '../media/store.js';
 import type { KV } from '../store.js';
-import { LIBRARY_MESSAGES, libraryUpdateSchema, libraryUploadSchema, type MemberFiles } from './library.js';
+import { kindForLabel, LIBRARY_MESSAGES, libraryUpdateSchema, libraryUploadSchema, type MemberFiles } from './library.js';
 
 export type MemberFilesRoutesOptions = { files: MemberFiles; auth: AuthService; kv: KV };
 
 const attachSchema = z.object({ form: z.string().trim().min(1).max(80) });
+const importSchema = z.object({ form: z.string().trim().min(1).max(80), field: z.string().trim().min(1).max(80), url: z.string().trim().min(1).max(600), filename: z.string().trim().max(300).default('') });
 const idOf = (request: { params: unknown }) => String((request.params as { id?: string }).id ?? '');
 
 /**
@@ -95,6 +96,24 @@ export const memberFilesRoutes: FastifyPluginAsync<MemberFilesRoutesOptions> = a
       const form = (await getFormsContent(kv, 'ar')).forms.find((entry) => entry.key === input.form);
       if (!form?.fields.some((field) => field.type === 'file')) return reply.code(404).send({ error: { code: 'not_found', message: 'هذا النموذج لا يقبل ملفات' } });
       return reply.code(201).send(await files.attach(current.session.contactId, idOf(request)));
+    }),
+  );
+
+  // Owner (2026-12-17): a file the member just uploaded in a form is kept in his library by itself — the app tells
+  // the server right after the upload, so the document is there even if the form is never sent. The shelf is read
+  // from the field's label. Nothing kept (a full library, the store off) is not an error: `file` is null.
+  app.post(
+    '/api/me/files/import',
+    guard(async (request, reply) => {
+      const current = await requireSession(request, reply);
+      if (!current) return;
+      const input = parse(importSchema, request.body, reply);
+      if (!input) return;
+      const form = (await getFormsContent(kv, 'ar')).forms.find((entry) => entry.key === input.form);
+      const field = form?.fields.find((entry) => entry.key === input.field && entry.type === 'file');
+      if (!field) return reply.code(404).send({ error: { code: 'not_found', message: 'هذا النموذج لا يقبل ملفات' } });
+      const kept = await files.importFormFile(current.session.contactId, input.url, { filename: input.filename, kind: kindForLabel(field.label) });
+      return { file: kept?.file ?? null, added: kept?.added ?? false };
     }),
   );
 

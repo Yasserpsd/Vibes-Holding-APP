@@ -4,12 +4,18 @@ import { requireOptionalNativeModule } from 'expo';
 import { apiGet, apiRequest } from './client';
 import { sendToUploadTicket, UploadCancelledError, type UploadFormFileOptions, type UploadTicket } from './forms';
 
+export { fileForField, kindForLabel } from '@/lib/fileShelf';
+
 /**
  * M365-17 «ملفاتي» — mirrors server/src/files: the member's own documents, uploaded once and attached to any form
  * with a file field in one tap. Attaching gives the form its own copy, so deleting a document here never touches a
  * request already sent.
+ *
+ * Owner (2026-12-17: «لو حد رفع مرة اي ملفات تكون متخزنه اوتوماتيك في ملفاتي… وابلكيشن اوتوماتيك يملي الحاجات دي»): a file
+ * uploaded in a form is kept here by itself (`keepUpload`), on the shelf its field names, and a form's file field
+ * fills itself from that shelf (`fileForField`). The member's own picture is kept by the server.
  */
-export const FILE_KINDS = ['cr', 'deck', 'articles', 'other'] as const;
+export const FILE_KINDS = ['cr', 'deck', 'articles', 'photo', 'other'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 export type LibraryFile = { id: string; kind: FileKind; label: string; filename: string; contentType: string; size: number; createdAt: string };
 
@@ -58,6 +64,9 @@ export const filesApi = {
   /** A 10-minute link the in-app browser opens (it cannot send the session). */
   link: (id: string) => apiRequest<{ url: string; expiresAt: string }>('POST', `/api/me/files/${encodeURIComponent(id)}/link`, { body: {} }),
   /** One tap in a form: the answer is the form's own copy, exactly like a fresh upload. */
+  /** A file just uploaded in a form joins the library (null = nothing kept: a full library, the same document twice…). */
+  keepUpload: (formKey: string, field: string, url: string, filename: string) =>
+    apiRequest<{ file: LibraryFile | null; added: boolean }>('POST', '/api/me/files/import', { body: { form: formKey, field, url, filename } }),
   attach: (id: string, formKey: string) => apiRequest<{ url: string; name: string; size: number }>('POST', `/api/me/files/${encodeURIComponent(id)}/attach`, { body: { form: formKey } }),
 };
 

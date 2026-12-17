@@ -54,7 +54,7 @@ function modeAr(f: Facts): string {
   return f.hq && f.online ? 'حضوريًا في المقر أو أونلاين' : f.online ? 'أونلاين' : 'حضوريًا في مقر النادي';
 }
 function modeEn(f: Facts): string {
-  return f.hq && f.online ? 'in person at the HQ or online' : f.online ? 'online' : 'in person at the club HQ';
+  return f.hq && f.online ? 'in person at the venue or online' : f.online ? 'online' : 'in person at the club venue';
 }
 function leftAr(f: Facts): string {
   if (f.daysLeft <= 0) return 'اليوم';

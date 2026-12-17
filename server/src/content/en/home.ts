@@ -7,7 +7,7 @@ export const HOME_EN: Translation<HomeContent> = {
     eyebrow: 'Investors Club',
     title: 'Relationships are priceless',
     subtitle:
-      'The Investors Club® is an exclusive business community for neutrals, entrepreneurs and investors, serving its members through one app and a permanent HQ in the heart of the Saudi capital, Riyadh.',
+      'The Investors Club® is an exclusive business community for neutrals, entrepreneurs and investors, serving its members through one app and a permanent venue in the heart of the Saudi capital, Riyadh.',
   },
   portals: [
     { key: 'neutral', title: 'Neutral', subtitle: 'Exploring my direction' },
@@ -21,7 +21,7 @@ export const HOME_EN: Translation<HomeContent> = {
   },
   membership: {
     title: 'The Investors Club annual membership',
-    subtitle: 'One annual membership opens every club benefit: the Projects Bank, the services, the smart advisor and the club HQ.',
+    subtitle: 'One annual membership opens every club benefit: the Projects Bank, the services, the smart advisor and the club venue.',
     cta: 'See the benefits',
     activeText: 'Your membership is active; every club benefit is open to you.',
   },
@@ -54,7 +54,7 @@ export const HOME_EN: Translation<HomeContent> = {
     title: 'Your smart advisor is with you',
     subtitle: 'He accompanies you on your journey inside the club and suggests your next step by your interest.',
     cta: 'Ask the advisor',
-    chips: [{ label: 'Book an HQ visit' }, { label: 'Attend the next meetup' }, { label: 'Record your podcast episode' }, { label: 'Explore the Projects Bank' }],
+    chips: [{ label: 'Book a venue visit' }, { label: 'Attend the next meetup' }, { label: 'Record your podcast episode' }, { label: 'Explore the Projects Bank' }],
   },
   podcast: {
     title: 'Record your episode at the club studio',
@@ -80,7 +80,7 @@ export const HOME_EN: Translation<HomeContent> = {
   personas: {
     guest: {
       heroSubtitle:
-        'The Investors Club® is an exclusive business community for neutrals, entrepreneurs and investors, serving its members through one app and a permanent HQ in the heart of the Saudi capital, Riyadh.',
+        'The Investors Club® is an exclusive business community for neutrals, entrepreneurs and investors, serving its members through one app and a permanent venue in the heart of the Saudi capital, Riyadh.',
     },
     neutral: {
       heroSubtitle: "Explore the meetups and the members' stories, and let your advisor accompany you until you set your direction with confidence.",
@@ -111,7 +111,7 @@ export const HOME_EN: Translation<HomeContent> = {
   },
   neutralOpening: {
     title: 'Neutral — exploring my direction',
-    text: "Welcome to the Investors Club. Not sure of your direction yet? Start by attending: the club's meetups, seminars and workshops take place regularly at the club HQ in Riyadh, and wherever you are you can join them online. There you meet entrepreneurs and investors up close, then set your path with confidence. Tell me what interests you and I will suggest what suits you.",
+    text: "Welcome to the Investors Club. Not sure of your direction yet? Start by attending: the club's meetups, seminars and workshops take place regularly at the club venue in Riyadh, and wherever you are you can join them online. There you meet entrepreneurs and investors up close, then set your path with confidence. Tell me what interests you and I will suggest what suits you.",
     quickReplies: ['What are the upcoming meetups and workshops?', 'How do I attend online from outside Riyadh?', 'I have a venture idea and need guidance', 'I would like to get to know the group first'],
   },
 };

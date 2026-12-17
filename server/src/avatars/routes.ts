@@ -6,7 +6,12 @@ import type { AuthService } from '../auth/service.js';
 import { AVATAR_ID, readFlag, readLibraryAvatar } from './library.js';
 import { PHOTO_MAX_BYTES, PHOTO_TYPES, type AvatarService } from './service.js';
 
-export type AvatarRoutesOptions = { service: AvatarService; auth: AuthService };
+export type AvatarRoutesOptions = {
+  service: AvatarService;
+  auth: AuthService;
+  /** «ملفاتي»: told of every picture a member uploads (never awaited, never fails the upload). */
+  onPhoto?: (contactId: number, body: Buffer, contentType: string) => void;
+};
 
 const chooseSchema = z.object({ avatar: z.string().trim().max(40) });
 const photoSchema = z.object({ contentType: z.string().trim().toLowerCase().max(60), data: z.string().min(100) });
@@ -21,7 +26,7 @@ const NOT_FOUND = { error: { code: 'not_found', message: 'الصورة غير م
  * under a random name that never changes — a new upload gets a new name), cacheable for a year. Everything under
  * `/api/` is the account's own and answered `no-store` (rule 8).
  */
-export const avatarRoutes: FastifyPluginAsync<AvatarRoutesOptions> = async (app, { service, auth }) => {
+export const avatarRoutes: FastifyPluginAsync<AvatarRoutesOptions> = async (app, { service, auth, onPhoto }) => {
   const requireSession = sessionGuard(auth);
   const requireAdmin = dashboardGuard(auth);
 
@@ -88,7 +93,10 @@ export const avatarRoutes: FastifyPluginAsync<AvatarRoutesOptions> = async (app,
       if (!input) return;
       if (!PHOTO_TYPES.has(input.contentType)) return reply.code(400).send({ error: { code: 'unsupported_type', message: 'نوع الملف غير مدعوم: اختر صورة بصيغة JPG أو PNG' } });
       const me = await auth.me(current.session);
-      await service.upload(me.id, Buffer.from(input.data, 'base64'));
+      const photo = Buffer.from(input.data, 'base64');
+      await service.upload(me.id, photo);
+      // «ملفاتي» (owner, 2026-12-17: «حتى لو صورتي»): the picture he sent is kept with his documents too.
+      onPhoto?.(me.id, photo, input.contentType);
       return reply.code(201).send(await service.mine(me.id, me.phone, me.name));
     }),
   );

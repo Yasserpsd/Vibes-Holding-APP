@@ -88,8 +88,8 @@ const TIPS: TipDef[] = [
       guest: { title: '{name}، اجتماعك القادم في مقر النادي', body: 'اجتماعك القادم يستحق مكانًا يليق به: قاعة فاخرة بدون رسوم طوال مدة العضوية السنوية — وأنا أتولى الحجز عنك متى أردت.' },
     },
     en: {
-      member: { title: '{name}, a premium meeting room for you', body: 'Your next meeting deserves the right room. The HQ meeting room is yours at no charge for your whole membership — tell me the time that suits you and I will arrange the booking.' },
-      guest: { title: '{name}, host your next meeting at the HQ', body: 'Your next meeting deserves the right room: a premium hall at no charge for the whole annual membership — and I handle the booking whenever you want.' },
+      member: { title: '{name}, a premium meeting room for you', body: 'Your next meeting deserves the right room. The venue meeting room is yours at no charge for your whole membership — tell me the time that suits you and I will arrange the booking.' },
+      guest: { title: '{name}, host your next meeting at the venue', body: 'Your next meeting deserves the right room: a premium hall at no charge for the whole annual membership — and I handle the booking whenever you want.' },
     },
   },
   {

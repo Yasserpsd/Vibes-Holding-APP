@@ -55,7 +55,7 @@ test('m291: the founder page reads its words, its video and its two ways to meet
   assert.equal(form.fields[0].options.length, 2);
   const english = (await call('GET', '/api/forms/founder-meeting?lang=en')).json().form;
   assert.equal(english.title, 'Meet the founder');
-  assert.deepEqual(english.fields[0].options, ['In person at the club HQ in Riyadh', 'Online']);
+  assert.deepEqual(english.fields[0].options, ['In person at the club venue in Riyadh', 'Online']);
 });
 
 test('m291: one tap sends the request with the account behind it; a second one waits for the first', async () => {

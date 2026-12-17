@@ -63,7 +63,7 @@ export function GuestNudge() {
       <View style={styles.backdrop}>
         <PopIn style={styles.popWrap}>
           {/* 2026-11-16 (members: «كلام بيختفي»): on a short screen or with large system text the card stops at 88% of
-              the window — the words scroll inside it and the buttons stay in view (the WorkshopAd treatment). */}
+              the window — the words scroll inside it and the buttons stay in view (the shared popup treatment). */}
           <GlassCard golden radius={radii.xxl} style={[styles.card, { maxHeight: Math.round(windowHeight * 0.88) }]}>
             <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} bounces={false}>
               <Text style={styles.title}>{t('guestNudge.title')}</Text>

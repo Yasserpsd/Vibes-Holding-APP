@@ -586,7 +586,7 @@ export class PushService {
         const when = lang === 'en' ? `${englishDay(visit.date)} from ${visit.time} to ${visit.endTime}` : `${arabicDay(visit.date)} من ${visit.time} إلى ${visit.endTime}`;
         return lang === 'en'
           ? {
-              title: booking ? 'Your HQ booking is confirmed' : 'Your HQ visit is confirmed',
+              title: booking ? 'Your venue booking is confirmed' : 'Your venue visit is confirmed',
               body: `${when}. Your entry barcode is ready in the app${booking ? ', and the booked hours were deducted from your annual balance' : ''}.`,
               data: { type: 'hq_visit', id: visit.id, status, screen: `/hq/pass/${visit.id}` },
             }
@@ -602,7 +602,7 @@ export class PushService {
       const when = lang === 'en' ? `${englishDay(visit.date)} from ${visit.time} to ${visit.endTime}` : `${arabicDay(visit.date)} من ${visit.time} إلى ${visit.endTime}`;
       return lang === 'en'
         ? {
-            title: booking ? 'Your HQ booking could not be confirmed' : 'Your HQ visit could not be confirmed',
+            title: booking ? 'Your venue booking could not be confirmed' : 'Your venue visit could not be confirmed',
             body: `${when}. ${visit.adminNote ? `Management note: ${visit.adminNote}` : 'You can pick another time from the app.'}${booking ? ' Nothing was deducted from your hours balance.' : ''}`,
             data: { type: 'hq_visit', id: visit.id, status, screen: '/hq' },
           }

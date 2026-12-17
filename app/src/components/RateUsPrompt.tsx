@@ -180,7 +180,7 @@ export function RateUsPrompt() {
         <Pressable style={StyleSheet.absoluteFill} onPress={later} accessibilityLabel={t('rateUs.later')} />
         <FadeInView offset={32} style={[styles.sheetWrap, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           {/* 2026-11-16: the sheet stops at 88% of the window; on a short screen or with large system text the emblem
-              and the words scroll inside it and the three buttons stay in view (the WorkshopAd treatment). */}
+              and the words scroll inside it and the three buttons stay in view (the shared popup treatment). */}
           <GlassCard golden radius={radii.xxl} style={[styles.card, { maxHeight: Math.round(windowHeight * 0.88) }]}>
             <View style={styles.grip} />
             <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} bounces={false}>

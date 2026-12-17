@@ -88,7 +88,7 @@ import { DownloadsService } from './downloads/service.js';
 import { DashboardService } from './dashboard/service.js';
 import { FormFiles } from './forms/files.js';
 import { formsRoutes } from './forms/routes.js';
-import { MemberFiles } from './files/library.js'; // M365-17
+import { kindForLabel, MemberFiles } from './files/library.js'; // M365-17
 import { memberFilesRoutes } from './files/routes.js'; // M365-17
 import { FormsService } from './forms/service.js';
 import { hqRoutes } from './hq/routes.js';
@@ -108,7 +108,7 @@ import { RenewalService } from './renewal/service.js';
 import { MembershipService } from './membership/service.js';
 import { KeywordClassifier, type Classifier } from './news/classify.js';
 import { OpenAIClassifier } from './news/openai.js';
-import { workshopAdRoutes, WorkshopAdService } from './agenda/ad.js';
+import { workshopAdRoutes } from './agenda/ad.js';
 import { MarketAlertsService, marketAlertRoutes } from './markets/alerts.js';
 import { GoldAlertService, goldAlertRoutes } from './markets/gold.js';
 import { marketsRoutes, MarketsService } from './markets/service.js';
@@ -631,6 +631,12 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   forms.attachFiles(formFiles);
   // M365-17 «ملفاتي»: the member's own documents, in the same private store under library/<contactId>/.
   const memberFiles = new MemberFiles({ kv, store: mediaStore, origin: [...new Set(mediaOrigins)][0]!, enabled: mediaStore.durable || config.APP_ENV !== 'production', formLink: (key) => formFiles.linkFor(key) });
+  // Owner (2026-12-17): whatever a member uploads is kept in «ملفاتي» by itself. Background work that never fails
+  // the upload it follows; the same bytes are never kept twice.
+  const keepInLibrary = (work: Promise<unknown>): void => {
+    void work.catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : 'error' }, 'a member upload was not kept in the library'));
+  };
+  forms.attachLibrary((contactId, key, label) => keepInLibrary(memberFiles.importFormFile(contactId, key, { kind: kindForLabel(label) })));
   // Payments: Moyasar invoices (live since the 2026-10-20 contract) or Paymob intentions for
   // real-world services; the mock gateway stands in until any live keys exist.
   const paymentGateway: PaymobGateway & Partial<MoyasarConfirmer> =
@@ -947,7 +953,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M306: the member's own gold rule; `silenced` tells the app he turned «رسائل المستشار» off (the kind these alerts travel under).
   await app.register(goldAlertRoutes, { service: goldAlerts, auth, silenced: async (contactId) => (await push.prefs.view(contactId)).kinds.some((kind) => kind.key === 'advisor' && !kind.on) });
   // M177: the daily AI-written ad for the next open workshop — the app's once-a-day opening popup.
-  await app.register(workshopAdRoutes, { service: new WorkshopAdService({ kv, log: app.log, agenda, apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, fetchImpl }) });
+  await app.register(workshopAdRoutes); // the popup is cancelled: the route answers «no ad» for released binaries
   await app.register(videosRoutes, { service: videos });
   await app.register(hqRoutes, { service: hq, auth, english: englishCache });
   await app.register(cardRoutes, { service: card, auth });
@@ -1054,7 +1060,12 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M314: every active member is listed by default — the hub's registry, read through the remembered dashboard admin.
   // M315: every account wears a picture — its own photo, a face it picked, or a face of its country.
   const avatars = new AvatarService({ kv, store: mediaStore, publicUrl: config.PUBLIC_URL });
-  await app.register(avatarRoutes, { service: avatars, auth });
+  await app.register(avatarRoutes, {
+    service: avatars,
+    auth,
+    onPhoto: (contactId, body, contentType) =>
+      keepInLibrary(memberFiles.importBytes(contactId, { body, contentType, filename: `photo-${new Date().toISOString().slice(0, 10)}.${contentType === 'image/png' ? 'png' : 'jpg'}`, kind: 'photo' })),
+  });
   // M350: the dashboard's members list and sheet show who uploaded a photo of his own.
   dashboard.setPictures(avatars);
   const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }), pictures: avatars });

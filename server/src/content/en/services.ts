@@ -32,7 +32,7 @@ export const SERVICES_EN: Translation<ServicesContent> = {
       cta: 'Request your meetup',
       title: 'Make your meetup',
       summary: "A meetup in your name, attended by the club's investors and entrepreneurs, which we organise for you from the idea to the stage.",
-      detail: "You choose the meetup's topic and audience, and the club team handles the organisation, invitations and production at the club HQ in Riyadh or online. Subscribed members get a 50% discount.",
+      detail: "You choose the meetup's topic and audience, and the club team handles the organisation, invitations and production at the club venue in Riyadh or online. Subscribed members get a 50% discount.",
       priceLabel: 'SAR 30,000',
       memberLabel: 'SAR 15,000 for members',
       action: {
@@ -47,9 +47,9 @@ export const SERVICES_EN: Translation<ServicesContent> = {
       key: 'operating-rights',
       cta: 'Request operating rights',
       title: 'Investors Club operating rights',
-      summary: 'Operate the “Investors Club” brand exclusively in your city or country, with the same methodology as the club HQ in Riyadh.',
+      summary: 'Operate the “Investors Club” brand exclusively in your city or country, with the same methodology as the club venue in Riyadh.',
       detail:
-        'If you run a business incubator or accelerator, or own premium office space, the operating rights let you run every element of the Vibes Ventures ecosystem within a defined exclusive geographic area, with the same mechanism and methodology used at the Investors Club HQ in Riyadh.\nAs an exclusive operator you get: a unified mechanism to replicate the experience locally in your area, listing your own ventures in the Projects Bank, a 50% share of the membership values and percentages the club receives when a venture submitted by you is approved, 50% of membership subscription fees, the right to use the “Investors Club” trademark in the target city, and many more benefits set out in the operating-rights terms.\nThe model is designed for incubators, accelerators, owners of premium office space, investment funds, advisory firms and business development offices, and for companies and experienced individuals who wish to represent the club in their cities or countries.\nObtaining the operating rights requires a bank guarantee, and the management contacts you to complete the criteria and details.',
+        'If you run a business incubator or accelerator, or own premium office space, the operating rights let you run every element of the Vibes Ventures ecosystem within a defined exclusive geographic area, with the same mechanism and methodology used at the Investors Club venue in Riyadh.\nAs an exclusive operator you get: a unified mechanism to replicate the experience locally in your area, listing your own ventures in the Projects Bank, a 50% share of the membership values and percentages the club receives when a venture submitted by you is approved, 50% of membership subscription fees, the right to use the “Investors Club” trademark in the target city, and many more benefits set out in the operating-rights terms.\nThe model is designed for incubators, accelerators, owners of premium office space, investment funds, advisory firms and business development offices, and for companies and experienced individuals who wish to represent the club in their cities or countries.\nObtaining the operating rights requires a bank guarantee, and the management contacts you to complete the criteria and details.',
       action: {
         message: 'I would like to obtain the “Investors Club” operating rights.',
         fields: [
@@ -126,7 +126,7 @@ export const SERVICES_EN: Translation<ServicesContent> = {
       key: 'workshop',
       cta: 'Join the workshop',
       title: 'Workshops',
-      summary: 'The “Your venture from idea to execution” workshop: 17 to 19 October 2026 at the club HQ and online.',
+      summary: 'The “Your venture from idea to execution” workshop: 17 to 19 October 2026 at the club venue and online.',
       detail: "Three practical days that take your venture from the idea to a clear execution plan, with the club's experts.",
       priceLabel: '290 SAR',
       priceWasLabel: '990 SAR',
@@ -151,8 +151,8 @@ export const SERVICES_EN: Translation<ServicesContent> = {
     {
       key: 'hq-visit',
       cta: 'Book your visit',
-      title: 'Club HQ visit',
-      summary: 'Book your visit to the club HQ in Riyadh; once the administration confirms, you receive the entry barcode for your appointment.',
+      title: 'Club venue visit',
+      summary: 'Book your visit to the club venue in Riyadh; once the administration confirms, you receive the entry barcode for your appointment.',
       memberLabel: 'For subscribed members',
     },
     // M107: the meeting room books in-app through the HQ flow, no fees for the membership's whole term.
@@ -160,7 +160,7 @@ export const SERVICES_EN: Translation<ServicesContent> = {
       key: 'meeting-room',
       cta: 'Book the room',
       title: 'Meeting room booking',
-      summary: 'A meeting room for 8 people with a Zoom subscription at the club HQ in Riyadh — no fees for the whole membership term.',
+      summary: 'A meeting room for 8 people with a Zoom subscription at the club venue in Riyadh — no fees for the whole membership term.',
       detail: 'Book your slot from the app and pick the purpose “Meeting room booking”; once the administration confirms, you receive the entry barcode for your appointment.',
       memberLabel: 'No fees for the whole membership term',
     },
@@ -168,7 +168,7 @@ export const SERVICES_EN: Translation<ServicesContent> = {
       key: 'theater',
       cta: 'Book the theatre',
       title: 'Club theatre',
-      summary: 'A theatre seating up to 80 people at the club HQ for your events and shows, at a 50% discount for members.',
+      summary: 'A theatre seating up to 80 people at the club venue for your events and shows, at a 50% discount for members.',
       memberLabel: '50% discount for members',
       action: {
         message: 'I would like to book the club theatre.',

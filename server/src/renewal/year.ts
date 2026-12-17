@@ -141,11 +141,11 @@ const LINE_WORDS: Record<YearLineKey, Record<AppLang, { page: string; share: str
   },
   hqVisits: {
     ar: { page: 'حجوزات مؤكدة في مقر النادي', share: 'حجوزات مؤكدة في مقر النادي' },
-    en: { page: 'Confirmed bookings at the club HQ', share: 'Confirmed bookings at the club HQ' },
+    en: { page: 'Confirmed bookings at the club venue', share: 'Confirmed bookings at the club venue' },
   },
   hqHours: {
     ar: { page: 'ساعات حجزتها في مقر النادي', share: 'ساعات حجزتها في مقر النادي' },
-    en: { page: 'Hours you booked at the club HQ', share: 'Hours I booked at the club HQ' },
+    en: { page: 'Hours you booked at the club venue', share: 'Hours I booked at the club venue' },
   },
   partnerships: {
     ar: { page: 'فرص شراكة أبديت اهتمامك بها', share: 'فرص شراكة أبديت اهتمامي بها' },

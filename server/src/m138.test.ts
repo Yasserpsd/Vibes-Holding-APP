@@ -241,7 +241,7 @@ test('the English timeline translates the management’s words and never the mem
       kind: 'hq',
       id: 'hq-1',
       title: 'زيارة مقر النادي',
-      titleEn: 'HQ visit',
+      titleEn: 'Venue visit',
       rows: [
         { label: 'الغرض', labelEn: 'Purpose', value: 'اجتماع عمل' },
         { label: 'ملاحظتك', labelEn: 'Your note', value: 'سأحضر مع شريكي' },
@@ -271,7 +271,7 @@ test('the English timeline translates the management’s words and never the mem
   assert.equal(visit.rows[0]?.value, 'EN(اجتماع عمل)');
   // The server's own fixed wording has its English written in code: no translator at all.
   assert.equal(card.rows[2]?.value, 'A replacement for a card already delivered');
-  assert.equal(event.rows[0]?.value, 'At the HQ');
+  assert.equal(event.rows[0]?.value, 'At the venue');
   assert.ok(!sent.includes('نسخة بديلة عن بطاقة سبق تسليمها') && !sent.includes('في المقر'));
   // The Arabic stays in its own fields, and the Arabic app gets the timeline untouched.
   assert.equal(card.title, 'توصيل بطاقة العضوية المطبوعة');

@@ -1828,7 +1828,7 @@
   "security.totpState": "تطبيق المصادقة",
   "security.totpOn": "مفعّل",
   "security.totpOffState": "غير مفعّل",
-  "security.totpExplain": "عند التفعيل يطلب الدخول بعد كلمة المرور رمزًا يتغيّر كل 30 ثانية من تطبيق المصادقة على جوالك. يعمل مع أي تطبيق يدعم هذه الطريقة.",
+  "security.totpExplain": "عند التفعيل يطلب الدخول بكلمة المرور أو برمز واتساب رمزًا إضافيًا يتغيّر كل 30 ثانية من تطبيق المصادقة على جوالك. يعمل مع أي تطبيق يدعم هذه الطريقة.",
   "security.totpBackupLeft": "الأكواد الاحتياطية المتبقية: {count} من 8.",
   "security.totpEnable": "تفعيل الحماية الإضافية",
   "security.totpEnableHint": "ثبّت تطبيق مصادقة على جوالك أولًا (مثل Google Authenticator أو Microsoft Authenticator أو Authy)، ثم تابع.",
@@ -1993,11 +1993,6 @@
   "founder.cardText": "لقاء ودّي مباشر، حضوريًّا في مقر النادي أو عبر الإنترنت.",
   "posts.confirmSend.title": "تأكيد إرسال الرسالة",
   "posts.confirmSend.text": "تصل الرسالة إلى المستلمين مع إشعار على أجهزتهم، ولا يمكن التراجع بعد الإرسال.",
-  "workshopAd.badge": "ورشة العمل",
-  "workshopAd.close": "إغلاق",
-  "workshopAd.later": "لاحقًا",
-  "workshopAd.feeBoth": "لغير الأعضاء {fee} ريال · للأعضاء {member} ريال",
-  "workshopAd.feeMemberIncluded": "لغير الأعضاء {fee} ريال · بدون رسوم للأعضاء",
   "nav.affiliate": "ممثلو نادي المستثمرين",
   "account.menu.affiliate": "برنامج ممثلي نادي المستثمرين",
   "affiliate.title": "برنامج ممثلي نادي المستثمرين",
@@ -2268,5 +2263,8 @@
   "files.pickFromMine": "اختر من ملفاتي",
   "files.pickTitle": "اختر ملفًا من ملفاتي",
   "files.sheetEmpty": "لا توجد ملفات في «ملفاتي» بعد.",
-  "files.manage": "إدارة ملفاتي"
+  "files.manage": "إدارة ملفاتي",
+  "files.kind.photo": "الصورة الشخصية",
+  "files.keptNote": "حُفظ الملف في «ملفاتي» لاستخدامه في أي طلب لاحق.",
+  "files.filledNote": "أُرفق تلقائيًا من «ملفاتي»، ويمكنك استبداله أو حذفه."
 }

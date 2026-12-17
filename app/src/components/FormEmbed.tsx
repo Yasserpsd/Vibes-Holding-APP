@@ -201,7 +201,11 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
   const [problem, setProblem] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   // M193: an attachment still on its way holds the submit button.
-  const [uploading, setUploading] = useState(false);
+  // Several attachment fields can be busy at once (M365-17: a field fills itself from «ملفاتي»): the form waits for all.
+  const [uploads, setUploads] = useState(0);
+  const uploading = uploads > 0;
+  const setUploading = (_busy: false) => setUploads(0);
+  const trackUpload = useCallback((busy: boolean) => setUploads((count) => Math.max(0, count + (busy ? 1 : -1))), []);
   // The red-error discipline of every form (M195): the red field + its message, a summary on top, a scroll to the first one.
   const marks = useFormErrors<string>(scrollRef);
   // M345: the step on screen, and the draft that follows every change.
@@ -429,12 +433,13 @@ function Form({ form, me, signedIn, scrollRef, ticks, steps, draft }: FormProps)
             <View ref={marks.anchor(field.key)} collapsable={false} style={styles.fileBox}>
               <FormFileField
                 formKey={form.key}
+                fieldKey={field.key}
                 label={field.label}
                 required={field.required}
                 signedIn={signedIn}
                 value={answers[field.key] ?? ''}
                 onChange={(value) => setAnswer(field.key, value)}
-                onBusy={setUploading}
+                onBusy={trackUpload}
               />
               {marks.errors[field.key] ? <FieldError text={marks.errors[field.key] ?? ''} /> : null}
             </View>

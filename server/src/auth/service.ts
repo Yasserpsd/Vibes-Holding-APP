@@ -1365,12 +1365,17 @@ export class AuthService {
 
   /**
    * M365-2: a passkey proved the member and the hub linked `uuid` to his account (auth/passkeys.ts). The sign-in ends
-   * exactly where a WhatsApp-code sign-in ends (`confirmCodeLogin`): the same gate, the authenticator step for an
+   * where a WhatsApp-code sign-in ends (`confirmCodeLogin`): the same gate and the same session — but NOT the authenticator step of an
    * account that switched one on, the same session.
    */
   async finishPasskeyLogin(uuid: string, contact: HubContact): Promise<MemberLoginResult> {
     await this.gate(uuid, contact);
-    return this.signIn(uuid, contact);
+    // Owner, 2026-12-17 («نعم ولو مفيش بصمة يقدر يستخدم التطبيق»): the face or fingerprint is enough for an account with
+    // «حماية إضافية» — a passkey is the phone plus its owner's biometrics, checked by the server (user verification is
+    // required in `PasskeyService`), so no authenticator code is asked after it. Every other way in (WhatsApp code,
+    // password, Apple / Google) goes through `signIn` and still stops at the authenticator step. Decided here, on
+    // the server: the app cannot skip the step by itself.
+    return this.issueSession(uuid, contact, false, false);
   }
 
   private unprovenOk(): { unproven_ok?: 1 } {

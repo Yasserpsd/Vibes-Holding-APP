@@ -1,8 +1,8 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 import { RequestError } from '../auth/guard.js';
-import { FORM_FILE_MAX_BYTES, FORM_FILE_TYPES, isFormFileKey } from '../forms/files.js';
+import { FORM_FILE_MAX_BYTES, FORM_FILE_TYPES, formFileKeyOf, isFormFileKey } from '../forms/files.js';
 import type { MediaStore, UploadTicket } from '../media/store.js';
 import type { KV } from '../store.js';
 
@@ -21,8 +21,15 @@ import type { KV } from '../store.js';
  *
  * Attaching COPIES the bytes into `forms/` (a new random key, like a fresh upload): the submitted request owns its
  * copy, so deleting the document from «ملفاتي» later never breaks a request the management already holds.
+ *
+ * Owner (2026-12-17: «لو حد رفع مرة اي ملفات تكون متخزنه اوتوماتيك في ملفاتي… حتى لو صورتي… وابلكيشن اوتوماتيك يملي
+ * الحاجات دي»): whatever a signed-in member uploads — a form's attachment, his own picture — is kept in his library
+ * by itself (`importBytes`), on the shelf its field names (`kindForLabel`), and a form's file field is then filled
+ * from that shelf. The same bytes are never kept twice (sha-256), so a file attached FROM the library, or sent
+ * again in another form, adds nothing. A full library, an unsupported type or a store that is off simply keep
+ * nothing: an automatic copy never fails the upload it follows.
  */
-export const LIBRARY_KINDS = ['cr', 'deck', 'articles', 'other'] as const;
+export const LIBRARY_KINDS = ['cr', 'deck', 'articles', 'photo', 'other'] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 /** The same types as a form attachment, so every library file can be attached to every file field. */
 export const LIBRARY_TYPES: Record<string, string> = FORM_FILE_TYPES;
@@ -69,6 +76,10 @@ type StoredFile = {
   size: number;
   createdAt: string;
   state: 'pending' | 'ready';
+  /** sha-256 of the bytes: the same document is kept once. */
+  hash?: string;
+  /** The `forms/` copy made the last time this document was attached: attaching again hands the same copy. */
+  copyKey?: string;
 };
 type Library = { files: StoredFile[] };
 
@@ -85,6 +96,21 @@ export function cleanFilename(value: string): string {
   // eslint-disable-next-line no-control-regex
   return base.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim().slice(0, 120);
 }
+
+/**
+ * The shelf of «ملفاتي» a form's file field belongs to, read from the field's label (Arabic or English) — the same
+ * reading in the app (`kindForLabel` in app/src/api/files.ts), which fills the field from that shelf.
+ */
+export function kindForLabel(label: string): LibraryKind {
+  const text = label.toLowerCase();
+  if (/(ال)?سجل\s+(ال)?تجاري|commercial\s+regist/u.test(text)) return 'cr';
+  if (/عقد\s+(ال)?ت[أا]سيس|articles\s+of\s+(association|incorporation)|memorandum\s+of\s+association/u.test(text)) return 'articles';
+  if (/(ال)?عرض\s+(ال)?تقديمي|pitch|\bdeck\b|presentation/u.test(text)) return 'deck';
+  if (/(ال)?صور[ةه]\s+(ال)?شخصي[ةه]|personal\s+(photo|picture)|profile\s+(photo|picture)/u.test(text)) return 'photo';
+  return 'other';
+}
+
+const hashOf = (body: Buffer): string => createHash('sha256').update(body).digest('hex');
 
 const OLE2 = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -219,6 +245,7 @@ export class MemberFiles {
       if (!sniffMatches(object.body, file.contentType)) return refuse(new RequestError('unsupported_type', MESSAGES.mismatch));
       file.state = 'ready';
       file.size = object.body.length;
+      file.hash = hashOf(object.body);
       await this.save(contactId, library);
       return publicFile(file);
     });
@@ -289,14 +316,61 @@ export class MemberFiles {
    */
   async attach(contactId: number, id: string, now = new Date()): Promise<{ url: string; name: string; size: number }> {
     if (!this.options.enabled) throw new RequestError('uploads_unavailable', MESSAGES.unavailable, 503);
-    const file = await this.ready(contactId, id);
-    const object = await this.options.store.read(file.key);
-    if (!object) throw new RequestError('not_found', MESSAGES.notFound, 404);
-    const month = now.toISOString().slice(0, 7).replace('-', '/');
-    const key = `forms/${month}/${randomUUID()}.${LIBRARY_TYPES[file.contentType]}`;
-    if (!isFormFileKey(key)) throw new RequestError('unsupported_type', MESSAGES.badType);
-    await this.options.store.put(key, object.body, file.contentType);
-    return { url: this.options.formLink(key), name: file.filename, size: object.body.length };
+    return this.locked(contactId, async () => {
+      const library = await this.load(contactId);
+      const file = library.files.find((entry) => entry.id === id && entry.state === 'ready');
+      if (!file) throw new RequestError('not_found', MESSAGES.notFound, 404);
+      // A form's field fills itself from the library every time the form opens: the copy made before is handed
+      // again, so one document never piles up copies. A request that was sent keeps pointing at that same copy.
+      if (file.copyKey && (await this.options.store.head(file.copyKey))) return { url: this.options.formLink(file.copyKey), name: file.filename, size: file.size };
+      const object = await this.options.store.read(file.key);
+      if (!object) throw new RequestError('not_found', MESSAGES.notFound, 404);
+      const month = now.toISOString().slice(0, 7).replace('-', '/');
+      const key = `forms/${month}/${randomUUID()}.${LIBRARY_TYPES[file.contentType]}`;
+      if (!isFormFileKey(key)) throw new RequestError('unsupported_type', MESSAGES.badType);
+      await this.options.store.put(key, object.body, file.contentType);
+      file.copyKey = key;
+      await this.save(contactId, library);
+      return { url: this.options.formLink(key), name: file.filename, size: object.body.length };
+    });
+  }
+  /**
+   * Keeps a document the member just uploaded somewhere else (a form, his picture) in his library. Answers the file
+   * (`added: false` when these very bytes were already there) or null when nothing was kept: the store is off, the
+   * type is not a library type, the bytes are not what they claim, or the library is full.
+   */
+  async importBytes(contactId: number, input: { body: Buffer; contentType: string; filename: string; kind: LibraryKind; label?: string }, now = new Date()): Promise<{ file: LibraryFile; added: boolean } | null> {
+    if (!this.options.enabled) return null;
+    const extension = LIBRARY_TYPES[input.contentType];
+    if (!extension || input.body.length === 0 || input.body.length > LIBRARY_MAX_BYTES || !sniffMatches(input.body, input.contentType)) return null;
+    const hash = hashOf(input.body);
+    const filename = cleanFilename(input.filename) || `file.${extension}`;
+    return this.locked(contactId, async () => {
+      const library = await this.load(contactId);
+      await this.prune(library, now.getTime());
+      // A file kept before the hash existed is told by its name, size and type.
+      const same = library.files.find((file) => file.state === 'ready' && (file.hash ? file.hash === hash : file.size === input.body.length && file.contentType === input.contentType && file.filename === filename));
+      if (same) return { file: publicFile(same), added: false };
+      if (library.files.length >= LIBRARY_MAX_FILES) return null;
+      const id = randomUUID();
+      const file: StoredFile = { id, key: `${PREFIX}${contactId}/${id}.${extension}`, kind: input.kind, label: input.label ?? '', filename, contentType: input.contentType, size: input.body.length, createdAt: now.toISOString(), state: 'ready', hash };
+      await this.options.store.put(file.key, input.body, file.contentType);
+      library.files.push(file);
+      await this.save(contactId, library);
+      return { file: publicFile(file), added: true };
+    });
+  }
+
+  /** The same for a form attachment that already arrived in the store (its `/forms/files/` link, or its key). */
+  async importFormFile(contactId: number, linkOrKey: string, input: { filename?: string; kind: LibraryKind }, now = new Date()): Promise<{ file: LibraryFile; added: boolean } | null> {
+    if (!this.options.enabled) return null;
+    const key = isFormFileKey(linkOrKey) ? linkOrKey : formFileKeyOf(linkOrKey);
+    if (!key) return null;
+    const extension = key.slice(key.lastIndexOf('.') + 1);
+    const contentType = Object.keys(LIBRARY_TYPES).find((type) => LIBRARY_TYPES[type] === extension);
+    const object = contentType ? await this.options.store.read(key) : null;
+    if (!object || !contentType) return null;
+    return this.importBytes(contactId, { body: object.body, contentType, filename: input.filename || `file.${extension}`, kind: input.kind }, now);
   }
 
   /** M216: the account was deleted — every document and every unfinished upload of it goes. */

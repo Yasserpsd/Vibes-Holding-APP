@@ -3,7 +3,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { filesApi, type LibraryFile } from '@/api/files';
+import { fileForField, filesApi, useFilesRefresh, useMyFiles, type LibraryFile } from '@/api/files';
 import { UploadCancelledError, uploadFormFile } from '@/api/forms';
 import { AppButton } from '@/components/AppButton';
 import { RequiredMark } from '@/components/form/FormParts';
@@ -40,6 +40,8 @@ const MAX_BYTES = 25 * 1024 * 1024;
 
 type Props = {
   formKey: string;
+  /** The field's key in its form: lets the server put an upload on the right shelf of «ملفاتي». */
+  fieldKey?: string;
   label: string;
   /** M241: a required attachment wears the red star after its label. */
   required?: boolean;
@@ -49,7 +51,7 @@ type Props = {
   onBusy: (busy: boolean) => void;
 };
 
-export function FormFileField({ formKey, label, required = false, signedIn, value, onChange, onBusy }: Props) {
+export function FormFileField({ formKey, fieldKey, label, required = false, signedIn, value, onChange, onBusy }: Props) {
   const paper = usePaper();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,6 +60,13 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
   const [problem, setProblem] = useState<string | null>(null);
   // M365-17: «اختر من ملفاتي» — the member's own documents in a sheet beside the normal picker.
   const [libraryOpen, setLibraryOpen] = useState(false);
+  // Owner (2026-12-17): a file uploaded here is kept in «ملفاتي» by itself, and the field fills itself from there.
+  // 'kept' = this upload just joined the library; 'filled' = the field took its document from the library unasked.
+  const [note, setNote] = useState<'kept' | 'filled' | null>(null);
+  const mine = useMyFiles(signedIn);
+  const refreshFiles = useFilesRefresh();
+  // The field fills itself once, and never after the member chose, replaced or removed a file himself.
+  const selfFill = useRef(true);
 
   // M241: the upload in flight. Cancelling (or leaving the form) aborts it; a late answer of a cancelled run is ignored.
   const run = useRef<AbortController | null>(null);
@@ -71,6 +80,7 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
 
   const pick = async () => {
     if (!picker || busy) return;
+    selfFill.current = false;
     setProblem(null);
     let controller: AbortController | null = null;
     try {
@@ -107,7 +117,19 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
       );
       if (run.current !== current) return;
       setName(fileName);
+      setNote(null);
       onChange(link);
+      // Kept in «ملفاتي» in the background: the form never waits for it and never fails with it.
+      if (fieldKey) {
+        void filesApi
+          .keepUpload(formKey, fieldKey, link, fileName)
+          .then((kept) => {
+            if (!kept.added) return;
+            if (run.current === null) setNote('kept');
+            void refreshFiles();
+          })
+          .catch(() => undefined);
+      }
     } catch (cause) {
       // A cancelled upload is the member's own choice: no warning for it.
       if ((controller && run.current !== controller) || cause instanceof UploadCancelledError) return;
@@ -122,9 +144,10 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
   };
 
   // M365-17: one tap attaches a library document — the server answers the form's own copy, like a fresh upload.
-  const attachFromLibrary = async (file: LibraryFile) => {
+  const attachFromLibrary = async (file: LibraryFile, unasked = false) => {
     setLibraryOpen(false);
     if (busy) return;
+    selfFill.current = false;
     setProblem(null);
     setProgress(0);
     setBusy(true);
@@ -132,14 +155,25 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
     try {
       const attached = await filesApi.attach(file.id, formKey);
       setName(attached.name);
+      setNote(unasked ? 'filled' : null);
       onChange(attached.url);
     } catch (cause) {
+      // A field that could not fill itself stays empty and says nothing: the member attaches as before.
+      if (unasked) return;
       setProblem(cause instanceof Error && 'code' in cause && cause.message ? cause.message : t('form.file.failed'));
     } finally {
       setBusy(false);
       onBusy(false);
     }
   };
+  // The field fills itself: empty, untouched, and the library holds a document on this field's own shelf.
+  const ownFile = signedIn && !value && !busy ? fileForField(mine.data, label) : null;
+  useEffect(() => {
+    if (!ownFile || !selfFill.current) return;
+    void attachFromLibrary(ownFile, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per document found; the attach reads live state
+  }, [ownFile?.id]);
+
   const libraryButton = <AppButton label={t('files.pickFromMine')} variant="outline" icon="folder-open-outline" onPress={() => setLibraryOpen(true)} />;
   const librarySheet = <MyFilesSheet open={libraryOpen} onClose={() => setLibraryOpen(false)} onPick={(file) => void attachFromLibrary(file)} />;
 
@@ -198,6 +232,7 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
           </Text>
         </View>
       ) : null}
+      {value && note ? <Text style={[styles.hint, paper && styles.paperHint]}>{t(note === 'kept' ? 'files.keptNote' : 'files.filledNote')}</Text> : null}
       {busy ? (
         // M241: the upload says how far it is and can be stopped.
         <View style={styles.actions}>
@@ -222,7 +257,9 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
               variant="outline"
               icon="trash-outline"
               onPress={() => {
+                selfFill.current = false;
                 setName('');
+                setNote(null);
                 onChange('');
               }}
             />

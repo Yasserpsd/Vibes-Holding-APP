@@ -48,7 +48,7 @@ export type Recipient = { email: string; name: string; lang?: AppLang | null; co
 
 export const KIND_LABEL: Record<RequestKind, { ar: string; en: string }> = {
   card: { ar: 'توصيل بطاقة العضوية', en: 'Membership card delivery' },
-  hq: { ar: 'حجز في مقر النادي', en: 'HQ booking' },
+  hq: { ar: 'حجز في مقر النادي', en: 'Venue booking' },
   service: { ar: 'طلب خدمة', en: 'Service request' },
   workshop: { ar: 'التسجيل في ورشة', en: 'Workshop registration' },
   form: { ar: 'نموذج تسجيل', en: 'Registration form' },
@@ -111,7 +111,7 @@ export function fromCard(request: CardPrintRequest): MemberRequest {
     contactId: request.contactId,
     // M162: pickup at the HQ or delivery to the address.
     title: request.method === 'pickup' ? 'استلام بطاقة العضوية المطبوعة من المقر' : 'توصيل بطاقة العضوية المطبوعة',
-    titleEn: request.method === 'pickup' ? 'Printed membership card pickup at the HQ' : 'Printed membership card delivery',
+    titleEn: request.method === 'pickup' ? 'Printed membership card pickup at the venue' : 'Printed membership card delivery',
     status: request.status,
     createdAt: request.createdAt,
     updatedAt: request.doneAt,
@@ -139,7 +139,7 @@ export function fromVisit(visit: Pick<Visit, 'id' | 'contactId' | 'date' | 'time
     id: visit.id,
     contactId: visit.contactId,
     title: booking ? (visit.space === 'meeting' ? 'حجز قاعة الاجتماعات' : 'حجز مكتب خاص') : 'زيارة مقر النادي',
-    titleEn: booking ? (visit.space === 'meeting' ? 'Meeting room booking' : 'Private office booking') : 'HQ visit',
+    titleEn: booking ? (visit.space === 'meeting' ? 'Meeting room booking' : 'Private office booking') : 'Venue visit',
     status: VISIT_STATUS[visit.status],
     createdAt: visit.createdAt,
     updatedAt: visit.decidedAt,
@@ -163,7 +163,7 @@ export function fromHqWaiting(entry: PublicHqWaiting, contactId: number): Member
     id: entry.id,
     contactId,
     title: booking ? (entry.space === 'meeting' ? 'حجز قاعة الاجتماعات' : 'حجز مكتب خاص') : 'زيارة مقر النادي',
-    titleEn: booking ? (entry.space === 'meeting' ? 'Meeting room booking' : 'Private office booking') : 'HQ visit',
+    titleEn: booking ? (entry.space === 'meeting' ? 'Meeting room booking' : 'Private office booking') : 'Venue visit',
     status: entry.state === 'offered' ? 'in_progress' : 'pending',
     createdAt: entry.createdAt,
     rows: [

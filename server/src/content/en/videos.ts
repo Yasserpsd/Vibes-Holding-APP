@@ -14,6 +14,6 @@ export const VIDEOS_EN: Translation<VideosContent> = {
     { id: 'ReJljicbEJc', label: 'The “5 minutes” meetup' },
     { id: 'xpxKMnj_Nzk', label: 'Make your meetup' },
     { id: 'vLI-G989nIk', label: 'The Seka app' },
-    { id: 'XERenNWNziA', label: 'A tour of the club HQ' },
+    { id: 'XERenNWNziA', label: 'A tour of the club venue' },
   ],
 };

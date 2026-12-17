@@ -54,7 +54,7 @@ export const SCREEN_LABELS: Record<AppScreen, { ar: string; en: string; hint: st
   golden: { ar: 'المشاريع الذهبية', en: 'Golden projects', hint: 'golden companies, golden opportunity' },
   membership: { ar: 'العضوية', en: 'Membership', hint: 'subscribe, renew, benefits, price' },
   services: { ar: 'خدمات النادي', en: 'Club services', hint: 'all services list' },
-  hq: { ar: 'مقر النادي', en: 'Club HQ', hint: 'HQ info, my visits, passes, hours wallet' },
+  hq: { ar: 'مقر النادي', en: 'Club Venue', hint: 'the club venue / HQ / headquarters: info, my visits, passes, hours wallet' },
   news: { ar: 'الأخبار', en: 'News', hint: 'business news, decisions' },
   videos: { ar: 'الفيديوهات', en: 'Videos', hint: 'films, channel' },
   posts: { ar: 'رسائل الإدارة', en: 'Management posts', hint: 'announcements, polls' },
@@ -194,7 +194,7 @@ function dayLabel(date: string, lang: AppLang): string {
 }
 
 function kindLabel(kind: HqKind, lang: AppLang): string {
-  if (kind === 'visit') return lang === 'en' ? 'HQ visit' : 'زيارة المقر';
+  if (kind === 'visit') return lang === 'en' ? 'Venue visit' : 'زيارة المقر';
   if (kind === 'office') return lang === 'en' ? 'Private office' : HQ_SPACE_LABELS.office;
   return lang === 'en' ? 'Meeting room' : 'قاعة الاجتماعات';
 }

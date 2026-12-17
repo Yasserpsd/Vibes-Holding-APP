@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import * as FileSystem from 'expo-file-system/legacy';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { NativeModules, Platform } from 'react-native';
 
 import { authApi, type AuthConfig, type PasskeyItem, type PasskeyList, type SignedInResult, type TotpStepResult } from '@/api/auth';
 import { ApiError, errorMessage } from '@/api/client';
 import { loadLocalAuth } from '@/lib/appLock';
 import { loadSetting, saveSetting } from '@/lib/deviceStore';
+import { markAfterRemoval, markAfterSignIn, type OfferState, type SignInOutcome } from '@/lib/passkeyRules';
 
 /**
  * M365-2: sign-in with a passkey — the face or the fingerprint instead of a WhatsApp code on every new device.
@@ -17,8 +19,8 @@ import { loadSetting, saveSetting } from '@/lib/deviceStore';
  * The server decides whether the feature exists at all (`/api/auth/config` → `passkey`, off by default): with the
  * switch off this file is never reached past `passkeyUsable()`.
  *
- * What stays on the phone: which account turned it on here (to draw the settings card) and whether the one-time offer
- * was shown. The key itself lives in the phone's keychain; its public half lives at the hub.
+ * What stays on the phone: which account turned it on here (to draw the settings card), whether the one-time offer
+ * was shown, and the gate's mark (below). The key itself lives in the phone's keychain; its public half lives at the hub.
  */
 type PasskeyPackage = typeof import('react-native-passkey');
 type PasskeyApi = PasskeyPackage['Passkey'];
@@ -107,6 +109,78 @@ export function takePasskeySignIn(): boolean {
   return value;
 }
 
+// ---- The gate's mark: «the face sign-in is on, on this phone».
+
+/**
+ * Owner (2026-12-17: «خلي الزر يختفي عند اللي ما فعّلهاش»): the gate draws its face button only where this mark is set.
+ * It is set when a passkey is created on this phone or signs in on it (also by the gate's own quiet look, so a new
+ * phone that received the passkey with the member's iCloud / Google account gets its button after the first entry),
+ * and it goes when the member switches the face sign-in off or a try finds no usable passkey.
+ *
+ * It is a file in the app's own sandbox, as the first-open tour's mark is — not the device store, whose keychain half
+ * outlives a reinstall on iOS: a reinstalled app starts without the button, and the quiet look gives it back at once
+ * where the passkey is still in the keychain. Per phone, not per account: the gate knows no account.
+ */
+const GATE_FILE = 'passkey-gate.v1';
+let gateMark: boolean | undefined;
+let gateRead: Promise<boolean> | null = null;
+const gateListeners = new Set<() => void>();
+
+function gateUri(): string | null {
+  const dir = FileSystem.documentDirectory;
+  return dir ? `${dir}${GATE_FILE}` : null;
+}
+
+function readGateMark(): Promise<boolean> {
+  gateRead ??= (async () => {
+    const uri = gateUri();
+    let found = false;
+    try {
+      found = uri ? (await FileSystem.getInfoAsync(uri)).exists : false;
+    } catch {
+      found = false;
+    }
+    // A write that happened while the file was being read wins.
+    gateMark ??= found;
+    gateListeners.forEach((listener) => listener());
+    return gateMark;
+  })();
+  return gateRead;
+}
+
+async function setGateMark(value: boolean): Promise<void> {
+  if (gateMark === value) return;
+  gateMark = value;
+  gateListeners.forEach((listener) => listener());
+  const uri = gateUri();
+  if (!uri) return;
+  try {
+    if (value) await FileSystem.writeAsStringAsync(uri, '1');
+    else await FileSystem.deleteAsync(uri, { idempotent: true });
+  } catch {
+    // A phone that cannot write keeps the answer for this launch only.
+  }
+}
+
+function subscribeGate(listener: () => void): () => void {
+  gateListeners.add(listener);
+  return () => {
+    gateListeners.delete(listener);
+  };
+}
+
+/** True once this phone is known to have the face sign-in on (false until the mark is read). */
+export function useGatePasskeyMark(): boolean {
+  useEffect(() => {
+    void readGateMark();
+  }, []);
+  return useSyncExternalStore(subscribeGate, () => gateMark === true);
+}
+
+async function noteSignInOutcome(outcome: SignInOutcome): Promise<void> {
+  await setGateMark(markAfterSignIn(outcome, await readGateMark()));
+}
+
 // ---- What the phone remembers (per account).
 
 const DEVICE_KEY = 'passkey.device.v1';
@@ -149,7 +223,7 @@ async function forgetCredential(credentialId: string): Promise<void> {
   if (Object.keys(kept).length !== Object.keys(map).length) await writeMap(DEVICE_KEY, kept);
 }
 
-export type OfferState = '' | 'pending' | 'done';
+export type { OfferState };
 
 /** The one-time «فعّل الدخول ببصمة الوجه» offer: 'pending' after a sign-in without a passkey, 'done' once it was shown. */
 export async function offerState(accountId: number): Promise<OfferState> {
@@ -160,7 +234,7 @@ export async function offerState(accountId: number): Promise<OfferState> {
 export async function setOfferState(accountId: number, state: Exclude<OfferState, ''>): Promise<void> {
   const map = await readMap(OFFER_KEY);
   // Once shown it is never asked again on this phone.
-  if (map[String(accountId)] === 'done') return;
+  if (map[String(accountId)] === 'done' || map[String(accountId)] === state) return;
   map[String(accountId)] = state;
   await writeMap(OFFER_KEY, map);
 }
@@ -236,11 +310,12 @@ export async function signInWithPasskey(): Promise<PasskeyResult<SignedInResult 
     const assertion = quietLookSupported() ? await passkey.getImmediate(request) : await passkey.get(request);
     credentialId = (assertion as { id?: string }).id ?? '';
     const result = await authApi.passkeyVerify(step.stepToken, assertion);
-    // Also when the authenticator step still follows: the session it ends in began with the passkey.
     signedInByPasskey = true;
+    await noteSignInOutcome('ok');
     return { ok: true, value: result };
   } catch (cause) {
     const answer = fromCause<SignedInResult | TotpStepResult>(cause);
+    if (!answer.ok) await noteSignInOutcome(answer.problem);
     // A passkey the club no longer accepts is taken out of the phone's list, so it is not offered again.
     if (!answer.ok && answer.problem === 'unknown' && credentialId && rpId) {
       await forgetCredential(credentialId);
@@ -263,11 +338,15 @@ export async function enablePasskey(accountId: number): Promise<PasskeyResult<Pa
     const created = await passkey.create(step.options as unknown as Parameters<PasskeyApi['create']>[0]);
     const list = await authApi.passkeyRegister(step.stepToken, deviceLabel(), created);
     await setDevicePasskey(accountId, (created as { id?: string }).id ?? '1');
+    await setGateMark(true);
     return { ok: true, value: list };
   } catch (cause) {
     const answer = fromCause<PasskeyList>(cause);
     // The keychain already holds this account's passkey (it came with the member's iCloud / Google account).
-    if (!answer.ok && answer.problem === 'exists') await setDevicePasskey(accountId, '1');
+    if (!answer.ok && answer.problem === 'exists') {
+      await setDevicePasskey(accountId, '1');
+      await setGateMark(true);
+    }
     return answer;
   }
 }
@@ -290,6 +369,7 @@ export async function removePasskey(accountId: number, target: PasskeyItem | 'al
     const mine = await devicePasskey(accountId);
     const gone = mine === '1' ? list.passkeys.length === 0 : !list.passkeys.some((item) => item.credentialId === mine);
     if (mine && gone) await setDevicePasskey(accountId, null);
+    await setGateMark(markAfterRemoval({ marked: await readGateMark(), hadOneHere: mine !== '', goneHere: gone, left: list.passkeys.length }));
     await syncKeychain(list);
     return { ok: true, value: list };
   } catch (cause) {
@@ -305,6 +385,8 @@ export async function listPasskeys(accountId: number): Promise<PasskeyResult<Pas
     // '1' = a passkey the keychain already held when «تفعيل» was pressed here: its id is not known to this phone.
     const here = mine === '1' ? list.passkeys.length > 0 : mine !== '' && list.passkeys.some((item) => item.credentialId === mine);
     if (mine && !here) await setDevicePasskey(accountId, null);
+    if (here) await setGateMark(true);
+    else if (list.passkeys.length === 0) await setGateMark(false);
     return { ok: true, value: { ...list, here } };
   } catch (cause) {
     return fromCause<PasskeyList & { here: boolean }>(cause);

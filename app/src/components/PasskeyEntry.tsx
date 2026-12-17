@@ -6,7 +6,8 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { FadeInView } from '@/components/motion';
 import { t } from '@/i18n';
-import { claimAutoLook, passkeyUsable, quietLookSupported, signInWithPasskey, usePasskeyKind } from '@/lib/passkey';
+import { claimAutoLook, passkeyUsable, quietLookSupported, signInWithPasskey, useGatePasskeyMark, usePasskeyKind } from '@/lib/passkey';
+import { gateButtonShown } from '@/lib/passkeyRules';
 import { useAutoPopupFree } from '@/lib/popupGate';
 
 /** How long the gate settles before it looks for a passkey by itself. */
@@ -20,8 +21,12 @@ const SETTLE_MS = 700;
  * Owner (2026-12-17: «يقدر يسجل وشه ويدخل بيه ما يحتاج لا كود ولا اي شئ»): the face is a full way in — the gate's
  * first button, above the number field; no number is typed, no code is sent, no password is asked.
  *
- * Once per launch the gate also looks by itself: where this phone holds a passkey for the app the system sheet rises;
- * where it holds none, nothing is shown. The WhatsApp field below stays the way in of a phone without a passkey.
+ * Owner, the same day («خلي الزر يختفي عند اللي ما فعّلهاش»): the BUTTON is drawn only on a phone where the face
+ * sign-in is known to be on (lib/passkey.ts, the gate's mark). Everyone else sees no face button at all.
+ *
+ * Once per launch the gate still looks by itself, button or not: where this phone holds a passkey for the app (also
+ * one that arrived with the member's iCloud / Google account) the system sheet rises and the mark is set; where it
+ * holds none, nothing is shown. The WhatsApp field below stays the way in of a phone without a passkey.
  */
 export function PasskeyEntry({ onMessage }: { onMessage: (message: string | null) => void }) {
   const router = useRouter();
@@ -32,6 +37,7 @@ export function PasskeyEntry({ onMessage }: { onMessage: (message: string | null
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const usable = passkeyUsable(config);
+  const marked = useGatePasskeyMark();
   const kind = usePasskeyKind();
   // The gate hands a fresh callback on every draw: the latest one is kept aside so the look's timer is not restarted.
   const say = useRef(onMessage);
@@ -50,13 +56,14 @@ export function PasskeyEntry({ onMessage }: { onMessage: (message: string | null
       try {
         const answer = await signInWithPasskey();
         if (answer.ok) {
-          // M140: an account with an authenticator app finishes on its code screen, as after a WhatsApp code.
+          // The server no longer asks the authenticator code after a passkey (owner, 2026-12-17); an older server still may.
           if ('totp' in answer.value) router.push(`/auth/totp?stepToken=${encodeURIComponent(answer.value.stepToken)}` as Href);
           // The gate leaves by itself once the session is announced.
           else await signIn(answer.value.token, answer.value.me);
           return;
         }
-        // The gate's own look stays silent; a tap that found nothing says where the passkey is turned on.
+        // The gate's own look stays silent. A tap that found nothing (the passkey left this phone's keychain) says how
+        // to turn it on again — and the button goes with the mark.
         if (answer.problem === 'cancelled' || answer.problem === 'unavailable') return;
         if (answer.problem === 'none') {
           if (byTap) say.current(t(kind === 'face' ? 'quick.passkeyNoneFace' : 'quick.passkeyNoneTouch'));
@@ -79,7 +86,7 @@ export function PasskeyEntry({ onMessage }: { onMessage: (message: string | null
     return () => clearTimeout(timer);
   }, [usable, free, run]);
 
-  if (!usable) return null;
+  if (!gateButtonShown({ usable, marked })) return null;
   return (
     <FadeInView>
       <AppButton label={t(kind === 'face' ? 'quick.passkeyFace' : 'quick.passkeyTouch')} icon={kind === 'face' ? 'scan-outline' : 'finger-print-outline'} loading={busy} onPress={() => void run(true)} />

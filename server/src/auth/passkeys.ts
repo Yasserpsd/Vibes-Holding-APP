@@ -31,7 +31,8 @@ import type { SessionRecord } from './sessions.js';
  *   (`social_login`). It keeps nothing about the member: challenges live in memory for five minutes.
  *
  * The session that follows is the one a WhatsApp-code sign-in gets (`AuthService.finishPasskeyLogin`): the same
- * gate, the same authenticator step for an account that switched one on, the same session store.
+ * gate and the same session store. An account with «حماية إضافية» is not asked for its authenticator code after a
+ * passkey (owner, 2026-12-17): the passkey is itself the phone plus its owner's face or fingerprint.
  */
 
 export const PASSKEY_RP_NAME = 'Investors Club';

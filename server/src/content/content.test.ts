@@ -56,10 +56,10 @@ test('every English seed covers every Arabic text of its block, in English, with
 });
 
 test('localize keeps the structure, swaps the wording, and lets an edit win', () => {
-  const english = localize(HQ_SEED, { title: 'Club HQ', facilities: ['15 equipped offices'] }, {});
-  assert.deepEqual([english.title, english.facilities[0], english.facilities[1], english.hours, english.mapUrl], ['Club HQ', '15 equipped offices', HQ_SEED.facilities[1], HQ_SEED.hours, HQ_SEED.mapUrl]);
-  const edited = localize(HQ_SEED, { title: 'Club HQ' }, { title: 'The HQ', 'rules.0': 'By booking only.', 'no.such.path': 'x' });
-  assert.deepEqual([edited.title, edited.rules[0], edited.rules[1]], ['The HQ', 'By booking only.', HQ_SEED.rules[1]]);
+  const english = localize(HQ_SEED, { title: 'Club Venue', facilities: ['15 equipped offices'] }, {});
+  assert.deepEqual([english.title, english.facilities[0], english.facilities[1], english.hours, english.mapUrl], ['Club Venue', '15 equipped offices', HQ_SEED.facilities[1], HQ_SEED.hours, HQ_SEED.mapUrl]);
+  const edited = localize(HQ_SEED, { title: 'Club Venue' }, { title: 'The venue', 'rules.0': 'By booking only.', 'no.such.path': 'x' });
+  assert.deepEqual([edited.title, edited.rules[0], edited.rules[1]], ['The venue', 'By booking only.', HQ_SEED.rules[1]]);
   assert.equal(localize(HQ_SEED, null, {}).title, HQ_SEED.title);
 });
 
@@ -85,7 +85,7 @@ test('the app reads every block in its language; the logic keeps the Arabic stru
   assert.equal((await get('/api/golden', 'en')).json().companies[0].name, 'Wdeny');
   assert.equal((await get('/api/about', 'en')).json().sections[1].bullets[0], 'Success Partners: a venture starts by registering, and a specialised committee reviews it before it is approved.');
   const hq = (await get('/api/hq', 'en')).json();
-  assert.deepEqual([hq.content.title, hq.content.hours.open, hq.lockedText], ['Club HQ', HQ_SEED.hours.open, 'This feature is exclusive to Investors Club members. Join now to enjoy all membership benefits.']);
+  assert.deepEqual([hq.content.title, hq.content.hours.open, hq.lockedText], ['Club Venue', HQ_SEED.hours.open, 'This feature is exclusive to Investors Club members. Join now to enjoy all membership benefits.']);
   assert.equal((await get('/api/videos', 'en')).json().title, 'Get to know us');
   assert.equal((await get('/api/videos')).json().title, 'تعرف علينا');
 });
@@ -100,10 +100,10 @@ test('only a dashboard admin edits a text; each language keeps its own edits; th
   assert.deepEqual([saved.json().edit.value, saved.json().edit.by], ['مقر النادي بالرياض', 'حسن الزهراني']);
   assert.notEqual((await get('/api/sync')).json().v.content, syncBefore, 'open apps hear of the edit');
   assert.equal((await get('/api/hq')).json().content.title, 'مقر النادي بالرياض');
-  assert.equal((await get('/api/hq', 'en')).json().content.title, 'Club HQ', 'the English version keeps its own text');
+  assert.equal((await get('/api/hq', 'en')).json().content.title, 'Club Venue', 'the English version keeps its own text');
 
-  assert.equal((await put({ block: 'hq', path: 'title', lang: 'en', value: 'The Club HQ' })).statusCode, 200);
-  assert.equal((await get('/api/hq', 'en')).json().content.title, 'The Club HQ');
+  assert.equal((await put({ block: 'hq', path: 'title', lang: 'en', value: 'The Club venue' })).statusCode, 200);
+  assert.equal((await get('/api/hq', 'en')).json().content.title, 'The Club venue');
 
   assert.match((await put({ block: 'hq', path: 'title', lang: 'ar', value: 'دخول مجاني' })).json().error.message, /بدون رسوم/);
   assert.match((await put({ block: 'hq', path: 'title', lang: 'en', value: 'Free entry' })).json().error.message, /free/);
@@ -113,16 +113,16 @@ test('only a dashboard admin edits a text; each language keeps its own edits; th
 
   const list = (await app.inject({ method: 'GET', url: '/api/admin/content', headers: { authorization: `Bearer ${token}` } })).json();
   const title = list.items.find((item: { block: string; path: string }) => item.block === 'hq' && item.path === 'title');
-  assert.deepEqual([title.ar, title.arEdit.value, title.en, title.enEdit.value], ['مقر النادي', 'مقر النادي بالرياض', 'Club HQ', 'The Club HQ']);
+  assert.deepEqual([title.ar, title.arEdit.value, title.en, title.enEdit.value], ['مقر النادي', 'مقر النادي بالرياض', 'Club Venue', 'The Club venue']);
   assert.deepEqual(list.edited, { ar: 1, en: 1 });
   assert.deepEqual(list.blocks.map((block: { key: string }) => block.key), ['home', 'membership', 'services', 'golden', 'hq', 'about', 'videos', 'guide', 'forms', 'meetups']);
   assert.ok(list.items.every((item: { en: string }) => item.en.length > 0), 'every text has an English default');
 
   // Back to the block's own text: by asking for it, or by typing it again.
   assert.equal((await put({ block: 'hq', path: 'title', lang: 'ar', value: null })).json().edit, null);
-  assert.equal((await put({ block: 'hq', path: 'title', lang: 'en', value: 'Club HQ' })).json().edit, null);
+  assert.equal((await put({ block: 'hq', path: 'title', lang: 'en', value: 'Club Venue' })).json().edit, null);
   assert.equal((await get('/api/hq')).json().content.title, 'مقر النادي');
-  assert.equal((await get('/api/hq', 'en')).json().content.title, 'Club HQ');
+  assert.equal((await get('/api/hq', 'en')).json().content.title, 'Club Venue');
 });
 
 // M81 «صور التطبيق»: code-defined slots, filled by uploads from the dashboard, read inside hq/services.

@@ -189,8 +189,8 @@ function wordsOf(kind: ReminderKind, lang: AppLang, facts: Facts): PushMessage {
   if (kind === 'hours') {
     return en
       ? {
-          title: 'Your HQ hours are still unused',
-          body: `You still have ${facts.hours} ${facts.hours === 1 ? 'hour' : 'hours'} in your annual balance at the club HQ. The balance ends with your membership year on ${day}. Book a private office or the meeting room in the app.`,
+          title: 'Your venue hours are still unused',
+          body: `You still have ${facts.hours} ${facts.hours === 1 ? 'hour' : 'hours'} in your annual balance at the club venue. The balance ends with your membership year on ${day}. Book a private office or the meeting room in the app.`,
           data: data('/hq/book?kind=meeting'),
         }
       : {

@@ -23,7 +23,7 @@ const GROUPS_EN: Translation<MembershipGroup>[] = [
       { text: 'A full year of meetups included in your membership, and an online consultation with a smart advisor at no extra fees — a year in which you learn before putting a single riyal into any venture' },
       { text: 'The Projects Bank balance alone is SAR 2,500 ($667) — more than your subscription itself — and it opens the complete details of 5 ventures for you' },
       { text: 'And once you set your direction, you find the theatre, your website and app design and the group’s services at a 50% discount' },
-      { text: 'Entry to the club HQ in Riyadh and attendance of its meetups, for subscribed members only' },
+      { text: 'Entry to the club venue in Riyadh and attendance of its meetups, for subscribed members only' },
     ],
   },
   {
@@ -39,11 +39,11 @@ const GROUPS_EN: Translation<MembershipGroup>[] = [
   },
   {
     key: 'hq',
-    title: 'A permanent HQ and an app, one experience',
+    title: 'A permanent venue and an app, one experience',
     items: [
-      { text: 'The club HQ in the heart of Riyadh — Al-Olaya, Prince Mohammed bin Abdulaziz street — completed by an app that travels with you' },
-      { text: 'An HQ equipped for meetings and events: 400 square metres holding 15 offices, with a stage and theatre seating up to 80 people' },
-      { text: 'Present with us even outside Saudi Arabia: events held at the HQ and streamed online to members everywhere, inside the Kingdom and beyond' },
+      { text: 'The club venue in the heart of Riyadh — Al-Olaya, Prince Mohammed bin Abdulaziz street — completed by an app that travels with you' },
+      { text: 'A venue equipped for meetings and events: 400 square metres holding 15 offices, with a stage and theatre seating up to 80 people' },
+      { text: 'Present with us even outside Saudi Arabia: events held at the venue and streamed online to members everywhere, inside the Kingdom and beyond' },
     ],
   },
   {
@@ -83,9 +83,9 @@ export const MEMBERSHIP_EN: Translation<MembershipContent> = {
   title: 'The Investors Club annual membership',
   subtitle: 'Not sure of your direction yet? This membership was designed for you first',
   intro: [
-    'The Investors Club® is an exclusive business community for neutral members, entrepreneurs and investors, serving its members through one app and a permanent HQ in the heart of the Saudi capital, Riyadh.',
-    'From Saudi Arabia to the world… your membership travels with you: a full year to use every benefit of the club, in person at the club HQ in Riyadh, Saudi Arabia, and online, exploring the ventures and the partnership opportunities — building relationships that may open doors money alone does not open.',
-    'And when you reach Riyadh, the club is your second home in the world of business: a meeting room to receive your guests, an equipped HQ seating up to 80 people with a complete stage for hosting your own meetups and workshops, 15 offices for temporary use, a podcast studio to carry your message, and a business incubator for your venture — all available to you as a member, with discounts that lighten your business costs.',
+    'The Investors Club® is an exclusive business community for neutral members, entrepreneurs and investors, serving its members through one app and a permanent venue in the heart of the Saudi capital, Riyadh.',
+    'From Saudi Arabia to the world… your membership travels with you: a full year to use every benefit of the club, in person at the club venue in Riyadh, Saudi Arabia, and online, exploring the ventures and the partnership opportunities — building relationships that may open doors money alone does not open.',
+    'And when you reach Riyadh, the club is your second home in the world of business: a meeting room to receive your guests, an equipped venue seating up to 80 people with a complete stage for hosting your own meetups and workshops, 15 offices for temporary use, a podcast studio to carry your message, and a business incubator for your venture — all available to you as a member, with discounts that lighten your business costs.',
     'A full year to discover your direction — your gateway to the world of business. The annual membership does not merely give you attendance; it gives you a whole year to build relationships, discover opportunities and form partnerships that turn into real steps and results.',
   ].join('\n\n'),
   groups: GROUPS_EN,
@@ -105,7 +105,7 @@ export const MEMBERSHIP_EN: Translation<MembershipContent> = {
       },
       {
         title: 'Every workshop and meetup is open to you',
-        text: 'You attend all the regular workshops and meetups at the club HQ in Riyadh, or follow the meetups remotely from outside it; you listen, ask and learn — and when your venture is born, you present it to investors at the “5 minutes” meetup.',
+        text: 'You attend all the regular workshops and meetups at the club venue in Riyadh, or follow the meetups remotely from outside it; you listen, ask and learn — and when your venture is born, you present it to investors at the “5 minutes” meetup.',
       },
       {
         title: 'A ready network from day one',

@@ -94,13 +94,13 @@ export const FORMS_EN: Translation<FormsContent> = {
       key: 'workshop',
       title: 'Workshop registration',
       intro:
-        'The “Your venture from idea to execution” workshop: three practical days, 17 to 19 October 2026, at the club HQ in Riyadh and online. After registering, the management contacts you to settle the fee and confirm your seat.',
+        'The “Your venture from idea to execution” workshop: three practical days, 17 to 19 October 2026, at the club venue in Riyadh and online. After registering, the management contacts you to settle the fee and confirm your seat.',
       closedText: "Registration for the current workshop is closed. Follow the club's announcements for the next one.",
       submitLabel: 'Register',
       successText: 'We received your workshop registration; the management will contact you to confirm your seat and settle the fee.',
       fields: [
         { key: 'city', label: 'City' },
-        { key: 'mode', label: 'How you will attend', options: ['In person at the club HQ in Riyadh', 'Online'] },
+        { key: 'mode', label: 'How you will attend', options: ['In person at the club venue in Riyadh', 'Online'] },
         { key: 'bio', label: 'A short note about you and your business' },
         { key: 'terms', label: "I agree to the workshop's terms and conditions." },
       ],
@@ -133,7 +133,7 @@ export const FORMS_EN: Translation<FormsContent> = {
       fields: [
         { key: 'role', label: 'How you take part', options: ['Presenting my venture as an entrepreneur', 'Attending as an investor', 'Attending to experience it'] },
         { key: 'project', label: 'Your venture name in the Projects Bank (for presenters)' },
-        { key: 'mode', label: 'How you will attend', options: ['In person at the club HQ in Riyadh', 'Online'] },
+        { key: 'mode', label: 'How you will attend', options: ['In person at the club venue in Riyadh', 'Online'] },
         { key: 'whatsapp', label: 'WhatsApp number for contact' },
         { key: 'notes', label: 'Extra notes (optional)' },
       ],
@@ -146,7 +146,7 @@ export const FORMS_EN: Translation<FormsContent> = {
       submitLabel: 'Register your attendance',
       successText: 'We received your “Private Pitch” registration; the management will contact you with the next edition’s details.',
       fields: [
-        { key: 'mode', label: 'How you will attend', options: ['In person at the club HQ in Riyadh', 'Online'] },
+        { key: 'mode', label: 'How you will attend', options: ['In person at the club venue in Riyadh', 'Online'] },
         { key: 'whatsapp', label: 'WhatsApp number for contact' },
         { key: 'bio', label: 'A short note about you and your interest' },
       ],
@@ -161,7 +161,7 @@ export const FORMS_EN: Translation<FormsContent> = {
       fields: [
         { key: 'side', label: 'How you take part', options: ['Joining as an investor', 'Nominating my venture to present'] },
         { key: 'project', label: 'Your venture name in the Projects Bank (for nominees)' },
-        { key: 'mode', label: 'How you will attend', options: ['In person at the club HQ in Riyadh', 'Online'] },
+        { key: 'mode', label: 'How you will attend', options: ['In person at the club venue in Riyadh', 'Online'] },
         { key: 'whatsapp', label: 'WhatsApp number for contact' },
         { key: 'bio', label: 'A short note about you' },
       ],
@@ -174,7 +174,7 @@ export const FORMS_EN: Translation<FormsContent> = {
       submitLabel: 'Join now',
       successText: 'We received your “Open Day” registration; the management will contact you with the date and details.',
       fields: [
-        { key: 'mode', label: 'How you will attend', options: ['In person at the club HQ in Riyadh', 'Online'] },
+        { key: 'mode', label: 'How you will attend', options: ['In person at the club venue in Riyadh', 'Online'] },
         { key: 'whatsapp', label: 'WhatsApp number for contact' },
         { key: 'topic', label: 'A topic or experience you would like to talk about (optional)' },
       ],
@@ -182,7 +182,7 @@ export const FORMS_EN: Translation<FormsContent> = {
     {
       key: 'meetup-your-own',
       title: 'Create your own meetup',
-      intro: 'Tell us about your meetup: we invite the interested audience and run it professionally at the club HQ and online, and the management will contact you with the arrangements.',
+      intro: 'Tell us about your meetup: we invite the interested audience and run it professionally at the club venue and online, and the management will contact you with the arrangements.',
       closedText: "Private meetup requests are paused for now. Message the management or follow the club's announcements.",
       submitLabel: 'Create your meetup now',
       successText: 'We received your meetup request; the management will contact you about the arrangements and the date.',
@@ -197,11 +197,11 @@ export const FORMS_EN: Translation<FormsContent> = {
       key: 'founder-meeting',
       title: 'Meet the founder',
       intro:
-        'Relationships begin with a meeting.\nA friendly, direct meeting with Eng. Salem Al-Masrahi, founder of Vibes Ventures, in person at the Investors Club HQ in Riyadh or online. We get to know your ambition and look at how we can build value together.',
+        'Relationships begin with a meeting.\nA friendly, direct meeting with Eng. Salem Al-Masrahi, founder of Vibes Ventures, in person at the Investors Club venue in Riyadh or online. We get to know your ambition and look at how we can build value together.',
       closedText: "Requests to meet the founder are paused for now. Follow the club's announcements or message the management.",
       submitLabel: 'Request the meeting',
       successText: 'We received your request. The club team will contact you on WhatsApp to set the meeting time.',
-      fields: [{ key: 'method', label: 'How to meet', options: ['In person at the club HQ in Riyadh', 'Online'] }],
+      fields: [{ key: 'method', label: 'How to meet', options: ['In person at the club venue in Riyadh', 'Online'] }],
     },
   ],
 };

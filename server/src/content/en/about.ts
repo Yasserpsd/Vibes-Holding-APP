@@ -5,7 +5,7 @@ import type { Translation } from '../i18n.js';
 export const ABOUT_EN: Translation<AboutContent> = {
   title: 'About us',
   intro:
-    'The Investors Club® is an exclusive business community for neutrals, entrepreneurs and investors, serving its members through one app and a permanent headquarters in the heart of the Saudi capital, Riyadh. From Saudi Arabia to the world — your membership travels with you: a full year to enjoy every club benefit, in person at the club HQ in Riyadh and online, exploring projects and partnership opportunities and building relationships that open doors money alone cannot.',
+    'The Investors Club® is an exclusive business community for neutrals, entrepreneurs and investors, serving its members through one app and a permanent venue in the heart of the Saudi capital, Riyadh. From Saudi Arabia to the world — your membership travels with you: a full year to enjoy every club benefit, in person at the club venue in Riyadh and online, exploring projects and partnership opportunities and building relationships that open doors money alone cannot.',
   sections: [
     {
       key: 'club',
@@ -25,7 +25,7 @@ export const ABOUT_EN: Translation<AboutContent> = {
         'Success Partners: a venture starts by registering, and a specialised committee reviews it before it is approved.',
         'The Projects Bank: approved ventures are presented to investors, and members can contact the founders directly.',
         "The “5 minutes” meetup: presenting the venture to investors directly at the club's meetups, in person in Riyadh or online.",
-        'The club HQ in Riyadh: offices, a theatre, a meeting room and a coffee shop; entry is for subscribed members by prior booking.',
+        'The club venue in Riyadh: offices, a theatre, a meeting room and a coffee shop; entry is for subscribed members by prior booking.',
       ],
     },
     {
@@ -41,7 +41,7 @@ export const ABOUT_EN: Translation<AboutContent> = {
       title: 'Vibes Ventures',
       paragraphs: [
         "Vibes Ventures Company Holding is the parent company of the group and the owner of the Investors Club® trademark. Founded in the summer of 2022 with an unconventional vision, it built a participatory business model that brings the company and the club's members together.",
-        'Founder: Eng. Salem Al-Masrahi. Headquarters: Al Jawhara Tower, Prince Mohammed bin Abdulaziz Street (Tahlia), Al Olaya district, Riyadh.',
+        'Founder: Eng. Salem Al-Masrahi. Venue: Al Jawhara Tower, Prince Mohammed bin Abdulaziz Street (Tahlia), Al Olaya district, Riyadh.',
       ],
       bullets: [
         "The group's companies are permanently open to partnership according to their valuation.",

@@ -110,7 +110,7 @@ export function IntroVideoPopup() {
       <View style={styles.backdrop}>
         <PopIn style={styles.popWrap}>
           {/* 2026-11-16: the card stops at 88% of the window; on a short screen or with large system text the poster
-              and the words scroll inside it and the two buttons stay in view (the WorkshopAd treatment). */}
+              and the words scroll inside it and the two buttons stay in view (the shared popup treatment). */}
           <GlassCard golden radius={radii.xxl} style={[styles.popCard, { maxHeight: Math.round(windowHeight * 0.88) }]}>
             <ScrollView style={styles.popScroll} contentContainerStyle={styles.popScrollContent} bounces={false}>
               <PressScale onPress={play} accessibilityRole="button" accessibilityLabel={t('home.intro.play')}>
