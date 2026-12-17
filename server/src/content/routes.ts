@@ -21,7 +21,7 @@ import { getHomeContent } from './home.js';
 import { withFilmDoors } from './filmDoors.js';
 import { getMeetupsContent } from './meetups.js';
 import { getMembershipContent } from './membership.js';
-import { appImages, imageSlots, opportunityImage, saveImage, serviceGalleries, serviceImages } from './images.js';
+import { appImages, doorViewer, imageSlots, opportunityImage, saveImage, serviceGalleries, serviceImages } from './images.js';
 import { getServicesContent, publicServices, withFormVideos } from './services.js';
 import { getFormsContent } from '../forms/content.js';
 
@@ -131,7 +131,10 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
   );
   // M81 extension: the owner-filled screen banners (home/golden/membership/about), empty keys left out.
   // M270: plus the home's moving banners and the photo sets, each in the asking app's language.
-  app.get('/api/images', async (request) => appImages(kv, langOf(request)));
+  // 2026-12-18: the home tiles turn per viewer (content/images.ts doorViewer).
+  app.get('/api/images', async (request) =>
+    appImages(kv, langOf(request), doorViewer(request.headers.authorization, request.ip, request.headers['user-agent'])),
+  );
   app.get('/api/membership', async (request) => getMembershipContent(kv, langOf(request)));
   // M364: a persona film with an owner's cover reaches the app under the cover's tag (media/covers.ts).
   app.get('/api/home', async (request) => {

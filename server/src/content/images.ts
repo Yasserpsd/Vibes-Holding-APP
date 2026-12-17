@@ -120,6 +120,33 @@ export const DOOR_ROTATE_SLOTS = 8;
 const doorRotationKeys = (key: string): string[] => [key, ...Array.from({ length: DOOR_ROTATE_SLOTS - 1 }, (_, index) => `${key}.${index + 2}`)];
 let doorTurn = 0;
 
+/**
+ * Owner, 2026-12-18 («عايز الصور تتغير كل مرة»): one shared counter let a member see the same tile twice in a row
+ * whenever other phones asked in between. Each viewer now keeps a turn of their own, starting at a random picture,
+ * so their next opening always shows the next picture. A viewer is the signed-in token (hashed, never stored as
+ * is), else the address + phone model; at most DOOR_VIEWERS are remembered (the oldest forgotten first, in memory).
+ */
+const DOOR_VIEWERS = 20_000;
+const doorViewers = new Map<string, number>();
+function nextDoorTurn(viewer: string | undefined): number {
+  if (!viewer) return (doorTurn += 1);
+  const last = doorViewers.get(viewer);
+  const turn = last === undefined ? Math.floor(Math.random() * 1_000_000) : last + 1;
+  doorViewers.delete(viewer);
+  doorViewers.set(viewer, turn);
+  if (doorViewers.size > DOOR_VIEWERS) {
+    const oldest = doorViewers.keys().next().value;
+    if (oldest !== undefined) doorViewers.delete(oldest);
+  }
+  return turn;
+}
+
+/** The viewer a rotation is kept for: a hash of the sign-in token, else of the address + user agent. */
+export function doorViewer(authorization: string | undefined, ip: string, userAgent: string | undefined): string {
+  const who = authorization ? `t:${authorization}` : `a:${ip}|${userAgent ?? ''}`;
+  return createHash('sha256').update(who).digest('base64url').slice(0, 22);
+}
+
 /** The door's pictures the asking language may turn through, in slot order. */
 export function doorChoices(saved: StoredImages, key: string, lang: AppLang): string[] {
   const keys = doorRotationKeys(key);
@@ -236,7 +263,7 @@ export async function bannerImages(kv: KV, lang: AppLang = 'ar'): Promise<Record
  * Everything `GET /api/images` serves, from one read: the screen banners, the home's moving banners with the
  * screen each opens, and the photo sets — filled slots only, in the asking app's language.
  */
-export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages> {
+export async function appImages(kv: KV, lang: AppLang = 'ar', viewer?: string): Promise<AppImages> {
   const saved = await stored(kv);
   const seen = seenIn(saved, lang);
   const images: Record<string, string> = {};
@@ -254,10 +281,10 @@ export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages
   }
   // M365-20: the pictures under the persona film, filled slots only.
   // 2026-12-18: the two upright tiles answer the next of their pictures on every call.
-  doorTurn += 1;
+  const turn = nextDoorTurn(viewer);
   for (const door of DOOR_SLOTS) {
     const choices = DOOR_ROTATING.includes(door.key) ? doorChoices(saved, door.key, lang) : [seen[door.key]].filter((url): url is string => Boolean(url));
-    const pick = choices[doorTurn % Math.max(choices.length, 1)];
+    const pick = choices[turn % Math.max(choices.length, 1)];
     if (pick) images[door.key] = pick;
   }
   const slides: HomeSlide[] = [];
