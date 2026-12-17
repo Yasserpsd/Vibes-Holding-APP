@@ -140,7 +140,8 @@ test('M365-20: the additive field leaves the stored block untouched and lets a s
 test('M365-20: three new dashboard photo slots with English twins, served only once filled', async () => {
   const slots = await imageSlots(kv);
   assert.deepEqual(
-    slots.filter((slot) => slot.key.startsWith('home.door.')).map((slot) => [slot.key, slot.bilingual, slot.url, slot.urlEn]),
+    // 2026-12-18: the rotating extras (`<slot>.2` …) are covered by doors.rotate.test.ts.
+    slots.filter((slot) => slot.key.startsWith('home.door.') && !/\.\d+$/.test(slot.key)).map((slot) => [slot.key, slot.bilingual, slot.url, slot.urlEn]),
     DOOR_SLOTS.map((door) => [door.key, true, null, null]),
   );
   assert.deepEqual(Object.keys((await appImages(kv, 'ar')).images).filter((key) => key.startsWith('home.door.')), []);

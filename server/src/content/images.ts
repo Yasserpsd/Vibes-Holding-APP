@@ -107,6 +107,29 @@ export const DOOR_SLOTS: { key: string; label: string }[] = [
   { key: 'home.door.bank', label: 'صورة مربع «بنك المشاريع» — رئيسية المحايد (صورة طولية)' },
   { key: 'home.door.investor-bank', label: 'صورة «بنك المشاريع» — رئيسية المستثمر (صورة عريضة)' },
 ];
+
+/**
+ * Owner, 2026-12-18 («كل مرة صورة جديدة وحاجه جديدة»): the two upright tiles take up to this many pictures — the slot
+ * itself plus `<slot>.2` … `<slot>.N` — and every `GET /api/images` answers the next one in turn, so each opening of
+ * the home shows another. The app still reads the one `home.door.*` key: older binaries rotate too, no build.
+ * The English app turns only through pictures that HAVE an English twin (nothing Arabic in the English app); with
+ * none it shows the slot's own picture as before.
+ */
+export const DOOR_ROTATING = ['home.door.partners', 'home.door.bank'];
+export const DOOR_ROTATE_SLOTS = 8;
+const doorRotationKeys = (key: string): string[] => [key, ...Array.from({ length: DOOR_ROTATE_SLOTS - 1 }, (_, index) => `${key}.${index + 2}`)];
+let doorTurn = 0;
+
+/** The door's pictures the asking language may turn through, in slot order. */
+export function doorChoices(saved: StoredImages, key: string, lang: AppLang): string[] {
+  const keys = doorRotationKeys(key);
+  if (lang === 'en') {
+    const english = keys.map((slot) => saved[EN + slot]).filter((url): url is string => Boolean(url));
+    if (english.length) return english;
+    return saved[key] ? [saved[key]] : [];
+  }
+  return keys.map((slot) => saved[slot]).filter((url): url is string => Boolean(url));
+}
 const DOOR_GROUP = 'تحت فيديو الرئيسية (شركاء النجاح وبنك المشاريع)';
 
 /**
@@ -187,7 +210,11 @@ export async function imageSlots(kv: KV): Promise<ImageSlot[]> {
   }
   for (const tile of TILE_SLOTS) add(tile.key, tile.label, TILE_GROUP, false);
   for (const slot of TOUR_SLOTS) add(slot.key, slot.label, TOUR_GROUP, true);
-  for (const door of DOOR_SLOTS) add(door.key, door.label, DOOR_GROUP, true);
+  for (const door of DOOR_SLOTS) {
+    add(door.key, door.label, DOOR_GROUP, true);
+    if (!DOOR_ROTATING.includes(door.key)) continue;
+    doorRotationKeys(door.key).slice(1).forEach((key, index) => add(key, `${door.label} — صورة ${index + 2} (تتبدّل كل مرة)`, DOOR_GROUP, true));
+  }
   for (const banner of BANNER_SLOTS) add(banner.key, banner.label, 'بانرات الشاشات (تظهر فقط عند رفع صورة)', true);
   add(OPPORTUNITY_SLOT.key, OPPORTUNITY_SLOT.label, OPPORTUNITY_SLOT.group, false);
   return slots;
@@ -226,9 +253,12 @@ export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages
     if (url) images[slot.key] = url;
   }
   // M365-20: the pictures under the persona film, filled slots only.
+  // 2026-12-18: the two upright tiles answer the next of their pictures on every call.
+  doorTurn += 1;
   for (const door of DOOR_SLOTS) {
-    const url = seen[door.key];
-    if (url) images[door.key] = url;
+    const choices = DOOR_ROTATING.includes(door.key) ? doorChoices(saved, door.key, lang) : [seen[door.key]].filter((url): url is string => Boolean(url));
+    const pick = choices[doorTurn % Math.max(choices.length, 1)];
+    if (pick) images[door.key] = pick;
   }
   const slides: HomeSlide[] = [];
   const rounds = Math.max(...SLIDE_DOORS.map((door) => door.slots));
