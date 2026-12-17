@@ -31,6 +31,7 @@ Full scope, business facts, integrations and milestones: `docs/PROJECT_BRIEF.md`
 - Arabic-first, forced RTL on both platforms. Font: IBM Plex Sans Arabic.
 - Never use «مجاني / مجانًا / مجانية»; always «بدون رسوم».
 - Use «رصيد» (not كريديت) and «الشراكات» (not الصفقات).
+- English (owner, 2026-12-17): «مقر النادي» is «Venue» («Club Venue»), never «Headquarters», «Headquarter» or «HQ», in every English string a member or dashboard user can read.
 - Numeric ranges in Arabic text must display the first value on the right: write en-dash ranges in logical order (`7%–8%`) or use words (من … إلى …). Never put a hyphen-minus between two numbers.
 - Store and marketing wording: business club, partnership opportunities, services. No promised returns. Valuations always carry the disclaimer from the brief.
 - Marketing content (benefits, prices, banners, golden companies, videos) is server-driven so the owner edits it from the dashboard. Do not hardcode it in the app.
