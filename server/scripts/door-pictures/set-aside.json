@@ -1,0 +1,42 @@
+[
+  {
+    "key": "home.door.bank.3",
+    "setAside": "https://api.vibesholdingsa.com/media/posts/2026/12/ead20149-266c-40b5-b1ae-28b18fbb7d7f.webp",
+    "reason": "coffee roaster: garbled Arabic filter chips and description, English «Sector chip» placeholder",
+    "server": "production",
+    "at": "2026-12-17T22:50:14.787Z",
+    "now": null
+  },
+  {
+    "key": "home.door.bank.4",
+    "setAside": "https://api.vibesholdingsa.com/media/posts/2026/12/8b56ce75-d6fb-47f5-ad08-ca89bed9d3c3.webp",
+    "reason": "charging station: the phone is cut off by the frame, garbled filter chip",
+    "server": "production",
+    "at": "2026-12-17T22:50:14.942Z",
+    "now": null
+  },
+  {
+    "key": "home.door.bank.5",
+    "setAside": "https://api.vibesholdingsa.com/media/posts/2026/12/074342d7-11ab-4f10-8e47-56de4e220e59.webp",
+    "reason": "factory: garbled filter-chip words (replaced by the clean copy)",
+    "server": "production",
+    "at": "2026-12-17T22:50:16.787Z",
+    "now": "https://api.vibesholdingsa.com/media/posts/2026/12/85eb5ba7-ebc3-46e6-b6aa-9e5448206030.webp"
+  },
+  {
+    "key": "home.door.bank.7",
+    "setAside": "https://api.vibesholdingsa.com/media/posts/2026/12/60d6ee38-c05d-493f-af4c-710190bbadcf.webp",
+    "reason": "AI centre: garbled filter-chip words, «Sector مشروع» tag (replaced by the clean copy)",
+    "server": "production",
+    "at": "2026-12-17T22:50:17.709Z",
+    "now": "https://api.vibesholdingsa.com/media/posts/2026/12/ff0fb30b-c5ea-45cf-a45e-b4ce9eac293f.webp"
+  },
+  {
+    "key": "home.door.partners.2",
+    "setAside": "https://api.vibesholdingsa.com/media/posts/2026/12/d1a96774-d7c5-4e25-b121-0d0e6d8bcd9c.webp",
+    "reason": "hazy neon frame, unreadable garbled phone screen, orange instead of the club gold",
+    "server": "production",
+    "at": "2026-12-17T22:50:17.871Z",
+    "now": null
+  }
+]
