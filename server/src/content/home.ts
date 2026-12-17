@@ -2,6 +2,7 @@ import type { AppLang } from '../lang.js';
 import type { KV } from '../store.js';
 import { localizeBlock } from './edits.js';
 import { HOME_EN } from './en/home.js';
+import type { HomeFilmDoor } from './filmDoors.js';
 
 /**
  * Home screen content: the three portals, the golden and membership blocks and the advisor
@@ -66,6 +67,8 @@ export type HomePersonaVariant = {
    * empty = the picture stays). Edited in «القيم والأسعار», with its English twin (M351).
    */
   videoUrl?: string;
+  /** M365-20: the doors right under the film — computed by content/filmDoors.ts on the way out, never stored. */
+  filmDoors?: HomeFilmDoor[];
 };
 
 export type HomeContent = {

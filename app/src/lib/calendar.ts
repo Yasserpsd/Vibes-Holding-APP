@@ -14,7 +14,8 @@ export function calendarAvailable(): boolean {
   return requireOptionalNativeModule('ExpoCalendar') !== null;
 }
 
-export type CalendarEvent = { title: string; start: string; end: string; location?: string; notes?: string };
+/** M365-12: `allDay` is for an agenda event with no time of day; everyone else leaves it out. */
+export type CalendarEvent = { title: string; start: string; end: string; location?: string; notes?: string; allDay?: boolean };
 
 /** Opens the system's new-event screen filled with the booking. Resolves when it closes; never throws. */
 export async function addToCalendar(event: CalendarEvent): Promise<void> {
@@ -28,6 +29,7 @@ export async function addToCalendar(event: CalendarEvent): Promise<void> {
       endDate: new Date(event.end),
       location: event.location,
       notes: event.notes,
+      ...(event.allDay ? { allDay: true } : {}),
     });
   } catch {
     // A calendar app that refuses the hand-off must never break the booking screen.

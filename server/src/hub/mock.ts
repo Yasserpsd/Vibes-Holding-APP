@@ -5,7 +5,7 @@ import { EMAIL_POLICY_TEXT, normEmail, normPhone, phoneIntl, phoneLocal } from '
 import { MOCK_HUB_VERSION, MockAdmin } from './mockAdmin.js';
 import { MockChat } from './mockChat.js';
 import { blankContact, MOCK_PARTNER_DAYS, mockPartnerEnd, newMockState, nextId, seedDemo, type MockContact } from './mockData.js';
-import { HubError, type HubBody, type HubClient, type HubContact, type HubOp, type HubResponse } from './types.js';
+import { HubError, type HubBody, type HubClient, type HubContact, type HubOp, type HubPasskey, type HubResponse } from './types.js';
 
 /**
  * In-memory stand-in for the hub, used locally and in tests (never in production).
@@ -85,6 +85,12 @@ export class MockHubClient implements HubClient {
         this.visitors.set(this.uuid(body), owner.id);
         return { ok: true, contact: this.publicContact(owner) };
       }
+      // Plugin 2.36.0 (M365-2): passkeys. The hub keeps public keys only; the app server checks the signature.
+      case 'passkey_add':
+      case 'passkey_list':
+      case 'passkey_remove':
+      case 'passkey_login':
+        return this.passkeyOp(op, body);
       case 'social_login':
         return this.socialLogin(body);
       case 'logout':
@@ -158,8 +164,12 @@ export class MockHubClient implements HubClient {
         return answer(this.admin.grant(body));
       case 'admin_set_role':
         return answer(this.admin.setRole(body));
-      case 'admin_delete':
-        return answer(this.admin.deleteAccount(body));
+      case 'admin_delete': {
+        const deleted = this.admin.deleteAccount(body);
+        // M365-2 (hub 2.36.0 wipe_contact): the deleted account's passkeys go with it.
+        this.dropPasskeys(Number(body.contact_id));
+        return answer(deleted);
+      }
       case 'changes':
         return answer(this.admin.changes(body));
       case 'publish':
@@ -169,6 +179,75 @@ export class MockHubClient implements HubClient {
       default:
         throw new HubError('not_found', 'عملية غير معروفة', 404);
     }
+  }
+
+  // ---- Plugin 2.36.0 (M365-2): passkeys, mirroring class-vai-hub.php op_passkey_*.
+
+  /** M365-2: false = a hub older than 2.36.0 (the live client answers such an op with `hub_not_supported`). */
+  passkeyOps = true;
+  private readonly passkeys = new Map<number, { id: number; contactId: number; credId: string; publicKey: string; counter: number; transports: string; platform: string; label: string; backedUp: 0 | 1; createdAt: string; lastUsedAt: string }>();
+  private passkeySeq = 0;
+
+  private dropPasskeys(contactId: number): void {
+    for (const [id, row] of this.passkeys) if (row.contactId === contactId) this.passkeys.delete(id);
+  }
+
+  private passkeyRows(contactId: number): HubPasskey[] {
+    return [...this.passkeys.values()]
+      .filter((row) => row.contactId === contactId)
+      .map((row) => ({ id: row.id, cred_id: row.credId, platform: row.platform, label: row.label, transports: row.transports, backed_up: row.backedUp, created_at: row.createdAt, last_used_at: row.lastUsedAt }));
+  }
+
+  private passkeyOp(op: HubOp, body: HubBody): HubResponse {
+    if (!this.passkeyOps) throw new HubError('hub_not_supported', 'هذه الخدمة غير متاحة حاليًا', 501);
+    const text = (key: string, max: number): string => (/^[A-Za-z0-9_-]+$/.test(str(body, key, max + 1)) && str(body, key, max + 1).length <= max ? str(body, key, max) : '');
+    const now = (): string => new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const source = str(body, 'source', 40).toLowerCase();
+    if (op === 'passkey_login') {
+      if (source !== 'app-ios' && source !== 'app-android') throw new HubError('app_only', 'الدخول من تطبيق Investors Club فقط', 403);
+      const cred = text('cred_id', 1400);
+      if (!cred) throw new HubError('bad_request', 'cred_id مطلوب', 400);
+      const row = [...this.passkeys.values()].find((item) => item.credId === cred);
+      const owner = row ? this.contacts.get(row.contactId) : undefined;
+      if (!row || !owner || !owner.verified || owner.passHash === '') throw new HubError('no_passkey', 'هذا المفتاح غير مسجل لدينا — سجّل الدخول برمز واتساب', 404);
+      if (body.check === 1 || body.check === '1') return { ok: true, eligible: 1, contact_id: owner.id, public_key: row.publicKey, counter: row.counter, lang: 'ar' };
+      const uuid = this.uuid(body, false);
+      if (uuid.length < 8) throw new HubError('bad_request', 'uuid مطلوب', 400);
+      row.counter = Math.max(row.counter, Math.max(0, Math.trunc(Number(body.counter) || 0)));
+      row.lastUsedAt = now();
+      if (body.backed_up) row.backedUp = 1;
+      owner.lastLoginAt = Date.now();
+      this.visitors.set(uuid, owner.id);
+      return { ok: true, contact: this.publicContact(owner) };
+    }
+    const owner = this.byUuid(body);
+    if (!owner || !owner.verified || owner.passHash === '') throw new HubError('no_account', 'سجّل الدخول أولًا', 401);
+    if (op === 'passkey_add') {
+      const cred = text('cred_id', 1400);
+      const key = text('public_key', 2000);
+      if (cred.length < 16 || key.length < 40) throw new HubError('bad_request', 'cred_id و public_key مطلوبان', 400);
+      const old = [...this.passkeys.values()].find((item) => item.credId === cred);
+      if (old && old.contactId !== owner.id) throw new HubError('passkey_exists', 'هذا المفتاح مسجل على حساب آخر', 409);
+      const fields = { publicKey: key, counter: Math.max(0, Math.trunc(Number(body.counter) || 0)), transports: str(body, 'transports', 120), platform: source === 'app-ios' || source === 'app-android' ? source : 'app', label: str(body, 'label', 120), backedUp: (body.backed_up ? 1 : 0) as 0 | 1 };
+      if (old) Object.assign(old, fields);
+      else {
+        if (this.passkeyRows(owner.id).length >= 10) throw new HubError('passkey_limit', 'بلغت الحد الأقصى للأجهزة المفعّلة — احذف جهازًا قديمًا ثم أعد المحاولة', 409);
+        const id = ++this.passkeySeq;
+        this.passkeys.set(id, { id, contactId: owner.id, credId: cred, createdAt: now(), lastUsedAt: '', ...fields });
+      }
+      return { ok: true, passkeys: this.passkeyRows(owner.id) };
+    }
+    if (op === 'passkey_remove') {
+      const before = this.passkeyRows(owner.id).length;
+      if (body.all) this.dropPasskeys(owner.id);
+      else {
+        const id = Math.trunc(Number(body.id) || 0);
+        if (id <= 0) throw new HubError('bad_request', 'id مطلوب', 400);
+        if (this.passkeys.get(id)?.contactId === owner.id) this.passkeys.delete(id);
+      }
+      return { ok: true, removed: before - this.passkeyRows(owner.id).length, passkeys: this.passkeyRows(owner.id) };
+    }
+    return { ok: true, passkeys: this.passkeyRows(owner.id) };
   }
 
   private uuid(body: HubBody, strict = true): string {
@@ -430,6 +509,7 @@ export class MockHubClient implements HubClient {
       if (id === contact.id) this.visitors.delete(uuid);
     }
     this.contacts.delete(contact.id);
+    this.dropPasskeys(contact.id); // M365-2
     this.chat.forget(contact.id);
     this.admin.event(contact.id, 'deleted');
     return { ok: true };

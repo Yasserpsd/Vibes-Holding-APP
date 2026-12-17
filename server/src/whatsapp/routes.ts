@@ -136,7 +136,8 @@ export const whatsappAdminRoutes: FastifyPluginAsync<WhatsappAdminOptions> = asy
           templatesError = error instanceof Error ? error.message : 'error';
         }
       }
-      return { enabled: service.enabled, templates, templatesError, recent: await service.recent(20) };
+      // M365-1: `autofill` = the Android code-autofill switch and the app signature hashes real installs have sent.
+      return { enabled: service.enabled, templates, templatesError, recent: await service.recent(20), autofill: await service.autofillState() };
     }),
   );
 

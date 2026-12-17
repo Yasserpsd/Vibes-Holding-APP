@@ -5,6 +5,7 @@ import { RefreshControl, StyleSheet, View } from 'react-native';
 import { useServices, type ServiceGroupKey } from '@/api/content';
 import { useAuth } from '@/auth/AuthProvider';
 import { useAdvisorScreen } from '@/components/advisor/AskAdvisor';
+import { ContractsEntry } from '@/components/ContractsEntry';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
 import { LockedNotice } from '@/components/LockedNotice';
 import { entranceDelay, FadeInView } from '@/components/motion';
@@ -100,6 +101,8 @@ export default function ServicesScreen() {
           </View>
         );
       })}
+      {/* M365-18: «نماذج العقود» — draws nothing for a guest or while the library is empty. */}
+      <ContractsEntry />
     </Screen>
   );
 }

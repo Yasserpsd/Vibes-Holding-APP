@@ -62,6 +62,8 @@ export type ProjectsPage = {
   updatedAt: string | null;
   /** M242: the rotation day this page was dealt under. A client sends it back with its next page, so a list that began before midnight never repeats a project. */
   day: number;
+  /** M365-7: the words really searched when the typed ones found nothing and their closest spelling did («هل تقصد»); the app ignores it today. */
+  corrected?: string;
 };
 
 export type FilterOption = Term & { count: number };

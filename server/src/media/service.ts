@@ -133,6 +133,12 @@ export class MediaService {
     this.isPrivateKey = keys;
   }
 
+  /** M365-18: more members-only files (the contract templates), beside whatever `keepPrivate` already holds back. */
+  alsoPrivate(keys: (key: string) => Promise<boolean>): void {
+    const before = this.isPrivateKey;
+    this.isPrivateKey = async (key) => (await before(key)) || keys(key);
+  }
+
   /** M364: where a film's own cover picture is read from. */
   useCovers(coverOf: (id: string) => Promise<string | null>): void {
     this.coverOf = coverOf;

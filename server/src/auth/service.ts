@@ -1363,6 +1363,16 @@ export class AuthService {
     return this.signIn(step.uuid, contact);
   }
 
+  /**
+   * M365-2: a passkey proved the member and the hub linked `uuid` to his account (auth/passkeys.ts). The sign-in ends
+   * exactly where a WhatsApp-code sign-in ends (`confirmCodeLogin`): the same gate, the authenticator step for an
+   * account that switched one on, the same session.
+   */
+  async finishPasskeyLogin(uuid: string, contact: HubContact): Promise<MemberLoginResult> {
+    await this.gate(uuid, contact);
+    return this.signIn(uuid, contact);
+  }
+
   private unprovenOk(): { unproven_ok?: 1 } {
     return this.deps.config.CODE_LOGIN_UNPROVEN === 'on' ? { unproven_ok: 1 } : {};
   }

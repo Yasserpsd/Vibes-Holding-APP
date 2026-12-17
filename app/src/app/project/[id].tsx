@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Animated, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { Animated, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { goldenCodeForUrl, useGolden, useProject, useProjectBrief } from '@/api/queries';
 import { useAdvisorScreen, useAskAdvisor, useAskAdvisorClearance } from '@/components/advisor/AskAdvisor';
@@ -10,6 +11,9 @@ import { Highlight, ownDirection } from '@/components/Highlight';
 import { FadeInView, PopIn, PressScale } from '@/components/motion';
 import { EMPTY_VALUE, ProjectBrief } from '@/components/project/ProjectBrief';
 import { ProjectFollow } from '@/components/project/ProjectFollow';
+import { ProjectNote } from '@/components/project/ProjectNote';
+import { ProjectShare } from '@/components/project/ProjectShare';
+import { FieldScrollProvider, useFieldScroller } from '@/components/Screen';
 import { ProjectReviews } from '@/components/project/ProjectReviews';
 import { ProjectUnlock } from '@/components/project/ProjectUnlock';
 import { UnlockFollowUp } from '@/components/project/UnlockFollowUp';
@@ -50,6 +54,11 @@ export default function ProjectScreen() {
   }, [viewedId]);
   // Keeps the last card (the unlock button) clear of that floating button.
   const clearance = useAskAdvisorClearance();
+  // M365-16: the note box is the page's first text field — the keyboard wrapper and the focused-field scroller of
+  // `Screen` keep it above the keys (edge-to-edge Android: memory android-keyboard-edge-to-edge).
+  const scrollRef = useRef<ScrollView | null>(null);
+  const keeper = useFieldScroller(scrollRef);
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
   const imageWidth = width - spacing.md * 2;
   // V2: the gallery's page indicator follows the swipes.
   const [page, setPage] = useState(0);
@@ -57,12 +66,13 @@ export default function ProjectScreen() {
   const [rateOpen, setRateOpen] = useState(false);
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <Stack.Screen options={{ title: project?.title ?? t('nav.project') }} />
       {!project ? (
         <StateView loading={query.isPending} error={query.error} onRetry={() => query.refetch()} />
       ) : (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
+        <FieldScrollProvider value={keeper.field}>
+        <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, { paddingBottom: clearance }]} keyboardShouldPersistTaps="handled" {...keeper.scrollProps}>
           {project.gallery.length > 0 ? (
             <FadeInView>
               <ScrollView
@@ -174,6 +184,16 @@ export default function ProjectScreen() {
             <ProjectFollow projectId={project.id} />
           </FadeInView>
 
+          {/* M365-11: share the project — a /go link that opens it in the app, or the store. */}
+          <FadeInView delay={115}>
+            <ProjectShare projectId={project.id} title={project.title} />
+          </FadeInView>
+
+          {/* M365-16 «ملاحظاتي»: the member's private note, beside the follow button; nothing for a guest. */}
+          <FadeInView delay={120}>
+            <ProjectNote projectId={project.id} />
+          </FadeInView>
+
           {/* M35: contact with the founder sits at the top — a golden project offers its partner page instead. */}
           {project.isGolden && project.goldenPartnerUrl ? (
             <FadeInView delay={60}>
@@ -216,8 +236,9 @@ export default function ProjectScreen() {
 
           <RateProjectModal projectId={String(project.id)} visible={rateOpen} onClose={() => setRateOpen(false)} />
         </ScrollView>
+        </FieldScrollProvider>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

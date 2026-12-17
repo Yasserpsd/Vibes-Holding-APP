@@ -27,7 +27,8 @@ import { WorkshopRecordings } from '@/components/WorkshopRecordings';
 import { EventDateBadge } from './index';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatEventDays, formatNumber, formatRiyadhDateTime } from '@/lib/format';
+import { AgendaCalendarButton } from '@/components/AgendaCalendarButton';
+import { formatEventDays, formatHijriDate, formatNumber, formatRiyadhDateTime } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { themedStyles } from '@/theme/styles';
@@ -160,6 +161,8 @@ export default function AgendaEventScreen() {
             <View style={styles.headText}>
               <Text style={styles.title}>{event.title}</Text>
               <Text style={styles.meta}>{`${formatEventDays(event.dates, event.date)}${timeLine(event) ? ` · ${timeLine(event)}` : ''}`}</Text>
+              {/* M365-13: the Hijri date under the Gregorian one. */}
+              {formatHijriDate(event.date, event.dates) ? <Text style={styles.hijri}>{formatHijriDate(event.date, event.dates)}</Text> : null}
               <Text style={styles.meta}>{t(MODE_KEY[event.mode])}</Text>
             </View>
           </FadeInView>
@@ -262,6 +265,8 @@ export default function AgendaEventScreen() {
               <WhatsappNote kind="confirm" />
               {/* M107: the confirmed attendee's QR ticket. */}
               <AppButton label={t('agenda.ticket')} icon="qr-code-outline" onPress={() => router.push(`/agenda/ticket/${event.id}` as Href)} />
+              {/* M365-12: his confirmed seat goes to the phone's calendar. */}
+              {event.past !== true ? <AgendaCalendarButton event={event} online={event.mine.attendance === 'online'} /> : null}
               {event.onlineUrl ? <AppButton label={t('agenda.onlineLink')} icon="videocam-outline" variant="outline" onPress={() => void openLink(event.onlineUrl as string)} /> : null}
               {/* M301: one guest with him — the request, where it stands, and the guest ticket. */}
               <EventGuest event={event} />
@@ -327,6 +332,8 @@ export default function AgendaEventScreen() {
               {held ? <AppButton label={t('agenda.releaseSeat')} icon="exit-outline" variant="ghost" loading={seat.isPending} onPress={() => seatAction('leave')} /> : null}
             </View>
           )}
+          {/* M365-12: the date can be saved before booking too (a confirmed seat has the button beside its ticket). */}
+          {!event.mine?.paid && event.past !== true ? <AgendaCalendarButton event={event} online={event.mode === 'online'} /> : null}
         </>
       )}
     </Screen>
@@ -340,6 +347,7 @@ const styles = themedStyles(() => ({
   headText: { flex: 1, gap: 4 },
   title: { ...typography.title, color: colors.textPrimary, textAlign: textStart },
   meta: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
+  hijri: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
   // M173: the membership door under the prices — golden, one sentence, one button.
   memberCta: { gap: spacing.sm, padding: spacing.md, boxShadow: shadows.glowGoldFaint },
   memberCtaHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

@@ -1,7 +1,7 @@
 import { useEffect, useState, type Ref } from 'react';
 import { Platform, View, type KeyboardTypeOptions, type TextInput } from 'react-native';
 
-import { authApi, type PhoneStepResult } from '@/api/auth';
+import { authApi, useAuthConfig, type PhoneStepResult } from '@/api/auth';
 import { errorMessage } from '@/api/client';
 import { AppButton } from '@/components/AppButton';
 import { FormField } from '@/components/FormField';
@@ -9,6 +9,7 @@ import { Notice } from '@/components/Notice';
 import { t } from '@/i18n';
 import { useReadyMessage } from '@/lib/readyMessage';
 import { toAsciiDigits } from '@/lib/validation';
+import { useWaAutofill } from '@/lib/waAutofill';
 import { themedStyles } from '@/theme/styles';
 import { spacing } from '@/theme/tokens';
 
@@ -39,6 +40,7 @@ type Props = {
  * when WhatsApp did not carry it (`via` then says `email`), and the support line stays under the error.
  * M343 (owner, 2026-12-10: «واتس اب فقط»): no e-mail at all. A code that is late, undelivered or never sent brings
  * «لم يصلك الرمز؟ أرسل لنا رسالة واتساب»: the member's own message proves the number and the step ends by itself.
+ * M365-1 (Android, binaries from 2.0.0): the code WhatsApp hands back fills the field and finishes the step.
  */
 export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, inputRef }: Props) {
   const [via, setVia] = useState(step.via);
@@ -87,6 +89,16 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
     }
   };
 
+  // M365-1: the code WhatsApp handed to the app (one-tap «Autofill», or zero-tap by itself) is typed for the member.
+  const autofill = useWaAutofill((digits) => {
+    if (unsent || digits.length !== 4) return;
+    setCode(digits);
+    void submit(digits);
+  });
+  // Meta's zero-tap terms: the member is told beforehand that the code fills itself. One-tap needs no line here.
+  const zeroTap = useAuthConfig().data?.waAutofill === 'zero_tap';
+  const fillsItself = autofill.expected && zeroTap;
+
   const resend = async () => {
     if (sending) return;
     setSending(true);
@@ -116,6 +128,7 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
           text={via === 'whatsapp' ? t('phoneCode.sentWhatsapp', { phone: `‎${step.phone}‎` }) : t('phoneCode.sentEmail', { email: `‎${step.email}‎` })}
         />
       )}
+      {fillsItself && !unsent && !ready.failed && via === 'whatsapp' ? <Notice tone="info" text={t('phoneCode.autofill')} /> : null}
       {unsent ? null : (
         <FormField
         label={t('auth.verify.code')}

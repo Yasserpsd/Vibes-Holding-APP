@@ -11,7 +11,7 @@ import { FadeInView } from '@/components/motion';
 import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { addToCalendar, calendarAvailable } from '@/lib/calendar';
-import { formatArabicDate, weekdayOf } from '@/lib/format';
+import { formatArabicDate, formatHijriDate, weekdayOf } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
@@ -51,6 +51,8 @@ export function NextVisitCard() {
           </View>
         </View>
         <Text style={styles.date}>{`${weekdayOf(next.date)} ${formatArabicDate(next.date)}`}</Text>
+        {/* M365-13: the Hijri date under the Gregorian one. */}
+        <Text style={styles.hijri}>{formatHijriDate(next.date)}</Text>
         <Text style={styles.meta}>{t('hq.visitMeta', { from: next.time, to: next.endTime, purpose: next.purpose })}</Text>
         <View style={styles.actions}>
           {next.hasPass ? (
@@ -75,6 +77,7 @@ const styles = themedStyles(() => ({
   badgeText: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 16 },
   date: { ...typography.body, fontFamily: fonts.semiBold, color: colors.textPrimary, textAlign: textStart },
   meta: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
+  hijri: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
   // One full-width button per line (side by side, two labels were cut on the HQ card in the emulator pass).
   actions: { gap: spacing.sm, marginTop: spacing.sm },
   action: { alignSelf: 'stretch' },

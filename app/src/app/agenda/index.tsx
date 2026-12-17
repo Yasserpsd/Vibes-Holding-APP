@@ -13,7 +13,7 @@ import { isWatchable, WatchRibbon } from '@/components/WatchRibbon';
 import { FlipCountdown } from '@/components/wow';
 import { getLang, t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatEventDays, formatNumber } from '@/lib/format';
+import { formatEventDays, formatHijriDate, formatNumber } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
@@ -111,6 +111,7 @@ function EventCard({ event, highlight, countdownMs, onPress }: { event: AgendaEv
   const photo = cardImageOf(event);
   const plain = !photo;
   const memberFee = event.memberFeeSar ?? 0;
+  const hijri = formatHijriDate(event.date, event.dates);
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={event.title}>
       <View style={[styles.card, highlight && styles.cardGlow]}>
@@ -148,6 +149,12 @@ function EventCard({ event, highlight, countdownMs, onPress }: { event: AgendaEv
           <Text style={[styles.meta, plain && styles.metaPlain, plain && past && styles.textPastPlain]} numberOfLines={2}>
             {`${formatEventDays(event.dates, event.date)}${event.time ? ` · ${LRM}${event.time}` : ''} · ${t(MODE_KEY[event.mode])}`}
           </Text>
+          {/* M365-13: the Hijri date, quieter than the Gregorian line above it. */}
+          {hijri ? (
+            <Text style={[styles.hijri, plain && styles.hijriPlain]} numberOfLines={2}>
+              {hijri}
+            </Text>
+          ) : null}
           {ended ? null : (
             // The truth for both readers: what members pay and what everyone else pays (a member fee of 0 = within the membership).
             <SarText style={[styles.fee, plain && styles.goldPlain]} numberOfLines={2}>
@@ -210,6 +217,8 @@ const styles = themedStyles(() => ({
   titlePast: { color: colors.onPhotoSoft },
   meta: { ...typography.caption, color: colors.onPhotoSoft, textAlign: textStart },
   fee: { ...typography.caption, color: colors.onPhotoGold, textAlign: textStart },
+  hijri: { ...typography.caption, color: colors.onPhotoMuted, textAlign: textStart },
+  hijriPlain: { color: colors.textMuted },
   // The themed colours of a card with no photo (same roles as the on-photo ones above).
   titlePlain: { color: colors.textPrimary },
   metaPlain: { color: colors.textSecondary },

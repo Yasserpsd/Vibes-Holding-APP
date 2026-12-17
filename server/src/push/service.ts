@@ -50,7 +50,7 @@ export type PushToken = {
  * M297: `kind` says what the notification is (push/kinds.ts) — the member may have silenced that kind, and this
  * service then holds it for his devices. Absent = read from `data.type`. It never travels to the phone.
  */
-export type PushMessage = { title: string; body: string; data?: Record<string, string>; kind?: PushKind };
+export type PushMessage = { title: string; body: string; data?: Record<string, string>; kind?: PushKind; /** M365-3: the app's notification category (its action buttons); a build that knows none draws the plain notification. */ categoryId?: string };
 /** One registered device as a personal broadcast sees it. */
 export type PersonalDevice = { contactId: number; persona: string | null; lang: AppLang | null; name: string | null; nameEn: string | null; member: boolean | null; /** M310 */ honorary: boolean };
 
@@ -477,7 +477,7 @@ export class PushService {
     const fetchImpl = this.deps.fetchImpl ?? fetch;
     for (let start = 0; start < items.length; start += CHUNK) {
       const batch = items.slice(start, start + CHUNK);
-      const messages = batch.map(({ to, message }) => ({ to, title: message.title, body: message.body, data: message.data ?? {}, sound: 'default', priority: 'high', channelId: 'default' }));
+      const messages = batch.map(({ to, message }) => ({ to, title: message.title, body: message.body, data: message.data ?? {}, sound: 'default', priority: 'high', channelId: 'default', ...(message.categoryId ? { categoryId: message.categoryId } : {}) }));
       try {
         const response = await fetchImpl(EXPO_PUSH_URL, {
           method: 'POST',

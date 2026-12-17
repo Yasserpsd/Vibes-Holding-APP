@@ -52,7 +52,12 @@ export type HomePersonaVariant = {
   hideTabs?: string[];
   /** M99: the service keys that LEAD this persona's services grid; the rest follow. */
   serviceKeys?: string[];
+  /** M365-20: the doors right under the persona film (an older server sends none: the app uses its own default). */
+  filmDoors?: HomeFilmDoor[];
 };
+
+/** M365-20: one door under the film — `gold` = the services' gold card, `tile` = an upright picture tile, `wide` = one wide picture. */
+export type HomeFilmDoor = { key: 'success-partners' | 'app-publish' | 'projects-bank'; look: 'gold' | 'tile' | 'wide'; title: string; route: string; slot: string | null };
 
 export type HomeContent = {
   /** `story` (M102): the paragraphs behind «اقرأ المزيد» under the hero; an older server sends none. */

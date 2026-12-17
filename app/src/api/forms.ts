@@ -202,3 +202,17 @@ export async function uploadFormFile(formKey: string, file: { uri: string; name:
   if (result.status < 200 || result.status >= 300) throw new Error(`upload failed: ${result.status}`);
   return ticket.url;
 }
+
+/** M365-17: the bucket ticket of any upload (the «ملفاتي» library uses the same address rules as a form file). */
+export type UploadTicket = FormUpload['upload'];
+
+/** M365-17: sends one picked file to a ticket the server handed out — the same two paths as `uploadFormFile`. */
+export async function sendToUploadTicket(upload: UploadTicket, file: { uri: string; mimeType: string }, options: UploadFormFileOptions = {}): Promise<void> {
+  if (options.signal?.aborted) throw new UploadCancelledError();
+  const uploadOptions: FileSystem.FileSystemUploadOptions =
+    upload.method === 'POST'
+      ? { httpMethod: 'POST', uploadType: FileSystem.FileSystemUploadType.MULTIPART, fieldName: 'file', mimeType: file.mimeType, parameters: upload.fields }
+      : { httpMethod: 'PUT', uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT, headers: upload.headers };
+  const result = await sendFile(upload.url, file.uri, uploadOptions, options);
+  if (result.status < 200 || result.status >= 300) throw new Error(`upload failed: ${result.status}`);
+}

@@ -10,7 +10,7 @@ import { GlassCard, GoldGradient } from '@/components/lux';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
 import { SectionHeader } from '@/components/SectionHeader';
 import { t } from '@/i18n';
-import { textStart } from '@/i18n/direction';
+import { arrowForward, textStart } from '@/i18n/direction';
 import { iconFor } from '@/lib/icons';
 import { sized } from '@/lib/imageUrl';
 import { themedStyles } from '@/theme/styles';
@@ -56,6 +56,30 @@ export function MembershipBenefitsBlock() {
           </FadeInView>
         ))}
       </ScrollView>
+    </FadeInView>
+  );
+}
+
+/**
+ * M365-21 (owner, 2026-12-17, after several members' comments): the benefits stop blocking the top of the home — a
+ * non-member reads one slim row «مزايا العضوية ←» where the block used to stand, and the block itself moves to the
+ * bottom of the home (an active member sees neither: the home decides). The row opens the membership page, where
+ * the benefits are listed; no price and no payment link here (hard rule 3).
+ * The arrow follows the reading direction: ← in Arabic, → in English.
+ */
+export function MembershipBenefitsRow() {
+  const router = useRouter();
+  const label = t('home.benefitsTitle');
+  return (
+    <FadeInView delay={160}>
+      <PressScale onPress={() => router.push('/membership')} glow glowRadius={radii.md} accessibilityRole="button" accessibilityLabel={label} wrapStyle={styles.slimWrap}>
+        <View style={styles.slim}>
+          <Text style={styles.slimText} numberOfLines={1}>
+            {label}
+          </Text>
+          <Ionicons name={arrowForward()} size={16} color={colors.goldText} />
+        </View>
+      </PressScale>
     </FadeInView>
   );
 }
@@ -117,6 +141,10 @@ function BenefitCard({ group, photo, onPress }: { group: MembershipGroup; photo?
 }
 
 const styles = themedStyles(() => ({
+  // M365-21: the slim benefits row — one quiet line with a golden rim, not a block.
+  slimWrap: { marginTop: spacing.sm },
+  slim: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, minHeight: 40, paddingVertical: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.md, borderWidth: 1, borderColor: colors.borderGoldSoft, backgroundColor: colors.goldFaint },
+  slimText: { fontFamily: fonts.semiBold, fontSize: 14, lineHeight: 22, color: colors.goldText, textAlign: 'center' },
   row: { gap: spacing.sm, paddingVertical: spacing.xs },
   card: { width: CARD_WIDTH, padding: spacing.md, gap: spacing.xs },
   // With a photograph the picture runs edge to edge, so the padding moves to the lines under it.

@@ -312,8 +312,20 @@ async function runCheck() {
     // The system's «Allow notifications?» prompt would sit over the screens being read.
     shell('pm', 'grant', pkg, 'android.permission.POST_NOTIFICATIONS');
     shell('am', 'start', '-n', `${pkg}/.MainActivity`);
-    const gate = (nodes) => (has(nodes, ar['quick.submit'], pkg) ? 'ar' : has(nodes, en['quick.submit'], pkg) ? 'en' : has(nodes, ar['welcome.signIn'], pkg) || has(nodes, en['welcome.signIn'], pkg) ? 'buttons' : home(nodes) ? 'home' : null);
-    let { nodes, found } = await waitFor('the gate or the home', gate, 300);
+    // M365-10: a cleared app is a brand-new install, so the first-open tour lies over the gate (the gate's own words are
+    // in the tree under it: the tour is looked for first). One «التالي» proves the pages turn, then «تخطي».
+    const tourWord = (nodes, key) => written(nodes, ar[key], pkg) ?? written(nodes, en[key], pkg);
+    const gate = (nodes) => (tourWord(nodes, 'tour.skip') ? 'tour' : has(nodes, ar['quick.submit'], pkg) ? 'ar' : has(nodes, en['quick.submit'], pkg) ? 'en' : has(nodes, ar['welcome.signIn'], pkg) || has(nodes, en['welcome.signIn'], pkg) ? 'buttons' : home(nodes) ? 'home' : null);
+    let { nodes, found } = await waitFor('the tour, the gate or the home', gate, 300);
+    let tour = 'no tour';
+    if (found === 'tour') {
+      tap(tourWord(nodes, 'tour.next') ?? fail2('the tour has no «التالي» button'));
+      await waitFor('the tour\'s second screen', (seen) => tourWord(seen, 'tour.partnerships.title'), 20);
+      ({ nodes } = await waitFor('«تخطي» on the second screen', (seen) => (tourWord(seen, 'tour.skip') ? seen : null), 10));
+      tap(tourWord(nodes, 'tour.skip'));
+      ({ nodes, found } = await waitFor('the gate after «تخطي»', (seen) => (tourWord(seen, 'tour.skip') ? null : gate(seen)), 30));
+      tour = 'tour turned a page and skipped';
+    }
     if (found === 'en') {
       // A cleared app follows the emulator's language; members read Arabic, so the check does too.
       tap(find(nodes, en['welcome.language'], pkg) ?? fail2('the language link is not on the English gate'));
@@ -322,7 +334,7 @@ async function runCheck() {
       ({ nodes, found } = await waitFor('the Arabic gate after the restart', (seen) => (gate(seen) === 'ar' ? 'ar' : null), 90));
     }
     if (found !== 'ar') throw new StepFailed(`the gate has no number field (${found}): ${shown(nodes, pkg)}`);
-    return `gate on screen, no crash screen: ${shown(nodes, pkg)}`;
+    return `${tour}; gate on screen, no crash screen: ${shown(nodes, pkg)}`;
   });
 
   await step('2 quick sign-up', async () => {
@@ -767,7 +779,9 @@ async function runCheck() {
       // Booked again, then a guest: the request, the team's approval through the dashboard API, the guest's ticket.
       const again = await book();
       tap(written(again.nodes, A('guestInvite'), pkg));
-      const form = await waitFor('the guest form', (nodes) => (fieldsOn(nodes).length >= 2 && written(nodes, A('guestSend'), pkg) ? fieldsOn(nodes)[0] : null), 30);
+      // M365-12: «أضف إلى التقويم» sits above the guest form now, so its send button can be below the fold — the two fields
+      // are the form; the button is reached by scrolling further down.
+      const form = await waitFor('the guest form', (nodes) => (fieldsOn(nodes).length >= 2 ? fieldsOn(nodes)[0] : null), 30);
       tap(form.found);
       await sleep(1500);
       const guest = await typeName('ماجد الحربي', 'Majed Alharbi', notes);

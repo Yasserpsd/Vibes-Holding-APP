@@ -83,6 +83,31 @@ const TILE_SLOTS: { key: string; label: string }[] = [
   { key: 'home.tile.directory', label: 'صورة مربع «دليل الأعضاء» (صورة طولية)' },
 ];
 const TILE_GROUP = 'مربعات الرئيسية (لقاء مع المؤسس ودليل الأعضاء)';
+/**
+ * M365-10: the first-open tour — one picture per screen, shown before sign-in (`GET /api/images` is public), with an
+ * English picture each (a lettered picture needs its twin). Served with the screen banners; an empty slot keeps the
+ * photograph bundled in the app.
+ */
+const TOUR_SLOTS: { key: string; label: string }[] = [
+  { key: 'tour.1', label: 'جولة أول فتح — الشاشة 1 (نادي أعمال)' },
+  { key: 'tour.2', label: 'جولة أول فتح — الشاشة 2 (فرص الشراكات)' },
+  { key: 'tour.3', label: 'جولة أول فتح — الشاشة 3 (الخدمات)' },
+  { key: 'tour.4', label: 'جولة أول فتح — الشاشة 4 (العلاقات لا تُقدَّر بثمن)' },
+];
+const TOUR_GROUP = 'جولة أول فتح للتطبيق (صورة لكل شاشة قبل بوابة الدخول)';
+
+/**
+ * M365-20 (owner, 2026-12-17): the pictures right under the persona film — the neutral's two tiles «شركاء النجاح» and
+ * «بنك المشاريع» (upright, like the M308 tiles) and the investor's one wide «بنك المشاريع» picture. Each has an
+ * English twin (`en:<slot>`, dashboard rule 2026-12-10); an empty slot keeps its door on the golden emblem. Served
+ * with the screen banners (`images`). The `home.door.` prefix keeps them apart from the M308 `home.tile.` pair.
+ */
+export const DOOR_SLOTS: { key: string; label: string }[] = [
+  { key: 'home.door.partners', label: 'صورة مربع «شركاء النجاح» — رئيسية المحايد (صورة طولية)' },
+  { key: 'home.door.bank', label: 'صورة مربع «بنك المشاريع» — رئيسية المحايد (صورة طولية)' },
+  { key: 'home.door.investor-bank', label: 'صورة «بنك المشاريع» — رئيسية المستثمر (صورة عريضة)' },
+];
+const DOOR_GROUP = 'تحت فيديو الرئيسية (شركاء النجاح وبنك المشاريع)';
 
 /**
  * M270: the home's moving banners. A banner is a finished advertisement that opens a screen, so each slot is
@@ -161,6 +186,8 @@ export async function imageSlots(kv: KV): Promise<ImageSlot[]> {
     }
   }
   for (const tile of TILE_SLOTS) add(tile.key, tile.label, TILE_GROUP, false);
+  for (const slot of TOUR_SLOTS) add(slot.key, slot.label, TOUR_GROUP, true);
+  for (const door of DOOR_SLOTS) add(door.key, door.label, DOOR_GROUP, true);
   for (const banner of BANNER_SLOTS) add(banner.key, banner.label, 'بانرات الشاشات (تظهر فقط عند رفع صورة)', true);
   add(OPPORTUNITY_SLOT.key, OPPORTUNITY_SLOT.label, OPPORTUNITY_SLOT.group, false);
   return slots;
@@ -193,6 +220,15 @@ export async function appImages(kv: KV, lang: AppLang = 'ar'): Promise<AppImages
   for (const tile of TILE_SLOTS) {
     const url = seen[tile.key];
     if (url) images[tile.key] = url;
+  }
+  for (const slot of TOUR_SLOTS) {
+    const url = seen[slot.key];
+    if (url) images[slot.key] = url;
+  }
+  // M365-20: the pictures under the persona film, filled slots only.
+  for (const door of DOOR_SLOTS) {
+    const url = seen[door.key];
+    if (url) images[door.key] = url;
   }
   const slides: HomeSlide[] = [];
   const rounds = Math.max(...SLIDE_DOORS.map((door) => door.slots));

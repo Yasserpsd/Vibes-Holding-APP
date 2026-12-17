@@ -18,6 +18,7 @@ import { adminValues, saveContentValue } from './values.js';
 import { getGoldenContent } from './golden.js';
 import { getGuideContent } from './guide.js';
 import { getHomeContent } from './home.js';
+import { withFilmDoors } from './filmDoors.js';
 import { getMeetupsContent } from './meetups.js';
 import { getMembershipContent } from './membership.js';
 import { appImages, imageSlots, opportunityImage, saveImage, serviceGalleries, serviceImages } from './images.js';
@@ -134,7 +135,8 @@ export const contentRoutes: FastifyPluginAsync<ContentRoutesOptions> = async (ap
   app.get('/api/membership', async (request) => getMembershipContent(kv, langOf(request)));
   // M364: a persona film with an owner's cover reaches the app under the cover's tag (media/covers.ts).
   app.get('/api/home', async (request) => {
-    const home = await getHomeContent(kv, langOf(request));
+    // M365-20: plus the doors under each persona's film (additive; older apps ignore the field).
+    const home = withFilmDoors(await getHomeContent(kv, langOf(request)), langOf(request));
     return covers ? covers.tagLinks(home) : home;
   });
   // M119: the five club meetups — content only; registration goes through the forms module.

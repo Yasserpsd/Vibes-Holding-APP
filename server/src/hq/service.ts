@@ -711,6 +711,22 @@ export class HqService {
     return { visit: this.toPublic(visit, content, now), name: visit.name, code, qr, validFrom: validFrom.toISOString(), validTo: validTo.toISOString(), state };
   }
 
+  /**
+   * M365-4: the CONFIRMED bookings whose time has not ended yet, with their absolute window — all the reminder job
+   * (hq/reminders.ts) reads. A cancelled, rejected or pending booking is never here.
+   */
+  async confirmedAhead(now = Date.now()): Promise<{ id: string; contactId: number; date: string; time: string; endTime: string; space: HqSpace | null; start: number; end: number; createdAt: string; decidedAt: string | null }[]> {
+    const content = await this.content();
+    return (await this.load())
+      .filter((visit) => visit.status === 'confirmed')
+      .map((visit) => {
+        const minutes = durationMinutes(visit, content.hours.slotMinutes);
+        const { start, end } = slotWindow(visit.date, visit.time, minutes);
+        return { id: visit.id, contactId: visit.contactId, date: visit.date, time: visit.time, endTime: timeOf(minutesOf(visit.time) + minutes), space: visit.space, start: start.getTime(), end: end.getTime(), createdAt: visit.createdAt, decidedAt: visit.decidedAt };
+      })
+      .filter((visit) => visit.end > now);
+  }
+
   /** M138: every booking of one member, any status, for «متابعة طلباتي». */
   async history(contactId: number, now = Date.now()): Promise<PublicVisit[]> {
     const content = await this.content();

@@ -1,4 +1,5 @@
 import { getLang, t } from '@/i18n';
+import { formatHijriDays, riyadhDayOf } from '@/lib/hijri';
 
 /** Thousands separators without relying on Intl (partial on Hermes). */
 export function formatNumber(value: number): string {
@@ -53,6 +54,14 @@ export function formatEventDays(dates: string[] | undefined, date: string): stri
     return en ? `${headDays.join(', ')} and ${tail}` : `${headDays.join('، ')} و${tail}`;
   }
   return days.map(formatArabicDate).join(en ? ', ' : '، ');
+}
+
+/**
+ * M365-13: the Hijri (Umm al-Qura) line under an event's or a booking's Gregorian date, in the app's language —
+ * «8 رجب 1448 هـ». The one formatter every screen uses; '' when there is nothing to show.
+ */
+export function formatHijriDate(date: string, dates?: string[]): string {
+  return formatHijriDays(dates, riyadhDayOf(date), getLang() === 'en' ? 'en' : 'ar');
 }
 
 /** M109a: a booking duration in words — «ساعة»، «ساعتان»، «5 ساعات» (EN: "2 hours"). */

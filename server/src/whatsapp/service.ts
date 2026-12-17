@@ -7,6 +7,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Mailer } from '../mail/mailer.js';
 import { riyadhDay, riyadhHour } from '../riyadh.js';
 import type { KV } from '../store.js';
+import { AUTOFILL_TEMPLATES, type AutofillSignal, type WaAutofillMode } from './autofill.js';
 import { WhatsappError, type NewTemplate, type WaTemplate, type WhatsappClient } from './client.js';
 import { maskPhone, normalizePhone } from './phone.js';
 import { appLink } from '../legal/deeplink.js';
@@ -113,10 +114,14 @@ export type EventTicketInput = Omit<SendInput, 'email'> & { event: string; date:
 export type VisitUpdateInput = Omit<SendInput, 'email'> & { status: string };
 export type RequestUpdateInput = Omit<SendInput, 'email'> & { service: string; status: string };
 export type InvoiceInput = Omit<SendInput, 'email'> & { invoiceNo: number | string; amount: number; currency?: string | null; service: string; link: string };
-export type CodeInput = { phone: string | null | undefined; lang?: string | null; code: string };
+/** M365-1: `autofill` = the Android app did WhatsApp's handshake right before asking for this code. */
+export type CodeInput = { phone: string | null | undefined; lang?: string | null; code: string; autofill?: AutofillSignal | null };
 
 /** A number gets at most this many codes an hour on WhatsApp (owner, 2026-12-03: twenty — three refused sends locked a new customer out for an hour). */
 const CODE_LIMIT_PER_HOUR = 20;
+
+/** M365-1: the app signature hashes real installs sent with a handshake: `{ [hash]: first seen (ISO) }`. */
+export const AUTOFILL_HASHES_KEY = 'whatsapp:autofill-hashes';
 
 type Deps = {
   kv: KV;
@@ -140,6 +145,8 @@ type Deps = {
   emailOf?: (contactId: number) => Promise<string | null>;
   /** M347: tells the management that Meta refuses the club's messages for an unpaid balance — by e-mail at once, in the app by day. WhatsApp itself cannot carry it. */
   balanceAlert?: { mail: (alert: BalanceAlert) => void; push: (alert: BalanceAlert) => Promise<unknown> };
+  /** M365-1: `WA_CODE_AUTOFILL` — which Authentication template a code asked for after an Android handshake gets. Off = always copy-code. */
+  codeAutofill?: WaAutofillMode;
 };
 
 export class WhatsappService {
@@ -147,6 +154,8 @@ export class WhatsappService {
   private readonly cache = new Map<string, { at: number; templates: WaTemplate[] }>();
   /** The e-mails held back because WhatsApp took the message; one is sent if Meta reports the message failed. */
   private readonly heldMail = new Map<string, { at: number; mail: () => void }>();
+  /** M365-1: the app signature hashes this process has already looked at (the kept list is `AUTOFILL_HASHES_KEY`). */
+  private readonly seenHashes = new Set<string>();
   /** M347: the two small ledgers (numbers not on WhatsApp, the unpaid-balance incident) are written one after the other. */
   private ledgers: Promise<unknown> = Promise.resolve();
 
@@ -291,7 +300,8 @@ export class WhatsappService {
       const since = (this.deps.now ?? Date.now)() - 3_600_000;
       const recent = (await this.records()).filter((record) => record.kind === 'code' && record.to === phone && Date.parse(record.createdAt) >= since);
       if (recent.length >= CODE_LIMIT_PER_HOUR) return { channel: 'none', error: 'rate_limited' };
-      const template = pickTemplate(await this.templatesOf('code'), lang);
+      // M365-1: after an Android handshake the autofill template, when the switch is on and Meta approved it; else today's.
+      const template = (await this.autofillTemplate(input.autofill, lang)) ?? pickTemplate(await this.templatesOf('code'), lang);
       if (!template) return { channel: 'none', error: 'template_not_found' };
       if (template.status !== 'APPROVED') return { channel: 'none', error: 'template_not_approved' };
       const plan = { use: 'whatsapp' as const, template: template.name, language: template.language, params: [input.code] };
@@ -301,6 +311,60 @@ export class WhatsappService {
       this.deps.log.error({ kind: 'code', err: error instanceof Error ? error.name : 'error' }, 'whatsapp code delivery crashed');
       return { channel: 'none', error: 'internal_error' };
     }
+  }
+
+  /** M365-1: what the app is told (`/api/auth/config`): `zero_tap` makes the code screen say the code fills itself. */
+  get codeAutofill(): WaAutofillMode {
+    return this.enabled ? (this.deps.codeAutofill ?? 'off') : 'off';
+  }
+
+  /**
+   * M365-1: the Authentication template with the autofill button, for a code the Android app asked for right after
+   * WhatsApp's handshake. Null = send the copy-code template as before: the switch is off, the request carried no
+   * handshake (iPhone, an older binary, the hub's own sends), or Meta has not approved the template in this language.
+   * `zero_tap` falls back to the one-tap template before copy-code. The send payload is the same for all three.
+   */
+  private async autofillTemplate(signal: AutofillSignal | null | undefined, lang: WaLang): Promise<WaTemplate | null> {
+    if (!signal) return null;
+    // Kept even while the switch is off: the hashes of real installs are what the template must list before it is filed.
+    await this.noteHashes(signal.hashes);
+    const mode = this.deps.codeAutofill ?? 'off';
+    if (mode === 'off') return null;
+    for (const name of mode === 'zero_tap' ? [AUTOFILL_TEMPLATES.zero_tap, AUTOFILL_TEMPLATES.one_tap] : [AUTOFILL_TEMPLATES.one_tap]) {
+      const found = pickTemplate(await this.templatesOf('code', false, name).catch(() => []), lang);
+      if (found?.status === 'APPROVED') return found;
+    }
+    return null;
+  }
+
+  /**
+   * M365-1: the signature hashes the Android apps sent with their handshakes — public values (package + signing
+   * certificate), kept so the template's `supported_apps` can be checked against real installs, the Play-signed one
+   * above all. Each new one is logged once and kept with the day it was first seen (fifty at most). Never throws.
+   */
+  private async noteHashes(hashes: string[]): Promise<void> {
+    const fresh = hashes.filter((hash) => !this.seenHashes.has(hash));
+    if (!fresh.length) return;
+    for (const hash of fresh) this.seenHashes.add(hash);
+    try {
+      const kept = (await this.deps.kv.get<Record<string, string>>(AUTOFILL_HASHES_KEY)) ?? {};
+      const added = fresh.filter((hash) => !(hash in kept) && Object.keys(kept).length < 50);
+      if (!added.length) return;
+      for (const hash of added) {
+        if (Object.keys(kept).length >= 50) break;
+        kept[hash] = new Date((this.deps.now ?? Date.now)()).toISOString();
+        this.deps.log.info({ hash }, 'whatsapp code autofill: an app signature hash seen for the first time');
+      }
+      await this.deps.kv.set(AUTOFILL_HASHES_KEY, kept);
+    } catch {
+      // A hash that could not be kept is only a missed note.
+    }
+  }
+
+  /** M365-1, dashboard (`GET /api/admin/whatsapp`): the switch, and the hashes real installs have sent so far. */
+  async autofillState(): Promise<{ mode: WaAutofillMode; templates: string[]; hashes: { hash: string; firstSeenAt: string }[] }> {
+    const kept = (await this.deps.kv.get<Record<string, string>>(AUTOFILL_HASHES_KEY).catch(() => null)) ?? {};
+    return { mode: this.codeAutofill, templates: Object.values(AUTOFILL_TEMPLATES), hashes: Object.entries(kept).map(([hash, firstSeenAt]) => ({ hash, firstSeenAt })) };
   }
 
   /** M251: the kind's newer template when Meta approved it in this language, else the kind's own. */

@@ -3,14 +3,14 @@ import type { Me } from '../auth/service.js';
 import { serviceImages } from '../content/images.js';
 import { getMeetupsContent, type Meetup } from '../content/meetups.js';
 import { getServicesContent, publicServices, type PublicService } from '../content/services.js';
-import { fold } from '../directory/service.js';
 import type { AppLang } from '../lang.js';
 import { coverOf, localMedia, type Post, type PostsService, type PostViewer } from '../posts/service.js';
 import { localizeProject } from '../projectsBank/lang.js';
+import { stripContacts } from '../projectsBank/redact.js';
 import type { ProjectsService } from '../projectsBank/service.js';
 import { makeExcerpt } from '../projectsBank/text.js';
 import type { KV } from '../store.js';
-import { nearest, score, scoreWord, telling, wordsOf, type Indexed } from './match.js';
+import { normalize, resolveWords, score, scoreWord, wordsOf, type Indexed } from './match.js';
 
 /**
  * M302 «بحث واحد في التطبيق»: one field over the Projects Bank, the meetups and events, the services and the
@@ -95,7 +95,7 @@ function excerptAround(text: string | null | undefined, words: string[]): string
   if (flat.length <= EXCERPT) return flat;
   const tokens = flat.split(' ');
   const at = tokens.findIndex((token) => {
-    const folded = fold(token);
+    const folded = normalize(token);
     return words.some((word) => folded.includes(word));
   });
   if (at <= 3) return makeExcerpt(flat, EXCERPT);
@@ -146,32 +146,16 @@ export class SearchService {
         return hits.length ? [{ kind, total: hits.length, items: hits.slice(0, cap) }] : [];
       });
 
-    let groups = groupsFor(typed, 'all');
-    if (groups.length) return { q, short: false, groups };
-
-    // Nothing holds all these words as typed. First the words typed AROUND the subject go («عايز», «كيف»).
-    const words = telling(typed);
-    if (words.length < typed.length) {
-      groups = groupsFor(words, 'all');
-      if (groups.length) return { q, short: false, groups };
-    }
-    const everything = Object.values(pool).flat();
-    const vocabulary = new Map<string, number>();
-    for (const { doc } of everything) {
-      for (const word of doc.title) vocabulary.set(word, (vocabulary.get(word) ?? 0) + 3);
-      for (const word of doc.rest) vocabulary.set(word, (vocabulary.get(word) ?? 0) + 1);
-    }
-    // A word found nowhere gives way to the closest word the texts do hold. Every word must still be found: when
-    // one of them has nothing close, nothing is guessed (a search never answers by ignoring what was typed).
-    const repaired = words.map((word) => (everything.some(({ doc }) => scoreWord(doc, word) > 0) ? word : nearest(word, vocabulary)));
-    if (repaired.every((word): word is string => word !== null) && repaired.some((word, index) => word !== words[index])) {
-      groups = groupsFor(repaired, 'all');
-      if (groups.length) return { q, short: false, groups, corrected: repaired.join(' ') };
-    }
+    // M365-7: as typed, without the filler words, then repaired — the order every club search shares (match.ts).
+    const found = resolveWords(typed, Object.values(pool).flat().map(({ doc }) => doc), (words) => {
+      const groups = groupsFor(words, 'all');
+      return groups.length ? groups : null;
+    });
+    if (found) return { q, short: false, groups: found.result, ...(found.corrected ? { corrected: found.corrected } : {}) };
 
     // Still nothing: the advisor's model says what the member most likely means, and those words are searched.
     const suggested = this.deps.assist ? [...new Set(wordsOf(...(await this.deps.assist.keywords(q, input.who ?? 'anyone'))))].slice(0, 8) : [];
-    groups = suggested.length ? this.assisted(pool, suggested, cap) : [];
+    const groups = suggested.length ? this.assisted(pool, suggested, cap) : [];
     return groups.length ? { q, short: false, groups, assisted: true } : { q, short: false, groups: [] };
   }
 
@@ -218,7 +202,9 @@ export class SearchService {
       return {
         doc: {
           title: wordsOf(String(raw.number ?? ''), raw.title, raw.titleEn),
-          rest: wordsOf(raw.companyName, raw.companyNameEn, raw.founderName, raw.founderNameEn, raw.sector?.name, raw.stage?.name, raw.excerpt, raw.excerptEn, raw.details, raw.detailsEn),
+          // M365-7 (rule 4): the founder's free text is searched only with any phone, e-mail, link or handle cut out —
+          // the public mapper already cuts them; this keeps a search from ever matching on one.
+          rest: wordsOf(raw.companyName, raw.companyNameEn, raw.founderName, raw.founderNameEn, raw.sector?.name, raw.stage?.name, ...[raw.excerpt, raw.excerptEn, raw.details, raw.detailsEn].map((text) => (text ? stripContacts(text) : text))),
         },
         hit: (words) => ({
           type: 'project',

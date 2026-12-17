@@ -10,7 +10,9 @@ const EAS_PROJECT_ID = '41f3ea2d-5f89-4e33-87c1-ccb795d9166a';
 // The version of the binary this tree builds. Bump it with every store build (ASC never attaches a lower one).
 // 1.3.9 (owner, 2026-12-01: «اعمل 1.3.9»): iOS 1.3.8 (22) was already live on the App Store, so the M312 + M313 iPhone build needs 1.3.9.
 // 1.5.0 (owner, 2026-12-10: «بيلد 1.5.0 فقط، بدون ميزات جديدة»): carries M339–M350 to the stores, no new feature work.
-const APP_VERSION = '1.5.0';
+// 2.0.0 (owner, 2026-12-17: «نفّذ M365 بالكامل»): M365 in one store build — new native modules (quick actions, the gold
+// app icon and the batch's other packages); new runtime, so production OTAs go to 2.0.0 and 1.5.0 first.
+const APP_VERSION = '2.0.0';
 // OTA_RUNTIME_VERSION=1.2.0 publishes an update for the phones still on an older binary (M162, owner 2026-10-30).
 // M239: the server's forced-update floor relies on two facts, so they are enforced here — a store build never
 // takes the override (its runtime is always its own version), and a bundle is never published to a runtime NEWER
@@ -31,6 +33,11 @@ const BRAND_GOLD = '#C9A227';
 // Firebase config for Android push (FCM): path from an EAS file variable on builds; locally, the same
 // variable in app/.env pointing at the git-ignored google-services.json.
 const GOOGLE_SERVICES = process.env.GOOGLE_SERVICES_JSON;
+// M365-15: the gold app icon on Android (owner decision, off in 2.0.0). Turning it on moves the launcher entry onto
+// <activity-alias> components, which some launchers answer by dropping the home-screen icon of members who upgrade.
+// Switch on only after an upgrade test from the live store build, together with ANDROID_GOLD_ICON_FROM in
+// src/lib/nativeShell.ts (set to the version of that build). iOS's gold icon does not depend on this.
+const ANDROID_GOLD_ICON = false;
 // Public value: the test API. Production gets its URL from EXPO_PUBLIC_API_URL only.
 const TEST_API_URL = 'https://api-test.vibesholdingsa.com';
 // M241: a bundle whose environment and API disagree is never built or published (a test bundle reached the
@@ -80,7 +87,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: APP_ID,
     supportsTablet: false,
     // M312: Universal Links — https://api.vibesholdingsa.com/go/… opens the app on that screen (native: 1.3.8+).
-    associatedDomains: [`applinks:${LINK_HOST}`],
+    // M365-2 (native: 2.0.0): `webcredentials` lets the phone's keychain hold a passkey for that same host (the
+    // server's apple-app-site-association lists both bundle ids under `webcredentials`).
+    associatedDomains: [`applinks:${LINK_HOST}`, `webcredentials:${LINK_HOST}`],
     // M46: «Sign in with Apple» — required by Apple once any social sign-in exists.
     usesAppleSignIn: true,
     infoPlist: {
@@ -209,6 +218,35 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     './plugins/withAndroidPortraitOptional',
     // Privacy: no picture of the last screen in Android's recent-apps list (Android 13+). Native: the 1.5.0 build.
     './plugins/withAndroidRecentsCover',
+    // M365-15: Android's side of the gold icon (ANDROID_GOLD_ICON): off = no alias, MainActivity stays the launcher as in
+    // 1.5.0; on = the aliases keep only their launcher entry (links stay on MainActivity). Listed BEFORE
+    // expo-alternate-app-icons on purpose: a later-listed plugin's manifest mod runs first, and this one must see its aliases.
+    ['./plugins/withAndroidIconAliasLauncherOnly', { aliases: ANDROID_GOLD_ICON }],
+    // M365-15 (native: 2.0.0): the gold app icon an annual member may choose in «حسابي» (lib/nativeShell.ts). iOS: an
+    // alternate icon in the asset catalog; Android (when switched on): a disabled <activity-alias> «MainActivityGold».
+    [
+      'expo-alternate-app-icons',
+      [
+        {
+          name: 'Gold',
+          ios: './assets/images/icon-gold.png',
+          ...(ANDROID_GOLD_ICON ? { android: { foregroundImage: './assets/images/adaptive-icon-gold.png', backgroundColor: '#D9A83C' } } : {}),
+        },
+      ],
+    ],
+    // M365-5 (native: 2.0.0): long-press quick actions on the app icon (published at run time by lib/nativeShell.ts;
+    // iOS draws SF Symbols, Android these gold-on-black glyphs from scripts/native-icons.mjs). Not the package's own
+    // plugin entry: see plugins/withQuickActionIcons.js (its option check breaks on this project's ajv).
+    [
+      './plugins/withQuickActionIcons',
+      {
+        icons: {
+          qa_projects: { foregroundImage: './assets/images/quick-actions/qa_projects.png', backgroundColor: BRAND_BLACK },
+          qa_advisor: { foregroundImage: './assets/images/quick-actions/qa_advisor.png', backgroundColor: BRAND_BLACK },
+          qa_card: { foregroundImage: './assets/images/quick-actions/qa_card.png', backgroundColor: BRAND_BLACK },
+        },
+      },
+    ],
     [
       'expo-tracking-transparency',
       { userTrackingPermission: 'This permission lets us learn which ad introduced you to Investors Club and improve our ads. We never sell your data or share it beyond this purpose.' },

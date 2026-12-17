@@ -88,7 +88,7 @@ type MemberRow = {
 };
 type State = { lastDay: string | null; members: Record<string, MemberRow> };
 
-export type RenewalNotice = { id: string; kind: ReminderKind; title: string; body: string; screen: string; at: string };
+export type RenewalNotice = { id: string; kind: ReminderKind | /** M365-4: the HQ booking reminder's trace (hq/reminders.ts). */ 'hq_visit'; title: string; body: string; screen: string; at: string };
 export type RenewalOverview = { recap: boolean; /** M305: «عامك مع النادي» is offered (a running membership that is a few months old). */ year: boolean; daysLeft: number | null; endDate: string | null; notices: RenewalNotice[] };
 export type RecapLineKey = 'meetups' | 'hqVisits' | 'hqHours' | 'partnerships' | 'projects' | 'services' | 'days';
 export type Recap = {
@@ -137,6 +137,8 @@ type Deps = {
   enabled: () => boolean;
   /** M305: the day each of this member's directory introductions was accepted (M295); absent = that line is not told. */
   introductions?: (me: Me) => Promise<string[]>;
+  /** M365-4: the HQ booking reminders that still stand for this member (hq/reminders.ts), shown first; absent = none. */
+  hqNotices?: (contactId: number, lang: AppLang, now: number) => Promise<RenewalNotice[]>;
 };
 
 /** Store events that leave an automatic renewal running; a later cancellation or expiry ends it. */
@@ -401,6 +403,11 @@ export class RenewalService {
     return { kinds, hours };
   }
 
+  /** M365-4: a failing reminder store never takes the membership page down with it. */
+  private async hqNotices(contactId: number, lang: AppLang, now: number): Promise<RenewalNotice[]> {
+    return this.deps.hqNotices ? this.deps.hqNotices(contactId, lang, now).catch(() => []) : [];
+  }
+
   /** The membership page and the inbox: is the recap offered now, and the notices that still stand. */
   async overview(me: Me, lang: AppLang, now = Date.now(), startOf?: () => Promise<string | null>): Promise<RenewalOverview> {
     const membership = me.membership;
@@ -431,7 +438,7 @@ export class RenewalService {
     let since = active ? (row?.since ?? null) : null;
     if (active && row?.since === undefined && startOf) since = await startOf().catch(() => null);
     const year = Boolean(since) && dayGap(since as string, today) >= YEAR_MIN_DAYS;
-    return { recap: active && left !== null && left > 0 && left <= RECAP_WINDOW_DAYS, year, daysLeft: active ? left : null, endDate: dated ? end : null, notices: notices.slice(0, 2) };
+    return { recap: active && left !== null && left > 0 && left <= RECAP_WINDOW_DAYS, year, daysLeft: active ? left : null, endDate: dated ? end : null, notices: [...(await this.hqNotices(me.id, lang, now)), ...notices.slice(0, 2)] };
   }
 
   /** What the timeline and the Projects Bank hold for this member since `since` (null = everything): the recap's and the year's one counting. */

@@ -12,7 +12,7 @@ import type { IoniconName } from '@/lib/icons';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, spacing, typography } from '@/theme/tokens';
 
-const ICONS: Record<RenewalNotice['kind'], IoniconName> = { hours: 'time-outline', renew14: 'ribbon-outline', renew3: 'ribbon-outline', ended: 'ribbon-outline', anniversary: 'sparkles-outline' };
+const ICONS: Record<RenewalNotice['kind'], IoniconName> = { hours: 'time-outline', renew14: 'ribbon-outline', renew3: 'ribbon-outline', ended: 'ribbon-outline', anniversary: 'sparkles-outline', hq_visit: 'calendar-outline' };
 
 /**
  * M299: the trace a membership reminder leaves in the inbox — the notification's own words, for as long as it still

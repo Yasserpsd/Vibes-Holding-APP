@@ -14,6 +14,7 @@ import { FormField } from '@/components/FormField';
 import { GlassCard, GoldHairline } from '@/components/lux';
 import { entranceDelay, FadeInView } from '@/components/motion';
 import { Notice } from '@/components/Notice';
+import { PasskeyCard } from '@/components/PasskeyCard';
 import { Screen } from '@/components/Screen';
 import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
@@ -128,6 +129,13 @@ export default function SecurityScreen() {
           {lockState === 'ready' ? <Text style={styles.lockHint}>{t('security.lockHint')}</Text> : null}
         </GlassCard>
       </FadeInView>
+
+      {/* M365-2: sign-in with the face or the fingerprint — only where the server offers passkeys. */}
+      {config?.passkey ? (
+        <FadeInView delay={entranceDelay(1)}>
+          <PasskeyCard accountId={me.id} />
+        </FadeInView>
+      ) : null}
 
       {/* M198: the password form in the club's form identity (M195) — the only place it changes now. */}
       <FadeInView delay={entranceDelay(1)}>

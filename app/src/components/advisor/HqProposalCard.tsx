@@ -7,6 +7,7 @@ import { Chip } from '@/components/Chip';
 import { GlassCard } from '@/components/lux';
 import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
+import { formatHijriDate } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
@@ -73,6 +74,8 @@ export function HqProposalCard({ action, busy, onPick, onConfirm }: Props) {
               <Chip key={day.date} label={day.label} selected={day.date === proposal.date} onPress={() => pick({ date: day.date })} />
             ))}
           </View>
+          {/* M365-13: the Hijri date of the chosen day, before he confirms. */}
+          {proposal.date ? <Text style={styles.foot}>{formatHijriDate(proposal.date)}</Text> : null}
         </>
       ) : null}
 

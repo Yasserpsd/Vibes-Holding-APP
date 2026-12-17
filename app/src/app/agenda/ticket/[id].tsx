@@ -12,7 +12,8 @@ import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatArabicDate, formatEventDays, weekdayOf } from '@/lib/format';
+import { AgendaCalendarButton } from '@/components/AgendaCalendarButton';
+import { formatArabicDate, formatEventDays, formatHijriDate, weekdayOf } from '@/lib/format';
 import { lazyTokens, themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
@@ -73,7 +74,7 @@ export default function AgendaTicketScreen() {
             <Text style={styles.label}>{t('ticket.event')}</Text>
             <Text style={styles.name}>{ticket.event.title}</Text>
             <View style={styles.grid}>
-              <Cell label={t('ticket.day')} value={ticket.event.dates.length > 1 ? formatEventDays(ticket.event.dates, ticket.event.date) : `${weekday} ${formatArabicDate(ticket.event.date)}`} />
+              <Cell label={t('ticket.day')} value={ticket.event.dates.length > 1 ? formatEventDays(ticket.event.dates, ticket.event.date) : `${weekday} ${formatArabicDate(ticket.event.date)}`} sub={formatHijriDate(ticket.event.date, ticket.event.dates)} />
               {ticket.event.time ? <Cell label={t('ticket.time')} value={ticket.event.endTime ? t('hqPass.timeRange', { from: ticket.event.time, to: ticket.event.endTime }) : ticket.event.time} /> : null}
             </View>
             <View style={styles.grid}>
@@ -106,16 +107,20 @@ export default function AgendaTicketScreen() {
       </FadeInView>
 
       <Text style={styles.hint}>{t('ticket.hint')}</Text>
+      {/* M365-12: the confirmation carries «أضف إلى التقويم» while the event is still ahead. */}
+      {ticket.state !== 'expired' ? <AgendaCalendarButton event={ticket.event} online={ticket.attendance === 'online'} /> : null}
       <AppButton label={t('common.refresh')} variant="outline" icon="refresh-outline" onPress={() => void refetch()} />
     </Screen>
   );
 }
 
-function Cell({ label, value }: { label: string; value: string }) {
+/** `sub` is the quiet second line: the Hijri date under the day (M365-13). */
+function Cell({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <View style={styles.cell}>
       <Text style={styles.label}>{label}</Text>
       <Text style={styles.value}>{value}</Text>
+      {sub ? <Text style={styles.label}>{sub}</Text> : null}
     </View>
   );
 }

@@ -31,6 +31,7 @@ import { env } from '@/config/env';
 import { getLang, languageChoiceOffered, t, tOptional } from '@/i18n';
 import { chooseLanguage } from '@/i18n/chooseLanguage';
 import { chooseTheme } from '@/theme/theme';
+import { appIconSupported, chooseAppIcon, goldIconAllowed } from '@/lib/nativeShell';
 import { chevronForward, textStart } from '@/i18n/direction';
 import { sized } from '@/lib/imageUrl';
 import { markSeen } from '@/lib/seen';
@@ -203,6 +204,8 @@ export default function AccountScreen() {
           <MenuRow icon="receipt-outline" label={t('account.menu.payments')} onPress={() => router.push('/payments')} />
           {/* M138: every operation the member started, with its status. */}
           <MenuRow icon="list-outline" label={t('account.menu.requests')} onPress={() => router.push('/requests' as Href)} />
+          {/* M365-17 «ملفاتي»: his documents, kept once and attached to any form in one tap. */}
+          <MenuRow icon="folder-open-outline" label={t('files.title')} onPress={() => router.push('/files' as Href)} />
           <MenuRow icon="gift-outline" label={t('account.menu.invite')} onPress={() => router.push('/invite' as Href)} />
           {/* M184: join (or run) the affiliate program — the screen itself walks the states. */}
           <MenuRow icon="megaphone-outline" label={t('account.menu.affiliate')} onPress={() => router.push('/affiliate' as Href)} />
@@ -236,9 +239,13 @@ export default function AccountScreen() {
         <MenuGroup title={t('account.group.preferences')} icon="options-outline">
           {/* M297: which kinds of notification reach this account — one screen, a switch per kind. */}
           <MenuRow icon="notifications-outline" label={t('account.menu.notifications')} onPress={() => router.push('/notification-settings' as Href)} />
+          {/* M365-19 «أوقات تواجدي»: when he is usually free — his alone, used to mark suitable meeting times. */}
+          <MenuRow icon="time-outline" label={t('account.availability.title')} onPress={() => router.push('/availability' as Href)} />
           {languageChoiceOffered(me?.isAdmin === true) ? <MenuRow icon="language-outline" label={t('account.menu.language')} onPress={chooseLanguage} /> : null}
           {/* M196: light or dark, the member's call. */}
           <MenuRow icon="contrast-outline" label={t('account.menu.theme')} onPress={chooseTheme} />
+          {/* M365-15: the gold app icon — annual (VIP) members only, on a binary that can change its icon (2.0.0+). */}
+          {goldIconAllowed(status, me) && appIconSupported() ? <MenuRow icon="diamond-outline" label={t('appIcon.menu')} onPress={chooseAppIcon} /> : null}
           {me?.isAdmin ? <MenuRow icon="key-outline" label={t('account.menu.hqAdmin')} onPress={() => router.push('/hq/admin')} /> : null}
           <MenuRow icon="log-out-outline" label={t('account.menu.signOut')} onPress={confirmSignOut} />
         </MenuGroup>

@@ -19,7 +19,7 @@ import { StateView } from '@/components/StateView';
 import { StructuredText } from '@/components/StructuredText';
 import { t } from '@/i18n';
 import { markParagraphs, textStart } from '@/i18n/direction';
-import { formatEventDate, formatRelativeTime } from '@/lib/format';
+import { formatEventDate, formatHijriDate, formatRelativeTime } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { markPostRead } from '@/lib/readPosts';
@@ -250,6 +250,8 @@ function EventCard({ event }: { event: PostEvent }) {
         <View style={styles.eventTexts}>
           <Text style={styles.eventLabel}>{t('posts.when')}</Text>
           <Text style={styles.eventValue}>{formatEventDate(event.date)}</Text>
+          {/* M365-13 */}
+          <Text style={styles.eventLabel}>{formatHijriDate(event.date)}</Text>
         </View>
       </View>
       {event.place ? (

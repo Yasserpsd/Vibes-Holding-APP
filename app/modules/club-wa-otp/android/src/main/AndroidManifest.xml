@@ -1,0 +1,40 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- M365-1: lets the app see whether WhatsApp / WhatsApp Business is installed (Android 11+ package visibility). -->
+  <queries>
+    <package android:name="com.whatsapp" />
+    <package android:name="com.whatsapp.w4b" />
+  </queries>
+  <application>
+    <!-- One-tap: WhatsApp starts this when the member taps «Autofill» in the code message. It shows nothing. -->
+    <activity
+      android:name="expo.modules.clubwaotp.WaOtpActivity"
+      android:enabled="true"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:launchMode="standard"
+      android:noHistory="true"
+      android:theme="@android:style/Theme.NoDisplay">
+      <intent-filter>
+        <action android:name="com.whatsapp.otp.OTP_RETRIEVED" />
+      </intent-filter>
+    </activity>
+    <!-- Zero-tap: WhatsApp broadcasts the code as soon as the message arrives. -->
+    <receiver
+      android:name="expo.modules.clubwaotp.WaOtpReceiver"
+      android:enabled="true"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="com.whatsapp.otp.OTP_RETRIEVED" />
+      </intent-filter>
+    </receiver>
+    <!-- Meta's debug signals (why a message fell back to «copy code»); they go to logcat only. -->
+    <receiver
+      android:name="expo.modules.clubwaotp.WaOtpErrorReceiver"
+      android:enabled="true"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="com.whatsapp.otp.OTP_ERROR" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

@@ -43,9 +43,18 @@ export function assetLinks(extra = process.env.APP_LINK_ANDROID_EXTRA ?? ''): un
     byPackage.set(name, [...(byPackage.get(name) ?? []), print.toUpperCase()]);
   }
   return [...byPackage].map(([name, prints]) => ({
-    relation: ['delegate_permission/common.handle_all_urls'],
+    // M365-2: `get_login_creds` lets the app use the passkeys saved for this host (Android Credential Manager).
+    relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
     target: { namespace: 'android_app', package_name: name, sha256_cert_fingerprints: prints },
   }));
+}
+
+/**
+ * M365-2: every fingerprint that may sign an installed copy of the app (the store keys above, plus the test
+ * server's extras). A passkey answer from Android names its signing key as the origin; auth/passkeys.ts accepts these.
+ */
+export function androidFingerprints(extra = process.env.APP_LINK_ANDROID_EXTRA ?? ''): string[] {
+  return (assetLinks(extra) as { target: { sha256_cert_fingerprints: string[] } }[]).flatMap((entry) => entry.target.sha256_cert_fingerprints);
 }
 
 export function appleAppSiteAssociation(): unknown {
@@ -56,6 +65,8 @@ export function appleAppSiteAssociation(): unknown {
       // `appIDs` + `components` for iOS 13+, `appID` + `paths` for the older reader.
       details: appIDs.map((appID) => ({ appID, appIDs: [appID], paths: ['/go', '/go/*'], components: [{ '/': '/go' }, { '/': '/go/*' }] })),
     },
+    // M365-2: the apps that may create and use passkeys for this host (`webcredentials:<host>` in the app's entitlements).
+    webcredentials: { apps: appIDs },
   };
 }
 

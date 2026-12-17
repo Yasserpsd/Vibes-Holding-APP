@@ -3,9 +3,11 @@ import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
+import { filesApi, type LibraryFile } from '@/api/files';
 import { UploadCancelledError, uploadFormFile } from '@/api/forms';
 import { AppButton } from '@/components/AppButton';
 import { RequiredMark } from '@/components/form/FormParts';
+import { MyFilesSheet } from '@/components/MyFilesSheet';
 import { Notice } from '@/components/Notice';
 import { usePaper } from '@/components/paper';
 import { t, tOptional } from '@/i18n';
@@ -54,6 +56,8 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
   // M241: how much of the file has gone up (0 to 1); stays 0 on a binary that reports no progress.
   const [progress, setProgress] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
+  // M365-17: «اختر من ملفاتي» — the member's own documents in a sheet beside the normal picker.
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   // M241: the upload in flight. Cancelling (or leaving the form) aborts it; a late answer of a cancelled run is ignored.
   const run = useRef<AbortController | null>(null);
@@ -117,6 +121,28 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
     }
   };
 
+  // M365-17: one tap attaches a library document — the server answers the form's own copy, like a fresh upload.
+  const attachFromLibrary = async (file: LibraryFile) => {
+    setLibraryOpen(false);
+    if (busy) return;
+    setProblem(null);
+    setProgress(0);
+    setBusy(true);
+    onBusy(true);
+    try {
+      const attached = await filesApi.attach(file.id, formKey);
+      setName(attached.name);
+      onChange(attached.url);
+    } catch (cause) {
+      setProblem(cause instanceof Error && 'code' in cause && cause.message ? cause.message : t('form.file.failed'));
+    } finally {
+      setBusy(false);
+      onBusy(false);
+    }
+  };
+  const libraryButton = <AppButton label={t('files.pickFromMine')} variant="outline" icon="folder-open-outline" onPress={() => setLibraryOpen(true)} />;
+  const librarySheet = <MyFilesSheet open={libraryOpen} onClose={() => setLibraryOpen(false)} onPick={(file) => void attachFromLibrary(file)} />;
+
   const cancel = () => {
     const controller = run.current;
     if (!controller) return;
@@ -139,7 +165,20 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
           {label}
           {required ? <RequiredMark /> : null}
         </Text>
-        <Notice tone="info" text={t(signedIn ? 'form.file.unavailable' : 'form.file.signIn')} />
+        {/* M365-17: a binary without the document picker still attaches what the member keeps in «ملفاتي». */}
+        {signedIn && value ? (
+          <View style={[styles.chosen, paper && styles.paperChosen]}>
+            <Ionicons name="document-attach-outline" size={22} color={paper ? colors.paperGold : colors.gold} />
+            <Text style={[styles.fileName, paper && styles.paperFileName]} numberOfLines={1}>
+              {name || t('deck.title')}
+            </Text>
+          </View>
+        ) : null}
+        {signedIn && busy ? <ActivityIndicator color={paper ? colors.paperGold : colors.gold} /> : null}
+        {signedIn && !busy ? libraryButton : null}
+        {!signedIn || !value ? <Notice tone="info" text={t(signedIn ? 'form.file.unavailable' : 'form.file.signIn')} /> : null}
+        {problem ? <Notice tone="warning" text={problem} /> : null}
+        {signedIn ? librarySheet : null}
       </View>
     );
   }
@@ -176,6 +215,7 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
       ) : (
         <View style={styles.actions}>
           <AppButton label={value ? t('form.file.replace') : t('form.file.pick')} variant="outline" icon="attach" onPress={() => void pick()} />
+          {libraryButton}
           {value ? (
             <AppButton
               label={t('form.file.remove')}
@@ -190,6 +230,7 @@ export function FormFileField({ formKey, label, required = false, signedIn, valu
         </View>
       )}
       {problem ? <Notice tone="warning" text={problem} /> : null}
+      {librarySheet}
     </View>
   );
 }

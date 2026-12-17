@@ -59,6 +59,12 @@ import type { KV } from '../store.js';
 export const DIRECTORY_KEY = 'directory:state';
 /** How many contact requests one member may send in a Riyadh day. */
 export const DIRECTORY_DAILY_REQUESTS = 5;
+/**
+ * M365-3: the notification category of a contact request that reached its member — the app (2.0.0 and later) hangs
+ * «قبول» / «اعتذار» on a notification that names it, and answers through the same accept / decline routes. An older
+ * build knows no such category and draws the plain notification.
+ */
+export const CONTACT_REQUEST_CATEGORY = 'contact_request';
 /** M344: how many members «أعضاء يستحقون التعارف» offers one member in a week. */
 export const DIRECTORY_SUGGESTIONS = 4;
 /** M344: the Riyadh week (it turns on Sunday) an instant falls in, named by its first day `YYYY-MM-DD`. */
@@ -325,6 +331,9 @@ export type IntroductionAcceptedMail = {
   note: string;
 };
 
+/** M365-8: the two members of an accepted request, as the meeting flow needs them. */
+export type AcceptedPair = { requestId: string; role: 'requester' | 'listed'; requesterId: number; listedId: number; requesterName: string; listedName: string };
+
 type Pusher = { sendTo(contactId: number, messageOf: (lang: AppLang) => PushMessage): Promise<unknown> };
 /** M295b: what the management is mailed when a request is SENT — the two members and the note, no contact detail. */
 export type IntroductionRequestedMail = {
@@ -525,6 +534,8 @@ export class DirectoryService {
   private readonly dailyLimit: number;
   /** M314: accounts deleted since this process started — the registry's cached minutes must not list them again. */
   private readonly gone = new Set<number>();
+  /** M365-8: who is told when an account is deleted (`onForgotten`). */
+  private readonly forgotten: ((contactId: number) => Promise<void> | void)[] = [];
 
   constructor(private readonly deps: DirectoryDeps) {
     this.dailyLimit = deps.dailyLimit ?? DIRECTORY_DAILY_REQUESTS;
@@ -1037,8 +1048,9 @@ export class DirectoryService {
     if (outcome.approved) {
       this.tell(outcome.toId, (lang) =>
         lang === 'en'
-          ? { title: 'A new contact request', body: `${outcome.name} would like to connect with you. Open the request to accept or decline.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' }
-          : { title: 'طلب تواصل جديد', body: `يرغب ${outcome.name} في التواصل معك. افتح الطلب للقبول أو الاعتذار.`, data: { type: 'directory', screen: '/directory/requests' }, kind: 'introductions' },
+          ? // M365-3: the answer may now be given from the notification itself, so its text says what an acceptance passes (M295b) and what the contact is for (M352) — the two things the in-app dialog says before «قبول».
+            { title: 'A new contact request', body: `${outcome.name} would like to connect with you. Accepting gives each of you the other's WhatsApp number, for business purposes only.`, data: { type: 'directory', screen: '/directory/requests', requestId: id }, kind: 'introductions', categoryId: CONTACT_REQUEST_CATEGORY }
+          : { title: 'طلب تواصل جديد', body: `يرغب ${outcome.name} في التواصل معك. القبول يتيح لكلٍّ منكما رقم واتساب الآخر، والتواصل لأغراض الأعمال فقط.`, data: { type: 'directory', screen: '/directory/requests', requestId: id }, kind: 'introductions', categoryId: CONTACT_REQUEST_CATEGORY },
       );
     }
     return true;
@@ -1155,6 +1167,24 @@ export class DirectoryService {
     return true;
   }
 
+  /**
+   * M365-8 «اقترح موعد»: who the two members of an ACCEPTED request are, for the meeting flow (meet/service.ts) — null
+   * for a request that is not accepted, does not exist, or is not this account's. Names only; no contact detail
+   * leaves through here.
+   */
+  async acceptedPair(contactId: number, requestId: string): Promise<AcceptedPair | null> {
+    const state = await this.load();
+    const request = state.requests.find((entry) => entry.id === requestId && entry.state === 'accepted' && (entry.fromId === contactId || entry.toId === contactId));
+    if (!request) return null;
+    const requester = request.fromId === contactId;
+    return { requestId: request.id, role: requester ? 'requester' : 'listed', requesterId: request.fromId, listedId: request.toId, requesterName: request.fromName, listedName: request.toName };
+  }
+
+  /** M365-8: told when an account is deleted, after its card and requests left (the meetings and the availability windows leave with them). */
+  onForgotten(listener: (contactId: number) => Promise<void> | void): void {
+    this.forgotten.push(listener);
+  }
+
   /** M322: how many contact requests still wait for the team's own decision (the dashboard's counter; no registry call). */
   async waitingReviews(): Promise<number> {
     const state = await this.load();
@@ -1257,5 +1287,7 @@ export class DirectoryService {
       state.hidden = state.hidden.filter((entry) => entry.contactId !== contactId);
       state.requests = state.requests.filter((entry) => entry.fromId !== contactId && entry.toId !== contactId);
     });
+    // M365-8: what hangs on his requests elsewhere goes too; a listener that fails must not stop the deletion.
+    for (const listener of this.forgotten) await Promise.resolve(listener(contactId)).catch((error: unknown) => this.deps.log?.error({ err: error }, 'directory: a forget listener failed'));
   }
 }

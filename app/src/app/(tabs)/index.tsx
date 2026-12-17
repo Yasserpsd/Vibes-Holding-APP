@@ -6,7 +6,7 @@ import { Image, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAgenda } from '@/api/agenda';
 import { displayProfile } from '@/api/auth';
-import { useHomeContent, useMeetupsContent, useServices, type HomeContent, type HomePortal, type HomeCta, type HomeSectionKey, type PortalKey, type Service } from '@/api/content';
+import { useHomeContent, useMeetupsContent, useServices, type HomeContent, type HomeFilmDoor, type HomePortal, type HomeCta, type HomeSectionKey, type PortalKey, type Service } from '@/api/content';
 import { useHq } from '@/api/hq';
 import { launchStart, useAppImages, usePhotoSetOrStandin } from '@/api/images';
 import { usePartners, type Partner } from '@/api/partners';
@@ -21,13 +21,13 @@ import { AffiliateHomeCard } from '@/components/AffiliateHomeCard';
 import { AgendaBlock as AgendaBlockPlain } from '@/components/AgendaBlock';
 import { MeetupsBlock as MeetupsBlockPlain } from '@/components/MeetupsBlock';
 import { ClubTourStrip as ClubTourStripPlain } from '@/components/ClubTourStrip';
-import { WorkshopAdPopup } from '@/components/WorkshopAd';
 import { GlassCard, GoldGradient, GoldHairline } from '@/components/lux';
 import { FeaturedProgramCard } from '@/components/FeaturedProgramCard';
 import { HomeDoorTiles as HomeDoorTilesPlain } from '@/components/HomeDoorTiles';
+import { defaultFilmDoors, HomeFilmDoors } from '@/components/HomeFilmDoors';
 import { HomeSearchButton } from '@/components/HomeSearchButton';
 import { HomeTopVideo } from '@/components/HomeTopVideo';
-import { MembershipBenefitsBlock as MembershipBenefitsBlockPlain } from '@/components/MembershipBenefitsBlock';
+import { MembershipBenefitsBlock as MembershipBenefitsBlockPlain, MembershipBenefitsRow } from '@/components/MembershipBenefitsBlock';
 import { MembershipHomeCard } from '@/components/MembershipGate';
 import { entranceDelay, FadeInView, Floating, PressScale, Skeleton, SkeletonBlock, SkeletonFrame } from '@/components/motion';
 import { PeopleBlock as PeopleBlockPlain } from '@/components/PeopleBlock';
@@ -238,9 +238,27 @@ export default function HomeScreen() {
   // Owner (2026-11-22: «اول حاجه تظهر بشكل مميز جدا شركاء النجاح ده اهم برنامج عندي… للمحايدين و رواد الأعمال فقط
   // لكن المستثمر… يفضل زي ما هو»): the flagship programme leads the services as its own gold card for the neutral and
   // the entrepreneur, and leaves their tiles so it is not said twice. The investor and the guest keep their grid.
+  // M365-20: the doors right under the persona film — the server's list, or the app's own on an older server.
+  // A guest has no persona film and keeps his home as it was.
+  const filmDoors: HomeFilmDoor[] = signedIn ? (variant?.filmDoors ?? defaultFilmDoors(personaKey)) : [];
+  // Owner (2026-12-17: «ميظهرش مرتين ابدا، طالما ظهر فوق خلاص نشيله من تحت»): a programme that has a door under the film
+  // is never said again lower on the home — neither as the services' gold card nor as a tile, for every persona.
+  const doorKeys = new Set<string>(filmDoors.map((door) => door.key));
   const flagship = personaKey === 'neutral' || personaKey === 'entrepreneur' ? (allServices.find((service) => service.key === FLAGSHIP_SERVICE) ?? null) : null;
-  const fullGrid = orderedServices.filter((service) => !(flagship && service.key === FLAGSHIP_SERVICE) && !(personaKey === 'entrepreneur' && service.key === 'app-publish'));
-  const shownFirst = personaKey === 'entrepreneur' ? 2 : 4;
+  const fullGrid = orderedServices.filter((service) => !(flagship && service.key === FLAGSHIP_SERVICE) && !(personaKey === 'entrepreneur' && service.key === 'app-publish') && !doorKeys.has(service.key));
+  // M365-20 (owner, 2026-12-17): the entrepreneur's two gold doors moved up under his film and are not repeated in
+  // the services block, so his grid shows the same four tiles up front as everyone's.
+  const shownFirst = 4;
+  const renderGoldDoor = (door: HomeFilmDoor): ReactElement | null => {
+    const go = () => pushRoute(door.route);
+    if (door.key === 'app-publish') return <AppPublishDoor key="appPublish" onPress={go} />;
+    if (door.key !== 'success-partners') return null;
+    // Keyed apart: the services list can land after the first draw; the stand-in is replaced, never morphed.
+    return flagship ? <FeaturedProgramCard key="flagship" service={flagship} onPress={go} /> : <GoldDoorCard key="plus" icon="add" title={t('home.partnersPlus')} hint={t('home.partnersPlusHint')} onPress={go} />;
+  };
+  // M365-21 (owner, 2026-12-17): the benefits — a slim row near the top and the full block at the bottom — are for
+  // a non-member only (a guest, or an account without an active membership); an active member sees neither.
+  const nonMember = status === 'guest' || (signedIn && !!me && me.membership.status !== 'active');
 
   const sections: Partial<Record<HomeSectionKey, () => ReactElement | null>> = {
     famous: () => <PeopleBlock key="famous" block={content.famous} />,
@@ -339,22 +357,12 @@ export default function HomeScreen() {
           cta={ctaOf('services')?.label ?? content.services.cta}
           onPress={() => pushRoute(ctaOf('services')?.route ?? '/services')}
         />
-        {flagship && personaKey !== 'entrepreneur' ? (
+        {flagship && !doorKeys.has(FLAGSHIP_SERVICE) ? (
           <View style={styles.list}>
             <FeaturedProgramCard service={flagship} onPress={() => pushRoute(`/service/${FLAGSHIP_SERVICE}`)} />
           </View>
         ) : null}
-        {personaKey === 'entrepreneur' ? (
-          <View style={styles.list}>
-            {flagship ? (
-              <FeaturedProgramCard service={flagship} onPress={() => pushRoute(`/service/${FLAGSHIP_SERVICE}`)} />
-            ) : (
-              <GoldDoorCard icon="add" title={t('home.partnersPlus')} hint={t('home.partnersPlusHint')} onPress={() => pushRoute('/service/success-partners')} />
-            )}
-            {/* M102 (owner): the second door, gold exactly like the first — publish his app, no fees. */}
-            <AppPublishDoor onPress={() => pushRoute('/service/app-publish')} />
-          </View>
-        ) : null}
+        {/* M365-20: a door shown under the film (HomeFilmDoors) is not repeated here — the gold card above and the tiles below skip it. */}
         <ServicesGrid services={fullGrid} shownFirst={shownFirst} onOpen={(key) => router.push({ pathname: '/service/[key]', params: { key } })} />
       </FadeInView>
     ),
@@ -401,8 +409,8 @@ export default function HomeScreen() {
 
   return (
     <Screen aboveTabBar backdrop={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.gold} colors={[colors.gold]} progressBackgroundColor={colors.surfaceElevated} />}>
-      {/* M177 (owner): the next workshop, once a day, in the day's AI-written words — the first thing every open shows. */}
-      <WorkshopAdPopup />
+      {/* Owner (2026-12-17, on a screenshot of it: «لأ ألغي دي» — «نافذة الإعلان نفسها»): the workshop ad popup no longer
+          rises over the home. The event stays in the agenda with its booking, calendar button and Hijri date. */}
       {/* The hero leads for everyone; after it the blocks follow the persona's order (M74). */}
       <View style={styles.hero}>
         {/* M302: the search icon sits INSIDE the hero's corner, level with the emblem — nothing is added above the hero. */}
@@ -447,6 +455,10 @@ export default function HomeScreen() {
           opens on it as well; only a subscribed member keeps the banners. */}
       {topVideo ? <HomeTopVideo url={topVideo} /> : status === 'guest' || (signedIn && me && me.membership.status !== 'active') ? null : <HomeSlides />}
 
+      {/* M365-20 (owner, 2026-12-17): right under the persona film — the entrepreneur's gold doors, the neutral's two
+          picture tiles, the investor's one «بنك المشاريع» picture. Keyed by persona: a new account mounts fresh. */}
+      <HomeFilmDoors key={`filmDoors-${personaKey}`} doors={filmDoors} renderGold={renderGoldDoor} />
+
       {/* M262 (owner): the member's next HQ booking, with its entry pass — only when one is ahead. */}
       <NextVisitCard />
 
@@ -466,8 +478,10 @@ export default function HomeScreen() {
       {/* M120 (owner's TestFlight feedback): the subscribe door, high on every non-member's home. */}
       <MembershipHomeCard photo={!topVideo} />
 
-      {/* M261 (owner): the membership's benefits, out in the open — a card per group, the page one tap away. */}
-      <MembershipBenefitsBlock />
+      {/* M261 (owner): the membership's benefits, out in the open — a card per group, the page one tap away.
+          M365-21 (owner, 2026-12-17: «مزايا العضوية» stops blocking the top): here only one slim row for a non-member;
+          the full block moved to the bottom, before the HQ / about links. */}
+      {nonMember ? <MembershipBenefitsRow key="benefitsRow" /> : null}
 
       {/* M291 + M295, redrawn by M308 (owner, 2026-11-30): two picture tiles side by side — «لقاء مع المؤسس» and
           «دليل الأعضاء». M329 (owner, 2026-12-03): both for every visitor; without the annual membership the
@@ -481,6 +495,9 @@ export default function HomeScreen() {
 
       {/* M74's «هل حددت وجهتك؟» card left the neutral's home (owner, 2026-10-21); persona change
           stays reachable from the «تغيير التوجه» row in حسابي. */}
+
+      {/* M365-21: the full benefits block, at the bottom of a non-member's home. */}
+      {nonMember ? <MembershipBenefitsBlock key="benefitsBlock" /> : null}
 
       <FadeInView delay={400}>
         <View style={styles.footerLinks}>

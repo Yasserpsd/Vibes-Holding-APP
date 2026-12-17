@@ -27,10 +27,12 @@ import { AppLockGate } from '@/components/AppLockGate';
 import { AdminPopup } from '@/components/AdminPopup';
 import { CrashScreen } from '@/components/CrashScreen';
 import { GentlePopups } from '@/components/GentlePopups';
+import { FirstOpenTour } from '@/components/FirstOpenTour';
 import { IntroVideoPopup } from '@/components/IntroVideo';
 import { LaunchCover } from '@/components/LaunchCover';
 import { WhatsappVerifyHost } from '@/components/WhatsappVerify';
 import { WhatsappGateHost } from '@/components/WhatsappGateHost';
+import { PasskeyOfferHost } from '@/components/PasskeyOffer';
 import { RateUsPrompt } from '@/components/RateUsPrompt';
 import { RetiredBuildGate } from '@/components/RetiredBuildGate';
 import { MembershipGateHost } from '@/components/MembershipGate';
@@ -44,6 +46,7 @@ import { SyncPoller } from '@/components/SyncPoller';
 import { UpdateGate } from '@/components/UpdateGate';
 import { VisitorPush } from '@/components/VisitorPush';
 import { DeepLinkResume } from '@/components/DeepLinkResume';
+import { NativeShell } from '@/components/NativeShell';
 import { ReferralClaim } from '@/components/ReferralClaim';
 import { initI18n, t } from '@/i18n';
 import { isRTL, syncDirection } from '@/i18n/direction';
@@ -283,6 +286,7 @@ export default function RootLayout() {
                 <Stack.Screen name="markets" options={{ ...detailHeader(), title: t('nav.markets') }} />
                 <Stack.Screen name="portal/entrepreneurs" options={{ ...detailHeader(), title: t('nav.entrepreneurs') }} />
                 <Stack.Screen name="services/index" options={{ ...detailHeader(), title: t('nav.services') }} />
+                <Stack.Screen name="contracts" options={{ ...detailHeader(), title: t('nav.contracts') }} />
                 <Stack.Screen name="service/[key]" options={{ ...detailHeader(), title: t('nav.service') }} />
                 <Stack.Screen name="form/[key]" options={{ ...detailHeader(), title: t('nav.form') }} />
                 <Stack.Screen name="videos/index" options={{ ...detailHeader(), title: t('nav.videos') }} />
@@ -300,11 +304,15 @@ export default function RootLayout() {
                 {/* M345 «رحلة الطلب»: the full receipt of one request (a registration form, «شخصية ومسيرة»). */}
                 <Stack.Screen name="requests/receipt" options={{ ...detailHeader(), title: t('nav.receipt') }} />
                 <Stack.Screen name="picture" options={{ ...detailHeader(), title: t('account.picture.title') }} />
+                <Stack.Screen name="files" options={{ ...detailHeader(), title: t('files.title') }} />
                 <Stack.Screen name="directory/index" options={{ ...detailHeader(), title: t('nav.directory') }} />
                 <Stack.Screen name="directory/me" options={{ ...detailHeader(), title: t('nav.directoryMe') }} />
                 <Stack.Screen name="directory/member/[id]" options={{ ...detailHeader(), title: t('nav.directoryMember') }} />
                 <Stack.Screen name="directory/card/[token]" options={{ ...detailHeader(), title: t('nav.directoryMember') }} />
                 <Stack.Screen name="directory/requests" options={{ ...detailHeader(), title: t('nav.directoryRequests') }} />
+                {/* M365-8 «اقترح موعد» + M365-19 «أوقات تواجدي». */}
+                <Stack.Screen name="directory/meet/[id]" options={{ ...detailHeader(), title: t('nav.directoryMeet') }} />
+                <Stack.Screen name="availability" options={{ ...detailHeader(), title: t('nav.availability') }} />
                 <Stack.Screen name="search" options={{ ...detailHeader(), title: t('nav.search') }} />
                 <Stack.Screen name="guide" options={{ ...detailHeader(), title: t('nav.guide') }} />
                 <Stack.Screen name="workshops" options={{ ...detailHeader(), title: t('nav.workshops') }} />
@@ -349,6 +357,8 @@ export default function RootLayout() {
           <GuestGate />
           {/* M312: a WhatsApp / shared link's screen survives the gate — opened once the visitor is in. */}
           <DeepLinkResume />
+          {/* M365-5 / M365-15: the icon's quick actions (opened through DeepLinkResume) and the gold icon's fallback. */}
+          <NativeShell />
           <ReferralClaim />
           {/* M74: the soft register invitation after the guest has browsed a while. */}
           <GuestNudge />
@@ -368,8 +378,12 @@ export default function RootLayout() {
           <WhatsappVerifyHost />
           {/* M204 (owner): a new dealing of an account with an unproven number asks for the WhatsApp code first. */}
           <WhatsappGateHost />
+          {/* M365-2: the one-time «فعّل الدخول ببصمة الوجه» offer after a sign-in — nothing where passkeys are off. */}
+          <PasskeyOfferHost />
           {/* M240: the root covers carry NO zIndex (a zIndex child switches Android to custom draw order, which
               crashed 1.3.2 in getChildDrawingOrder when a cover left). They stack by this order, lowest first. */}
+          {/* M365-10: the first-open tour — a brand-new install sees it once, over the gate; under the update cover and the lock. */}
+          <FirstOpenTour />
           {/* M195: the forced-update cover and the «restart to apply the OTA» banner. */}
           <UpdateGate />
           {/* M118d: the biometric app lock — covers everything while it waits for the face. */}

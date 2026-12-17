@@ -68,3 +68,14 @@ export function onLink(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+/**
+ * M365-11 «مشاركة مشروع»: the link a shared project travels as — `/go/project/<id>`, which `linkTarget` opens as
+ * `/project/<id>` (a phone without the app lands on its store, a link preview shows the club's page: server
+ * `projectsBank/shareLanding.ts`). The test API's host when this build talks to it, so a test link opens the test app.
+ */
+export function projectShareUrl(projectId: number, apiBaseUrl: string | undefined): string {
+  const host = /^https:\/\/([^/:]+)/i.exec(apiBaseUrl ?? '')?.[1]?.toLowerCase();
+  const base = host && LINK_HOSTS.includes(host) ? `https://${host}` : `https://${LINK_HOSTS[0]}`;
+  return `${base}/go/project/${projectId}`;
+}

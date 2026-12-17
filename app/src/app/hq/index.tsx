@@ -22,7 +22,7 @@ import { StateView } from '@/components/StateView';
 import { t } from '@/i18n';
 import { textStart } from '@/i18n/direction';
 import { addToCalendar, calendarAvailable } from '@/lib/calendar';
-import { formatArabicDate, formatNumber, formatRiyadhDateTime, weekdayName, weekdayOf } from '@/lib/format';
+import { formatArabicDate, formatHijriDate, formatNumber, formatRiyadhDateTime, weekdayName, weekdayOf } from '@/lib/format';
 import { sized } from '@/lib/imageUrl';
 import { openLink } from '@/lib/openLink';
 import { lazyTokens, themedStyles } from '@/theme/styles';
@@ -222,6 +222,7 @@ function WaitingRow({ entry, onBook, onLeave }: { entry: HqWaiting; onBook: () =
   return (
     <GlassCard golden={Boolean(held)} style={styles.visit}>
       <Text style={styles.visitDate}>{`${weekdayOf(entry.date)} ${formatArabicDate(entry.date)}`}</Text>
+      <Text style={styles.visitHijri}>{formatHijriDate(entry.date)}</Text>
       <Text style={styles.visitMeta}>{t('hqBook.slot', { from: entry.time, to: entry.endTime })}</Text>
       <Text style={styles.visitMeta}>{held ? t('hq.waitHeld', { when: formatRiyadhDateTime(held) }) : t('hq.waitPlace', { place: formatNumber(entry.place) })}</Text>
       <View style={styles.actions}>
@@ -246,6 +247,8 @@ function VisitRow({ visit, onPass, onCancel, onCalendar, onRebook }: { visit: Vi
           </Text>
         </View>
       </View>
+      {/* M365-13: the Hijri date under the Gregorian one. */}
+      <Text style={styles.visitHijri}>{formatHijriDate(visit.date)}</Text>
       <Text style={styles.visitMeta}>{t('hq.visitMeta', { from: visit.time, to: visit.endTime, purpose: visit.purpose })}</Text>
       {visit.note ? <Text style={styles.visitNote}>{visit.note}</Text> : null}
       {visit.adminNote ? <Text style={styles.visitNote}>{t('hq.adminNote', { note: visit.adminNote })}</Text> : null}
@@ -294,6 +297,7 @@ const styles = themedStyles(() => ({
   visitHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   visitDate: { ...typography.body, fontFamily: fonts.semiBold, color: colors.textPrimary, textAlign: textStart, flex: 1 },
   visitMeta: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
+  visitHijri: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
   visitNote: { ...typography.caption, color: colors.textMuted, textAlign: textStart },
   // Tinted pill: the status colour frames and inks the word instead of flooding it.
   badge: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radii.pill, borderWidth: 1, backgroundColor: colors.surfaceElevated },

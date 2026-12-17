@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { pushApi } from '@/api/push';
 import { useAuth } from '@/auth/AuthProvider';
 import { env } from '@/config/env';
+import { flushContactActions, registerContactCategory } from '@/lib/contactActions';
 import { deviceLabel, loadNotifications, obtainPushToken, targetOf } from '@/lib/notifications';
 
 /**
@@ -28,6 +29,10 @@ export function PushRegistrar() {
   useEffect(() => {
     if (status !== 'signedIn' || contactId === null) return;
     let cancelled = false;
+    // M365-3: the «قبول» / «اعتذار» buttons of a contact request's notification are registered with the system here (in
+    // the app's language), and an answer pressed while the phone was offline leaves now.
+    void registerContactCategory();
+    void flushContactActions().then((result) => (result.accepted ? queryClient.invalidateQueries({ queryKey: ['directory'] }) : undefined));
     (async () => {
       const device = await obtainPushToken();
       if (!device || cancelled) return;
@@ -41,11 +46,14 @@ export function PushRegistrar() {
     return () => {
       cancelled = true;
     };
-  }, [status, contactId]);
+  }, [status, contactId, queryClient]);
 
   useEffect(() => {
     const notifications = loadNotifications();
     if (!notifications || !ready) return;
+    // M365-3: a pressed BUTTON of a notification is not a tap on it — `lib/contactActions` answers it in the
+    // background, and no screen opens. Only the plain tap (the system's default action) routes.
+    const plainTap = (response: { actionIdentifier?: string }) => !response.actionIdentifier || response.actionIdentifier === notifications.DEFAULT_ACTION_IDENTIFIER;
     const open = (identifier: string, data: unknown) => {
       if (handled.current.has(identifier)) return;
       handled.current.add(identifier);
@@ -64,12 +72,14 @@ export function PushRegistrar() {
     notifications
       .getLastNotificationResponseAsync()
       .then((response) => {
-        if (response) open(response.notification.request.identifier, response.notification.request.content.data);
+        if (response && plainTap(response)) open(response.notification.request.identifier, response.notification.request.content.data);
       })
       .catch(() => undefined);
-    const tapped = notifications.addNotificationResponseReceivedListener((response) =>
-      open(response.notification.request.identifier, response.notification.request.content.data),
-    );
+    const tapped = notifications.addNotificationResponseReceivedListener((response) => {
+      if (plainTap(response)) open(response.notification.request.identifier, response.notification.request.content.data);
+      // A button answered a contact request while the app is open behind it: its lists read again shortly after.
+      else setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['directory'] }), 4000);
+    });
     // Arrivals while the app is open refresh the data behind them.
     const received = notifications.addNotificationReceivedListener((notification) => {
       const target = targetOf(notification.request.content.data);
@@ -79,6 +89,9 @@ export function PushRegistrar() {
       if (target.type === 'hq_visit') void queryClient.invalidateQueries({ queryKey: ['hq'] });
       if (target.type === 'post') void queryClient.invalidateQueries({ queryKey: ['posts'] });
       if (target.type === 'contact') void queryClient.invalidateQueries({ queryKey: ['contact'] });
+      // M365-8: a step of a meeting (offered, chosen, other times, cancelled), and a contact request that arrived or was accepted.
+      if (target.type === 'meeting') void queryClient.invalidateQueries({ queryKey: ['meet'] });
+      if (target.type === 'directory') void queryClient.invalidateQueries({ queryKey: ['directory'] });
       // Every affiliate message (approved, a new commission, a payout…) changes what the affiliate screens show.
       if (target.type.startsWith('affiliate')) void queryClient.invalidateQueries({ queryKey: ['affiliate'] });
     });

@@ -266,6 +266,11 @@ export class DashboardService {
   setDirectory(directory: { forgetContact(contactId: number): Promise<void> }): void {
     this.directory = directory;
   }
+  /** M365-17: more stores that forget a deleted account (the member's «ملفاتي» library). Added by app.ts. */
+  private readonly forgetters: Array<{ forgetContact(contactId: number): Promise<void> }> = [];
+  addForgetter(store: { forgetContact(contactId: number): Promise<void> }): void {
+    this.forgetters.push(store);
+  }
 
   private readonly links: PartnerProjectStore;
   /** M353: the club's bans. app.ts loads it once at start, so the first request already meets a banned account as one. */
@@ -1082,6 +1087,7 @@ export class DashboardService {
       await this.deps.deletion?.cancel(contactId);
       await this.deps.postOpens?.forgetContact(contactId);
       await this.directory?.forgetContact(contactId);
+      for (const store of this.forgetters) await store.forgetContact(contactId); // M365-17
       await this.bans.forgetContact(contactId);
       await this.freeProject(contactId);
       this.bust('hub', 'pb');

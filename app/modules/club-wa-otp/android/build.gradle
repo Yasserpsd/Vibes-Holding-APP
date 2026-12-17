@@ -1,0 +1,24 @@
+// M365-1: the Android side of the WhatsApp sign-in code that fills itself (Meta one-tap / zero-tap autofill).
+// A local Expo module: expo-modules-autolinking finds it under app/modules/ by itself (no package.json entry).
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.vcmem.investorsclub'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.clubwaotp"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Meta's own OTP Android SDK (MIT, Maven Central): the handshake to WhatsApp and the request-id check of the code
+  // that comes back. Meta retires the hand-written PendingIntent handshake on 2027-01-31 and names this SDK as the
+  // way to stay supported, so a later handshake change is a version bump here, not new code.
+  implementation 'com.whatsapp.otp:whatsapp-otp-android-sdk:1.0.0'
+}

@@ -28,6 +28,7 @@ import { Security } from './sections/Security';
 import { SignupIssues } from './sections/SignupIssues';
 import { Threads } from './sections/Threads';
 import { Content } from './sections/Content';
+import { Contracts } from './sections/Contracts'; // M365-18
 import { HomeVideos } from './sections/HomeVideos';
 import { News } from './sections/News';
 import { MembersMap } from './sections/MembersMap';
@@ -62,6 +63,8 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName }[] = [
   { key: 'projects', label: 'بنك المشاريع', icon: 'projects' },
   { key: 'ratings', label: 'تقييمات المشاريع', icon: 'ratings' },
   { key: 'partners', label: 'شركاؤنا', icon: 'partners' },
+  // M365-18: the contract templates the app's members open.
+  { key: 'contracts', label: 'نماذج العقود', icon: 'content' },
   { key: 'cards', label: 'طلبات الكروت', icon: 'cards' },
   // M295: the cards of the app's members directory (the contact requests have their own section since M315).
   { key: 'directory', label: 'دليل الأعضاء', icon: 'members' },
@@ -360,6 +363,7 @@ export function App() {
             {section === 'projects' ? <Projects /> : null}
             {section === 'ratings' ? <Ratings /> : null}
             {section === 'partners' ? <Partners /> : null}
+            {section === 'contracts' ? <Contracts /> : null}
             {section === 'cards' ? <CardRequests /> : null}
             {section === 'contacts' ? <Directory only="requests" /> : null}
             {section === 'directory' ? <Directory only="members" /> : null}

@@ -26,6 +26,12 @@ export const SENTENCES_EN: Record<string, string> = {
   // M264: «الجلسات المسجلة» (auth/routes.ts).
   'هذا هو الجهاز الحالي؛ استخدم «تسجيل الخروج» للخروج منه': 'This is the device you are using. Use "Sign out" to leave it.',
   'هذه الجلسة انتهت بالفعل': 'This session has already ended.',
+  // M365-2: sign-in with the face or the fingerprint (auth/passkeys.ts).
+  'الدخول ببصمة الوجه أو الإصبع غير متاح حاليًا، سجّل الدخول برمز واتساب': 'Sign-in with Face ID or fingerprint is not available right now. Sign in with a WhatsApp code.',
+  'انتهت مهلة التحقق، حاول مرة أخرى': 'The verification time ran out. Please try again.',
+  'تعذر تفعيل الدخول بالبصمة على هذا الجهاز، حاول مرة أخرى': 'We could not turn on Face ID or fingerprint sign-in on this device. Please try again.',
+  'لم يعد الدخول بالبصمة مفعّلًا لهذا الحساب على هذا الجهاز. سجّل الدخول برمز واتساب ثم فعّله من جديد': 'Face ID or fingerprint sign-in is no longer on for this account on this device. Sign in with a WhatsApp code, then turn it on again.',
+  'تعذر التحقق من البصمة، حاول مرة أخرى أو سجّل الدخول برمز واتساب': 'We could not verify your Face ID or fingerprint. Try again, or sign in with a WhatsApp code.',
   // M341: the satisfaction question (journey/satisfaction.ts).
   'تم إغلاق هذا السؤال': 'This question is closed.',
   'لا يوجد سؤال مفتوح لك عن هذا الموضوع': 'There is no open question for you about this.',
@@ -205,7 +211,15 @@ export const SENTENCES_EN: Record<string, string> = {
   'حجم الملف أكبر من 25 ميجابايت': 'The file is larger than 25 MB.',
   'هذا النموذج غير موجود': 'This form does not exist.',
   'هذا النموذج لا يقبل ملفات': 'This form does not take files.',
+  // M365-17 «ملفاتي» (files/library.ts).
+  'رفع الملفات غير متاح حاليًا، حاول لاحقًا': 'File upload is not available at the moment. Try again later.',
+  'بلغت الحد الأعلى لملفاتك (30 ملفًا)، احذف ملفًا لا تحتاجه ثم أعد المحاولة': 'You have reached the limit of 30 files. Delete a file you no longer need, then try again.',
+  'لم يكتمل رفع الملف، ارفعه من جديد': 'The file did not finish uploading. Upload it again.',
+  'محتوى الملف لا يطابق نوعه، ارفع الملف الأصلي بصيغة PDF أو PowerPoint أو Word أو صورة JPG أو PNG': 'The file content does not match its type. Upload the original PDF, PowerPoint or Word file, or a JPG or PNG picture.',
+  'انتهت صلاحية رابط الملف، افتحه من «ملفاتي» من جديد': 'This file link has expired. Open the file again from "My Files".',
   'الملف غير موجود': 'This file does not exist.',
+  // M365-18: the contract templates library (contracts/routes.ts).
+  'النموذج غير موجود': 'This template does not exist.',
   'هذا النموذج للأعضاء المشتركين فقط — فعّل عضويتك السنوية ثم قدّم': 'This form is for subscribed members only. Activate your annual membership, then apply.',
   'سجّلنا طلبك في هذا النموذج من قبل، وستتواصل معك الإدارة': 'We already have your request in this form; the management will contact you.',
   'هذا التسجيل غير موجود': 'This registration does not exist.',
@@ -279,6 +293,8 @@ export const SENTENCES_EN: Record<string, string> = {
   'التقديم في «شخصية ومسيرة» متاح بعد تفعيل العضوية السنوية': 'Applying to “Person and Career” is available once your annual membership is active.',
   'المشروع غير موجود': 'This project does not exist.',
   'رقم المشروع غير صالح': 'The project number is not valid.',
+  // M365-16 «ملاحظاتي»: the per-member cap on project notes.
+  'وصلت إلى الحد الأعلى لعدد الملاحظات، احذف ملاحظة قديمة أولًا': 'You have reached the most notes allowed. Delete an older note first.',
   'معاملات البحث غير صالحة': 'The search options are not valid.',
   'المشاريع الذهبية لا تحتاج إلى فتح: صفحة الشراكة متاحة للجميع': 'Golden projects need no unlocking: their partnership page is open to everyone.',
   'تعذّر الاتصال ببنك المشاريع الآن، حاول بعد قليل': 'The Projects Bank cannot be reached right now. Try again shortly.',
@@ -295,6 +311,24 @@ export const SENTENCES_EN: Record<string, string> = {
   'سبق أن أرسلت طلب تواصل إلى هذا العضو': 'You have already sent this member a contact request.',
   'التواصل بينكما قائم بالفعل': 'You two are already introduced.',
   'لديك طلب تواصل من هذا العضو، ويمكنك الرد عليه من «طلبات التواصل»': 'This member has sent you a contact request. You can answer it from "Contact requests".',
+  // M365-19 «أوقات تواجدي» and M365-8 «اقترح موعد» (meet/service.ts).
+  'تعذّر تحديد المنطقة الزمنية لجهازك': 'The time zone of your device could not be read.',
+  'بلغت الحد الأقصى لعدد الفترات': 'You have reached the maximum number of time ranges.',
+  'اختر يومًا واحدًا على الأقل لكل فترة': 'Choose at least one day for each time range.',
+  'وقت نهاية الفترة يجب أن يكون بعد وقت بدايتها': 'The end of a time range must be after its start.',
+  'اقتراح المواعيد متاح لمن أرسل طلب التواصل': 'Suggesting times is for the member who sent the contact request.',
+  'اختر ثلاثة مواعيد مختلفة': 'Choose three different times.',
+  'اختر مواعيد تبدأ بعد ساعة من الآن على الأقل، وخلال ثلاثين يومًا': 'Choose times that start at least an hour from now, within thirty days.',
+  'سبق أن اقترحت مواعيد، وهي بانتظار رد العضو': 'You have already suggested times, and they are waiting for the member\'s answer.',
+  'يوجد موعد مؤكد بينكما. يمكنك إلغاؤه ثم اقتراح مواعيد جديدة': 'You two have a confirmed meeting. You can cancel it, then suggest new times.',
+  'تعذّر الاتفاق على موعد عبر التطبيق. يمكنكما تحديد الموعد مباشرة عبر واتساب': 'A time could not be agreed in the app. You can set it directly on WhatsApp.',
+  'بلغت الحد اليومي لاقتراح المواعيد لهذا العضو. يمكنك المحاولة غدًا': 'You have reached today\'s limit of suggestions to this member. You can try again tomorrow.',
+  'اختيار الموعد متاح لمن استلم المواعيد المقترحة': 'Choosing the time is for the member who received the suggested times.',
+  'لا توجد مواعيد مقترحة بانتظار اختيارك': 'There are no suggested times waiting for your choice.',
+  'هذا الموعد ليس من المواعيد المقترحة': 'This time is not one of the suggested times.',
+  'انقضى هذا الموعد. اختر موعدًا آخر أو اطلب مواعيد أخرى': 'This time has passed. Choose another one, or ask for other times.',
+  'طلب مواعيد أخرى متاح لمن استلم المواعيد المقترحة': 'Asking for other times is for the member who received the suggested times.',
+  'لا توجد مواعيد مقترحة بانتظار ردك': 'There are no suggested times waiting for your answer.',
   // M308: the team's gate on contact requests (dashboard routes).
   'هذا العضو لم يعد ظاهرًا في دليل الأعضاء، فلا يمكن إيصال الطلب إليه. يمكنكم رفض الطلب': 'This member is no longer shown in the members directory, so the request cannot reach them. You can reject the request.',
   'سبق البتّ في هذا الطلب': 'This request has already been decided.',

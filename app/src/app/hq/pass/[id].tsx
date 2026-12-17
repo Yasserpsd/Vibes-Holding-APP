@@ -11,7 +11,7 @@ import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatArabicDate, formatArabicDateTime, weekdayOf } from '@/lib/format';
+import { formatArabicDate, formatArabicDateTime, formatHijriDate, weekdayOf } from '@/lib/format';
 import { lazyTokens, themedStyles } from '@/theme/styles';
 import { colors, fonts, gradients, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
@@ -67,7 +67,7 @@ export default function PassScreen() {
             <Text style={styles.label}>{t('hqPass.name')}</Text>
             <Text style={styles.name}>{pass.name}</Text>
             <View style={styles.grid}>
-              <Cell label={t('hqPass.day')} value={`${weekday} ${formatArabicDate(pass.visit.date)}`} />
+              <Cell label={t('hqPass.day')} value={`${weekday} ${formatArabicDate(pass.visit.date)}`} sub={formatHijriDate(pass.visit.date)} />
               <Cell label={t('hqPass.time')} value={t('hqPass.timeRange', { from: pass.visit.time, to: pass.visit.endTime })} />
             </View>
             <View style={styles.grid}>
@@ -104,11 +104,13 @@ export default function PassScreen() {
   );
 }
 
-function Cell({ label, value }: { label: string; value: string }) {
+/** `sub` is the quiet second line: the Hijri date under the day (M365-13). */
+function Cell({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <View style={styles.cell}>
       <Text style={styles.label}>{label}</Text>
       <Text style={styles.value}>{value}</Text>
+      {sub ? <Text style={styles.label}>{sub}</Text> : null}
     </View>
   );
 }

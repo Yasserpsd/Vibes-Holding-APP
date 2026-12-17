@@ -14,6 +14,7 @@ import { EMPTY_IDENTIFIER, identifierPhoneProblem, identifierValid, LoginIdentif
 import { GoldGradient, GoldHairline } from '@/components/lux';
 import { entranceDelay, FadeInView, PressScale } from '@/components/motion';
 import { Notice } from '@/components/Notice';
+import { PasskeyEntry } from '@/components/PasskeyEntry';
 import { SocialButtons } from '@/components/SocialButtons';
 import { languageChoiceOffered, t } from '@/i18n';
 import { chooseLanguage } from '@/i18n/chooseLanguage';
@@ -62,6 +63,8 @@ export default function WelcomeScreen() {
   const [identifier, setIdentifier] = useState<Identifier>(EMPTY_IDENTIFIER);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
+  // M365-2: where the gate has no number field (two buttons), a passkey refusal has its own line.
+  const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
   const typing = useKeyboardOpen();
   const scroll = useRef<ScrollView>(null);
   // Where the logo starts on the screen: the photograph behind stays clear above it and darkens from there.
@@ -135,6 +138,10 @@ export default function WelcomeScreen() {
                   <Notice tone="warning" text={t('errors.code.session_expired')} />
                 </FadeInView>
               ) : null}
+              {/* M365-2 (owner, 2026-12-17): the face is a full way in — the gate's first button, no number typed. Drawn
+                  only where the server and this binary offer passkeys; its refusal shows with the others below. */}
+              <PasskeyEntry onMessage={(message) => (message ? (quick ? setFailure({ message, code: 'passkey' }) : setPasskeyNote(message)) : (setFailure(null), setPasskeyNote(null)))} />
+              {!quick && passkeyNote ? <Notice tone="warning" text={passkeyNote} /> : null}
               {quick ? (
                 <>
                   <FadeInView delay={entranceDelay(3)}>

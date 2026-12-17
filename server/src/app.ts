@@ -46,7 +46,8 @@ import { affiliateRoutes } from './affiliate/routes.js';
 import { AffiliateService } from './affiliate/service.js';
 import { invitesRoutes } from './invites/routes.js';
 import { appLinkRoutes } from './legal/applink.js';
-import { deepLinkRoutes } from './legal/deeplink.js';
+import { androidFingerprints, deepLinkRoutes } from './legal/deeplink.js';
+import { PasskeyService } from './auth/passkeys.js';
 import { appVersionEnabled, appVersionRoutes, BASELINE_FLOOR, installAppVersionGate, STORE_APP_VERSION, STORE_MIN_OS } from './appVersion.js';
 import { VersionStats } from './appVersionStats.js';
 import { legalRoutes } from './legal/routes.js';
@@ -63,6 +64,8 @@ import { AvatarService } from './avatars/service.js';
 import { directoryRoutes } from './directory/routes.js';
 import { memberRegistry } from './directory/registry.js';
 import { DirectoryService } from './directory/service.js';
+import { meetRoutes } from './meet/routes.js';
+import { MeetService } from './meet/service.js';
 import { DiscountsService } from './discounts/service.js';
 import { attentionRoutes } from './attention/routes.js';
 import { AttentionService } from './attention/service.js';
@@ -85,10 +88,13 @@ import { DownloadsService } from './downloads/service.js';
 import { DashboardService } from './dashboard/service.js';
 import { FormFiles } from './forms/files.js';
 import { formsRoutes } from './forms/routes.js';
+import { MemberFiles } from './files/library.js'; // M365-17
+import { memberFilesRoutes } from './files/routes.js'; // M365-17
 import { FormsService } from './forms/service.js';
 import { hqRoutes } from './hq/routes.js';
 import { WAITLIST_SWEEP_MS, type WaitlistSweep } from './waitlist.js';
 import { HqService } from './hq/service.js';
+import { HQ_REMINDER_TICK_MS, HqReminders, parseLeadHours } from './hq/reminders.js';
 import { LiveHubClient } from './hub/client.js';
 import { MOCK_CODE, MockHubClient } from './hub/mock.js';
 import type { HubClient } from './hub/types.js';
@@ -112,6 +118,8 @@ import { LiveMoyasar, moyasarKeyMode, type MoyasarConfirmer } from './payments/m
 import { LivePaymob, MOCK_HMAC_SECRET, MockPaymob, parseIntegrationIds, paymobKeyMode, paymobKeyShape, type PaymobGateway } from './payments/paymob.js';
 import { paymentsRoutes } from './payments/routes.js';
 import { PaymentsService } from './payments/service.js';
+import { contractsRoutes } from './contracts/routes.js'; // M365-18
+import { ContractsService } from './contracts/service.js'; // M365-18
 import { partnersRoutes } from './partners/routes.js';
 import { PartnersService } from './partners/service.js';
 import { payLinksRoutes } from './paylinks/routes.js';
@@ -121,6 +129,10 @@ import { BriefService } from './projectsBank/brief.js';
 import { LivePbBridge, MockPbBridge, OffPbBridge, type PbBridge } from './projectsBank/bridge.js';
 import { DailyProjectService } from './projectsBank/daily.js';
 import { ProjectFollowService } from './projectsBank/follow.js';
+// M365-11 + M365-16: the shared project link's landing and the member's private project notes.
+import { ProjectNotesService } from './projectsBank/notes.js';
+import { projectNotesRoutes } from './projectsBank/notesRoutes.js';
+import { projectShareRoutes } from './projectsBank/shareLanding.js';
 import { UnlockFollowUpService } from './projectsBank/unlockFollowUp.js';
 import { unlockFollowUpRoutes } from './projectsBank/unlockFollowUpRoutes.js';
 import { WorkshopNudgeService } from './agenda/nudges.js';
@@ -176,6 +188,7 @@ import { quietHour, remindAudience, tellAudience, tellMember } from './whatsapp/
 import { UnverifiedReminder } from './whatsapp/unverified.js';
 import { whatsappAdminRoutes, whatsappWebhookRoutes } from './whatsapp/routes.js';
 import { balanceAlertChannels } from './whatsapp/balanceAlert.js';
+import { autofillSignal, registerAutofillSignal } from './whatsapp/autofill.js';
 import { WhatsappService } from './whatsapp/service.js';
 import { workshopsRoutes } from './workshops/routes.js';
 import { WorkshopsService } from './workshops/service.js';
@@ -461,7 +474,11 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     },
     // M347: Meta refuses the messages for an unpaid balance — the management e-mail at once, the admins' app notification by day.
     balanceAlert: balanceAlertChannels({ kv, hub: hubClient, push, notifier, log: app.log }),
+    // M365-1: off by default; `one_tap` / `zero_tap` once the autofill template is approved at Meta.
+    codeAutofill: config.WA_CODE_AUTOFILL,
   });
+  // M365-1: a request that follows the Android app's WhatsApp handshake says so in `x-wa-autofill`; the code send below reads it.
+  registerAutofillSignal(app);
   // M347: an unpaid-balance alert of the night owes the admins its app notification; it leaves once the day starts.
   if (whatsapp.enabled) {
     const balanceTimer = setInterval(() => void whatsapp.balanceTick(), 10 * 60_000);
@@ -503,7 +520,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // that does not arrive is replaced by the member's own WhatsApp message (`onInbound` above).
   const phoneCodes = new PhoneCodeStore(kv, async (via, step, code) => {
     if (via === 'email') return { sent: await auth.mailPhoneCode(step.email, code, step.lang) };
-    const out = await whatsapp.sendCode({ phone: step.phone, lang: step.lang, code });
+    const out = await whatsapp.sendCode({ phone: step.phone, lang: step.lang, code, autofill: autofillSignal() });
     return { sent: out.channel === 'whatsapp', ...(out.messageId ? { messageId: out.messageId } : {}) };
   });
   // M204: the accounts from before the WhatsApp sign-up (a snapshot taken once from the hub's registry).
@@ -542,11 +559,20 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     onRegistered: (contact, lang) => void membershipReminder.note({ phone: contact.phone, name: contact.name, lang }),
     onPhoneProven: (contact, how) => notifier.phoneProven({ name: contact.name ?? '', phone: contact.phone ?? '', email: contact.email ?? '', contactId: contact.id, how }),
   });
+  // M365-2: sign-in with a passkey (Face ID / fingerprint). The hub keeps the public keys (plugin 2.36.0); this server
+  // only checks the phone's signature and then ends the sign-in like a WhatsApp code does. PASSKEY_LOGIN=on starts it.
+  const passkeys = new PasskeyService({ hub: hubClient, config, log: app.log, finish: (uuid, contact) => auth.finishPasskeyLogin(uuid, contact), androidFingerprints: () => androidFingerprints() });
   // M46: Google/Apple ID-token verification (audiences from env; empty = that button stays hidden in the app).
   const social = new SocialVerifier({ googleAudiences: parseAudiences(config.GOOGLE_CLIENT_IDS), appleAudiences: parseAudiences(config.APPLE_APP_IDS), log: app.log, fetchImpl });
   // M138: the member's receipt mail on every action and mail + push on every status change.
   const notices = new MemberNotices({ notifier, push, log: app.log, publicUrl: config.PUBLIC_URL, whatsapp });
   const hq = new HqService({ kv, log: app.log, notifier, push, notices });
+  // M365-4: the reminder before a confirmed HQ booking (a day and two hours before by default): one app notification
+  // each, and its trace in the inbox. HQ_REMINDERS=on starts it; AUTO_PUSH=0 stops it with every automatic push.
+  const hqReminders = new HqReminders({ kv, log: app.log, visits: (now) => hq.confirmedAhead(now), push, enabled: () => config.HQ_REMINDERS === 'on' && autoPush, leadHours: parseLeadHours(config.HQ_REMINDER_HOURS) });
+  const hqRemindersTimer = setInterval(() => void hqReminders.run(), HQ_REMINDER_TICK_MS);
+  hqRemindersTimer.unref();
+  app.addHook('onClose', async () => clearInterval(hqRemindersTimer));
   const card = new CardService({ kv, notifier, notices });
   const contact = new ContactService({ kv, notifier, push });
   // «شخصية ومسيرة» (M11): member profiles, applied from the app and reviewed in the dashboard.
@@ -603,6 +629,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M194: the forms' attachments (the Success Partners pitch deck) share the media store, under forms/.
   const formFiles = new FormFiles({ store: mediaStore, origin: [...new Set(mediaOrigins)][0]!, enabled: mediaStore.durable || config.APP_ENV !== 'production' });
   forms.attachFiles(formFiles);
+  // M365-17 «ملفاتي»: the member's own documents, in the same private store under library/<contactId>/.
+  const memberFiles = new MemberFiles({ kv, store: mediaStore, origin: [...new Set(mediaOrigins)][0]!, enabled: mediaStore.durable || config.APP_ENV !== 'production', formLink: (key) => formFiles.linkFor(key) });
   // Payments: Moyasar invoices (live since the 2026-10-20 contract) or Paymob intentions for
   // real-world services; the mock gateway stands in until any live keys exist.
   const paymentGateway: PaymobGateway & Partial<MoyasarConfirmer> =
@@ -678,6 +706,9 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     // M192: the workshop slides too.
     async (key) => (await agenda.privateMedia()).fileUrls.some((url) => MediaService.keyInPath(url) === key),
   );
+  // M365-18 «نماذج العقود»: the library's files leave only through its signed-in download, like the slides above.
+  const contracts = new ContractsService(kv);
+  media.alsoPrivate((key) => contracts.holdsFile(key));
   // M107: the day-before reminder to confirmed attendees (same switch as every automatic push).
   if (autoPush) agenda.startReminders();
   // M294: the waiting lines of full events and full HQ times — asked once a minute: holds that ran out leave, a freed
@@ -733,6 +764,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   // M298 «متابعة مشروع»: the feed is read against its last reading every few minutes; followers hear a real change once
   // (one alert per project per member per day, none at night), and the 12:00 push (every 3 days, M333) gives a member the new project of his interests.
   const projectFollow = new ProjectFollowService({ kv, log: app.log, projects, push });
+  // M365-16 «ملاحظاتي»: one private note per member per project (projectsBank/notes.ts).
+  const projectNotes = new ProjectNotesService(kv);
   dailyProject.setPersonal(projectFollow);
   const projectFollowTimer = setInterval(() => void projectFollow.run(), 5 * 60_000);
   projectFollowTimer.unref();
@@ -849,6 +882,9 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   advisor.wire({ auth, requests, access, affiliate, fetchImpl });
   await app.register(requestsRoutes, { service: requests, auth, english: englishCache });
   await app.register(projectsRoutes, { service: projects, auth, access, brief, interests, ratings, publicUrl: config.PUBLIC_URL, fetchImpl, daily: dailyProject, follow: projectFollow });
+  // M365-16: the member's own notes (no-store, session-only); M365-11: /go/project/<id> for the shared link.
+  await app.register(projectNotesRoutes, { notes: projectNotes, auth, projectExists: (id) => projects.get(id) !== null });
+  await app.register(projectShareRoutes, { getProject: (id) => projects.get(id) });
   // M340: the dashboard's «بنك المشاريع» — every project of the site, edited and deleted ON the site through the bridge.
   await app.register(projectsAdminRoutes, { service: new ProjectsAdminService({ pb: pbBridge, projects, brief, publicUrl: config.PUBLIC_URL }), auth });
   // M344: the member's open follow-up questions and his tap; the dashboard's totals.
@@ -886,7 +922,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     kv,
     config.OPENAI_API_KEY ? new OpenAITranslator({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl, system: ME_TRANSLATE_SYSTEM }) : new OffTranslator(),
   );
-  await app.register(authRoutes, { service: auth, hubMode: config.HUB_MODE, social, notifier, personaChange, mailer: mail, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals: new RefusalCounter(kv), wallet: walletFlags(config) });
+  await app.register(authRoutes, { service: auth, hubMode: config.HUB_MODE, social, notifier, personaChange, mailer: mail, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals: new RefusalCounter(kv), wallet: walletFlags(config), passkeys });
   // M104: voice input for the advisor — available whenever the OpenAI key is set.
   const voice = config.OPENAI_API_KEY ? new VoiceTranscriber({ apiKey: config.OPENAI_API_KEY, log: app.log, fetchImpl }) : undefined;
   // M142: voice-filled forms — the same key; the member still submits himself.
@@ -926,11 +962,14 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(profilesRoutes, { service: profiles, auth, english: personLocalizer, notes: englishCache });
   await app.register(workshopsRoutes, { service: workshops, auth });
   await app.register(formsRoutes, { service: forms, auth, notify: notifyRecipients, kv, files: formFiles });
+  await app.register(memberFilesRoutes, { files: memberFiles, auth, kv }); // M365-17
+  dashboard.addForgetter(memberFiles); // M365-17: a deleted account's documents go with it
   await app.register(agendaRoutes, { service: agenda, auth, autoPush, translator, nudges, media, english: englishCache });
   await app.register(badgesRoutes, { auth, agenda, profiles, payments });
   await app.register(companionRoutes, { service: companion, auth });
   await app.register(payLinksRoutes, { service: paylinks, auth });
   await app.register(partnersRoutes, { service: partners, auth, sync });
+  await app.register(contractsRoutes, { service: contracts, auth, media, sync }); // M365-18
   await app.register(invitesRoutes, {
     service: invites,
     auth,
@@ -969,6 +1008,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
       return [...mine.incoming, ...mine.outgoing].filter((entry) => entry.state === 'accepted' && entry.decidedAt).map((entry) => entry.decidedAt as string);
     },
     enabled: () => config.RENEWAL_REMINDERS === 'on',
+    // M365-4: the HQ booking reminders' inbox trace rides the renewal notices the app already shows in «رسائل الإدارة».
+    hqNotices: (contactId, lang, now) => hqReminders.notices(contactId, lang, now),
   });
   const renewalTimer = setInterval(() => void renewal.run(), 10 * 60_000);
   renewalTimer.unref();
@@ -1018,8 +1059,16 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   dashboard.setPictures(avatars);
   const directory = new DirectoryService({ kv, publicUrl: config.PUBLIC_URL, push, notifier, log: app.log, registry: memberRegistry({ hub: hubClient, kv, log: app.log }), pictures: avatars });
   // The dashboard's account deletion: the directory card goes, and so do the project follows (M298).
-  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); await unlockFollowUp.forgetContact(contactId); } });
+  dashboard.setDirectory({ forgetContact: async (contactId) => { await directory.forgetContact(contactId); await avatars.removePhoto(contactId, true); await projectFollow.forgetContact(contactId); await goldAlerts.forgetContact(contactId); await unlockFollowUp.forgetContact(contactId); /* M365-16 */ await projectNotes.forgetContact(contactId); } });
   await app.register(directoryRoutes, { service: directory, auth, appScheme });
+  // M365-19 «أوقات تواجدي» + M365-8 «اقترح موعد»: the availability windows (private to their member) and the meeting of an
+  // accepted contact request; one reminder before a confirmed meeting. A deleted account takes both with it.
+  const meet = new MeetService({ kv, directory, push, log: app.log });
+  directory.onForgotten((contactId) => meet.forgetContact(contactId));
+  await app.register(meetRoutes, { service: meet, auth });
+  const meetTimer = setInterval(() => void meet.tick().catch((error: unknown) => app.log.error({ err: error }, 'meeting reminder tick failed')), 5 * 60_000);
+  meetTimer.unref();
+  app.addHook('onClose', async () => clearInterval(meetTimer));
   // M361 «تصدير إلى Excel»: one workbook of everything the dashboard lists about people, each sheet read from its own page's source.
   await app.register(exportRoutes, { service: new ExportService({ dashboard, auth, log: app.log, interests, invites, affiliate, payments, forms, requests, workshops, agenda, hq, card, directory, contact, discounts, paylinks, personaRequests }), auth });
   // M302: one search over the projects, the meetups and events, the services and the management messages — each through its own viewer function.

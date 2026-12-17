@@ -118,6 +118,8 @@ export type AuthConfig = {
   codeLogin?: boolean;
   /** M272: the server answers the gate's one number field (`/api/auth/quick/start`); an older server sends nothing. */
   quickEntry?: boolean;
+  /** M365-1: which WhatsApp code template an Android handshake gets; `zero_tap` = the code fills itself and the code screen says so. An older server sends nothing. */
+  waAutofill?: 'off' | 'one_tap' | 'zero_tap';
   /** M262: the server takes a sign-up without a password (the number is proven here and the code sign-in works); an older server sends nothing. */
   passwordOptional?: boolean;
   /** M263: the server starts the account deletion with the code alone; an older server sends nothing and wants the password. */
@@ -127,6 +129,8 @@ export type AuthConfig = {
   /** M267: this server can hand the membership card to Apple Wallet / Google Wallet; an older server sends nothing and the button stays hidden. */
   walletApple?: boolean;
   walletGoogle?: boolean;
+  /** M365-2: the server and the hub can sign a member in with a passkey (the face or the fingerprint); an older server sends nothing and nothing of it is drawn. */
+  passkey?: boolean;
   adminOnly: boolean;
   /** M46: which social sign-in providers the server accepts; an older server sends none. */
   social?: { google: boolean; apple: boolean };
@@ -205,6 +209,15 @@ export function phoneStepPath(step: PhoneStepResult): string {
   const query = Object.entries(params).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
   return `/auth/phone?${query}`;
 }
+/**
+ * M365-2: one passkey of the account as «إعدادات الأمان» lists it. `synced` = it lives in iCloud Keychain / Google
+ * Password Manager, so the member's other phones have it too. The key itself never reaches the app.
+ */
+export type PasskeyItem = { id: number; credentialId: string; platform: 'ios' | 'android' | ''; label: string; synced: boolean; createdAt: string; lastUsedAt: string | null };
+/** M365-2: `rpId` and `userId` are what the phone's keychain is told when a passkey is removed. */
+export type PasskeyList = { passkeys: PasskeyItem[]; rpId?: string; userId?: string };
+/** M365-2: a WebAuthn request as the server wrote it; handed to the phone untouched. */
+export type PasskeyStep = { stepToken: string; seconds: number; options: Record<string, unknown> };
 export type TotpStatus = { enabled: boolean; enabledAt: string | null; backupLeft: number };
 export type TotpSetup = { setupToken: string; secret: string; uri: string; seconds: number };
 
@@ -296,6 +309,15 @@ export const authApi = {
     apiRequest<{ ok: true; sentTo?: string; provider?: string; via?: string }>('POST', '/api/auth/reset/request', { body: { login, channel, ...(country ? { country } : {}) }, token: null }),
   resetConfirm: (login: string, code: string, password: string, country?: string) =>
     apiRequest<{ ok: true }>('POST', '/api/auth/reset/confirm', { body: { login, code, password, ...(country ? { country } : {}) }, token: null }),
+  // M365-2: sign-in with a passkey. The options carry the challenge; the verify answers like a code sign-in
+  // (an account with an authenticator app still gets its own step).
+  passkeyOptions: () => apiRequest<PasskeyStep>('POST', '/api/auth/passkey/options', { body: {}, token: null, timeoutMs: 10000 }),
+  passkeyVerify: (stepToken: string, response: unknown) => apiRequest<SignedInResult | TotpStepResult>('POST', '/api/auth/passkey/verify', { body: { stepToken, response }, token: null }),
+  // M365-2: the signed-in member's own passkeys («إعدادات الأمان»).
+  passkeys: () => apiRequest<PasskeyList>('GET', '/api/me/passkeys'),
+  passkeyRegisterOptions: () => apiRequest<PasskeyStep>('POST', '/api/me/passkeys/options', { body: {} }),
+  passkeyRegister: (stepToken: string, label: string, response: unknown) => apiRequest<PasskeyList>('POST', '/api/me/passkeys', { body: { stepToken, label, response } }),
+  passkeyRemove: (id: number | 'all') => apiRequest<PasskeyList>('DELETE', `/api/me/passkeys/${id}`),
   me: (token: string, fresh = false) => apiRequest<{ me: Me }>('GET', '/api/me', { token, params: fresh ? { fresh: 1 } : undefined }),
   updateMe: (patch: ProfilePatch) => apiRequest<{ me: Me }>('PATCH', '/api/me', { body: patch }),
   // The token travels explicitly: sign-out clears the module token before this call goes out.

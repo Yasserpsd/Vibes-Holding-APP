@@ -61,6 +61,11 @@ const envSchema = z.object({
   // open screens that exist only in the next store build (`/recap`, the renewal button), and the server is pushed
   // before that build is in the stores. The owner sets RENEWAL_REMINDERS=on on Railway once the build is live.
   RENEWAL_REMINDERS: z.enum(['off', 'on']).default('off'),
+  // M365-4: the reminder before a confirmed HQ booking (hq/reminders.ts), app notification + inbox trace. DEFAULT off
+  // like the renewal reminders: the owner sets HQ_REMINDERS=on on Railway once build 2.0.0 is live. HQ_REMINDER_HOURS
+  // = the lead times in hours, comma-separated (1–168 each); a broken value falls back to «24,2».
+  HQ_REMINDERS: z.enum(['off', 'on']).default('off'),
+  HQ_REMINDER_HOURS: z.string().default('24,2'),
   // M259: sign-in with a WhatsApp code and no password. On wherever the WhatsApp code is on and the hub knows the
   // op (plugin 2.31.0); `off` hides it at once. The codes one account may ask for in a day are capped.
   CODE_LOGIN: z.enum(['off', 'on']).default('on'),
@@ -72,6 +77,13 @@ const envSchema = z.object({
   // M288 (owner, 2026-11-29: «واتس اب اجباري… لازم نحل كل مشاكل تعثر التسجيل دي بشكل نهائي»): on by default — an
   // unproven number was the second cause of a sign-in that stopped, and its right code is the proof the owner asks for.
   CODE_LOGIN_UNPROVEN: z.enum(['off', 'on']).default('on'),
+  // M365-2: sign-in with a passkey (Face ID / fingerprint) instead of a WhatsApp code on a new device. DEFAULT off:
+  // nothing of it is drawn or answered until the owner sets PASSKEY_LOGIN=on on Railway, after hub 2.36.0 is live and
+  // build 2.0.0 passed its real-device check. PASSKEY_RP_ID = the host that serves the association files (default: the
+  // host of PUBLIC_URL); PASSKEY_ORIGINS = extra allowed origins, comma-separated (a local debug build's key hash).
+  PASSKEY_LOGIN: z.enum(['off', 'on']).default('off'),
+  PASSKEY_RP_ID: z.string().default(''),
+  PASSKEY_ORIGINS: z.string().default(''),
   // M288: an account whose number is not proven on WhatsApp uses nothing until it is (the app's cover, drawn by the
   // bundles that know `phoneMandatory`). `off` goes back to the M209 popup with «لاحقًا» at once. `strict` closes
   // the account on the SERVER too, so the builds already on phones are held as well: every signed-in route but the
@@ -148,6 +160,10 @@ const envSchema = z.object({
   // request_update). A kind goes here only after the owner SAW its WhatsApp message arrive; the e-mail then goes out
   // only when WhatsApp did not carry the message. Empty = both channels. The invoice is never listed (owner's exception).
   WHATSAPP_MAIL_OFF: z.string().max(200).optional(),
+  // M365-1: the WhatsApp sign-in code that fills itself on Android. `off` (default) = always the copy-code template.
+  // `one_tap` / `zero_tap` = a code asked for after the app's handshake goes out with club_login_code_autofill /
+  // club_login_code_zero_tap once Meta approved it (whatsapp/autofill.ts). Set it only after the template is Active.
+  WA_CODE_AUTOFILL: z.enum(['off', 'one_tap', 'zero_tap']).default('off'),
   MAIL_FROM: z.string().min(3).optional(),
   NOTIFY_EMAIL: z.string().min(3).optional(),
   // Web dashboard origins allowed to call the API from a browser, comma separated (e.g. https://dashboard.example.com).

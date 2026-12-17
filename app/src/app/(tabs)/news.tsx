@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Image, RefreshControl, Text, useWindowDimensions, View } from 'react-native';
 
 import { cardImageOf, useAgenda } from '@/api/agenda';
+import { useMeetings } from '@/api/meet';
 import { usePeople } from '@/api/people';
 import { useLatestPosts } from '@/api/posts';
 import { companionApi } from '@/api/push';
@@ -20,7 +21,7 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { StateView } from '@/components/StateView';
 import { t, type StringKey } from '@/i18n';
 import { markParagraphs, textStart } from '@/i18n/direction';
-import { formatRelativeTime } from '@/lib/format';
+import { formatArabicDateTime, formatRelativeTime } from '@/lib/format';
 import type { IoniconName } from '@/lib/icons';
 import { sized } from '@/lib/imageUrl';
 import { isPostUnread, useReadPosts, useUnreadPosts } from '@/lib/readPosts';
@@ -40,7 +41,7 @@ const clubEmblem = require('../../../assets/images/club-emblem.png');
  */
 type InboxItem = {
   id: string;
-  kind: 'post' | 'event' | 'project' | 'person' | 'tip';
+  kind: 'post' | 'event' | 'project' | 'person' | 'tip' | /* M365-8 */ 'meeting';
   title: string;
   subtitle: string | null;
   time: string | null;
@@ -59,6 +60,7 @@ const KIND_META: Record<InboxItem['kind'], { icon: IoniconName; label: StringKey
   project: { icon: 'briefcase-outline', label: 'inbox.kind.project' },
   person: { icon: 'sparkles-outline', label: 'inbox.kind.person' },
   tip: { icon: 'bulb-outline', label: 'inbox.kind.tip' },
+  meeting: { icon: 'time-outline', label: 'inbox.kind.meeting' },
 };
 
 export default function InboxScreen() {
@@ -75,6 +77,8 @@ export default function InboxScreen() {
   const { status, me } = useAuth();
   const tips = useQuery({ queryKey: ['companion', 'tips', me?.id ?? 0], queryFn: companionApi.tips, enabled: status === 'signedIn', staleTime: 30 * 60_000 });
   const todayTip = tips.data?.tips[0] ?? null;
+  // M365-8 «اقترح موعد»: the meetings that wait for THIS member, and his confirmed ones — each a row that opens it.
+  const meetings = useMeetings(status === 'signedIn');
   // M363 (seen on the emulator): inside the golden card the picture's box came out two screens tall from
   // `aspectRatio`, so its height is worked out from the screen: the page's and the card's paddings and the border.
   const { width: windowWidth } = useWindowDimensions();
@@ -111,14 +115,21 @@ export default function InboxScreen() {
     for (const tip of (tips.data?.tips ?? []).slice(1)) {
       out.push({ id: tip.id, kind: 'tip', title: tip.title, subtitle: tip.body, time: `${tip.day}T11:00:00+03:00`, image: tip.image ?? null, route: tip.route as Href });
     }
+    // M365-8: a meeting is a row only while it asks something of this member (times to choose, new times to offer) or is confirmed.
+    for (const meeting of meetings.data?.meetings ?? []) {
+      const title = meeting.state === 'confirmed' ? 'directory.meet.inboxConfirmed' : meeting.state === 'offered' && meeting.role === 'listed' ? 'directory.meet.inboxOffered' : meeting.state === 'reoffer' && meeting.role === 'requester' ? 'directory.meet.inboxReoffer' : null;
+      if (title) out.push({ id: `meeting:${meeting.id}`, kind: 'meeting', title: t(title, { name: meeting.name }), subtitle: meeting.at ? formatArabicDateTime(meeting.at) : null, time: meeting.updatedAt, image: null, route: `/directory/meet/${meeting.requestId}` as Href });
+    }
     // M244 (owner, 2026-11-16: «رسائل الإدارة ... اول حاجه في البريد الوارد»): the management's messages open the
     // list, in the server's order (newest first). Events sort by WHEN they happen (soonest of the upcoming first),
     // everything else by newest.
     const messages = out.filter((item) => item.kind === 'post');
     const events = out.filter((item) => item.kind === 'event');
-    const rest = out.filter((item) => item.kind !== 'event' && item.kind !== 'post').sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''));
-    return [...messages, ...events.slice(0, 2), ...rest, ...events.slice(2), ...finished];
-  }, [posts.data, agenda.data, projects.data, people.data, tips.data, read]);
+    // M365-8: the member's own appointments come right after the management's messages.
+    const own = out.filter((item) => item.kind === 'meeting');
+    const rest = out.filter((item) => item.kind !== 'event' && item.kind !== 'post' && item.kind !== 'meeting').sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''));
+    return [...messages, ...own, ...events.slice(0, 2), ...rest, ...events.slice(2), ...finished];
+  }, [posts.data, agenda.data, projects.data, people.data, tips.data, read, meetings.data]);
 
   // M315 (owner, 2026-12-01: «رسائل الإدارة كتير اوي ورا بعض خلي اقصي حاجه… اتنين وبعدين اللي حابب يعرف اكتر يضغط
   // المزيد يشوف كله»): the list opens on the two newest messages; «المزيد» brings the rest in place.

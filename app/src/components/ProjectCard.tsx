@@ -21,6 +21,8 @@ type Props = {
   onContact?: () => void;
   /** M201: «اسأل المستشار» on the card; the server builds what the advisor knows from the project's id. */
   onAskAdvisor?: () => void;
+  /** M365-16: the member wrote a private note on this project — a small mark on the «أتابعها» list. */
+  noted?: boolean;
 };
 
 /** Fixed image strip height; the sheen only needs the measured width. */
@@ -32,7 +34,7 @@ function sameName(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
-export function ProjectCard({ project, onPress, onContact, onAskAdvisor }: Props) {
+export function ProjectCard({ project, onPress, onContact, onAskAdvisor, noted = false }: Props) {
   // The cover fades in once it arrives instead of popping over the dark surface.
   const [imageOpacity] = useState(() => new Animated.Value(0));
   const [imageWidth, setImageWidth] = useState(0);
@@ -94,6 +96,12 @@ export function ProjectCard({ project, onPress, onContact, onAskAdvisor }: Props
             <Ionicons name="eye-outline" size={13} color={colors.onPhotoGold} />
             <Text style={styles.viewsText}>{formatNumber(project.viewsCount)}</Text>
           </View>
+          {/* M365-16: «لديك ملاحظة» — the member's own note, seen only by him. */}
+          {noted ? (
+            <View style={styles.notePill} accessible accessibilityLabel={t('project.noteMarker')}>
+              <Ionicons name="document-text" size={13} color={colors.onPhotoGold} />
+            </View>
+          ) : null}
         </View>
         <View style={styles.body}>
           {/* Every line starts at the card's start edge and reads in the order of its own letters (a Latin
@@ -228,6 +236,15 @@ const styles = themedStyles(() => ({
     fontSize: 11,
     lineHeight: 16,
     color: colors.onPhotoGold,
+  },
+  // M365-16: the note mark, top end (the golden badge holds the top start).
+  notePill: {
+    position: 'absolute',
+    top: spacing.sm,
+    end: spacing.sm,
+    padding: 6,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   viewsPill: {
     position: 'absolute',

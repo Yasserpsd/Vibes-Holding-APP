@@ -95,6 +95,11 @@ export type HubOp =
   | 'phone_check'
   // Plugin 2.31.0 (M259): sign-in by a WhatsApp code the app server sent and checked; `check: 1` only asks.
   | 'phone_login'
+  // Plugin 2.36.0 (M365-2): passkeys. The hub keeps the public keys; `passkey_login` with `check: 1` hands one to verify.
+  | 'passkey_add'
+  | 'passkey_list'
+  | 'passkey_remove'
+  | 'passkey_login'
   | 'logout'
   | 'account'
   | 'profile'
@@ -130,6 +135,9 @@ export type HubOp =
 
 export type HubBody = Record<string, unknown>;
 
+/** M365-2 (plugin 2.36.0): one passkey of an account as the hub lists it. Times are UTC `Y-m-d H:i:s`, '' = never used. */
+export type HubPasskey = { id: number; cred_id: string; platform: string; label: string; transports: string; backed_up: 0 | 1; created_at: string; last_used_at: string };
+
 /** Successful hub answers always carry ok:true; the other fields depend on the op. */
 export type HubResponse = {
   ok: true;
@@ -146,6 +154,12 @@ export type HubResponse = {
   email_optional?: 0 | 1;
   contact_id?: number;
   lang?: string;
+  /** `passkey_login` with `check: 1` (M365-2, plugin 2.36.0): the stored public key (base64url COSE) and its counter. */
+  public_key?: string;
+  counter?: number;
+  /** `passkey_add` / `passkey_list` / `passkey_remove`: the account's own passkeys, without their public keys. */
+  passkeys?: HubPasskey[];
+  removed?: number;
   /** `register` since plugin 2.7.2: the invite code's owner as the hub resolved and stored him (M32); 0 = no referral. */
   referred_by?: number;
   referred_name?: string;

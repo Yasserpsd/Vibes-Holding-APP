@@ -14,7 +14,8 @@ import { colors, fonts, gradients, radii, spacing } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-type Door = { title: string; photo?: string; icon: IoniconName; route: Href };
+/** M365-20: shared with HomeFilmDoors (the doors under the persona film). */
+export type Door = { title: string; photo?: string; icon: IoniconName; route: Href };
 
 /** The picture a tile asks for: wide enough for half a phone at 3x. */
 const PHOTO_WIDTH = 360;
@@ -53,11 +54,11 @@ export function HomeDoorTiles() {
 }
 
 /** The picture, or the tile's own look while the dashboard slot is empty. */
-function Picture({ door, iconSize }: { door: Door; iconSize: number }) {
+export function Picture({ door, iconSize, width = PHOTO_WIDTH }: { door: Door; iconSize: number; /** M365-20: the wide door asks for a wider picture. */ width?: number }) {
   // Keyed apart: the picture can arrive after the first draw (see MembershipBenefitsBlock).
   return door.photo ? (
     <View key="photo" style={styles.fill}>
-      <CachedImage source={{ uri: sized(door.photo, PHOTO_WIDTH) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
+      <CachedImage source={{ uri: sized(door.photo, width) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
       <View style={[styles.fill, styles.scrim]} />
     </View>
   ) : (
@@ -71,7 +72,7 @@ function Picture({ door, iconSize }: { door: Door; iconSize: number }) {
 }
 
 /** The tile's button: drawn, not pressed on its own — the whole tile is the button. */
-function TileButton({ title }: { title: string }) {
+export function TileButton({ title }: { title: string }) {
   return (
     <GoldGradient style={styles.button}>
       <Text style={styles.buttonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
@@ -82,7 +83,7 @@ function TileButton({ title }: { title: string }) {
   );
 }
 
-function Tile({ door, onPress }: { door: Door; onPress: () => void }) {
+export function Tile({ door, onPress }: { door: Door; onPress: () => void }) {
   return (
     <PressScale onPress={onPress} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={door.title} wrapStyle={styles.cell}>
       <GlassCard golden radius={radii.xl}>

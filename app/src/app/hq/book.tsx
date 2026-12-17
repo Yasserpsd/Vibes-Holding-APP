@@ -18,7 +18,7 @@ import { StateView } from '@/components/StateView';
 import { VoiceFill } from '@/components/VoiceFill';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatArabicDate, formatHours, formatNumber, formatRiyadhDateTime, weekdayName } from '@/lib/format';
+import { formatArabicDate, formatHijriDate, formatHours, formatNumber, formatRiyadhDateTime, weekdayName } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, spacing, typography } from '@/theme/tokens';
 
@@ -227,6 +227,8 @@ export default function BookVisitScreen() {
             />
           ))}
         </ScrollView>
+        {/* M365-13: the chips stay Gregorian (short); the chosen day's Hijri date reads under them. */}
+        {selectedDate ? <Text style={styles.hint}>{formatHijriDate(selectedDate)}</Text> : null}
       </FadeInView>
 
       <FadeInView delay={entranceDelay(2)}>

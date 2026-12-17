@@ -17,7 +17,7 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { StateView } from '@/components/StateView';
 import { t, type StringKey } from '@/i18n';
 import { textStart } from '@/i18n/direction';
-import { formatArabicDate, weekdayOf } from '@/lib/format';
+import { formatArabicDate, formatHijriDate, weekdayOf } from '@/lib/format';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
@@ -136,6 +136,8 @@ function AdminRow({ visit, busy, onDecide }: { visit: AdminVisit; busy: boolean;
       <Text style={styles.name}>{visit.name}</Text>
       <Text style={[styles.meta, styles.latin]}>{`${visit.phone} · ${visit.email}`}</Text>
       <Text style={styles.meta}>{t('hqAdmin.visitMeta', { day: `${weekday} ${formatArabicDate(visit.date)}`, from: visit.time, to: visit.endTime })}</Text>
+      {/* M365-13 */}
+      <Text style={styles.meta}>{formatHijriDate(visit.date)}</Text>
       <Text style={styles.meta}>{`${t('hqAdmin.purpose', { purpose: visit.purpose })}${visit.note ? ` · ${visit.note}` : ''}`}</Text>
       <Text style={styles.status}>{t(`hq.status.${visit.status}`)}</Text>
       {visit.status === 'pending' ? (

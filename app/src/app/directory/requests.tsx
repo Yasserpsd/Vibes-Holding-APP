@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { useIntroRequests, type IntroRequest } from '@/api/directory';
+import { useMeetings, type Meeting } from '@/api/meet';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { ContactActions, MemberFace, useDecide, VipBadge } from '@/components/directory/DirectoryParts';
@@ -31,6 +32,16 @@ export default function IntroRequestsScreen() {
   const { status } = useAuth();
   const requests = useIntroRequests(status === 'signedIn');
   const answer = useDecide();
+  // M365-8 «اقترح موعد»: the meeting of each accepted request. An older server has no such list: no meeting line then.
+  const meetings = useMeetings(status === 'signedIn');
+  const meetingLine = (request: IntroRequest) => {
+    if (!meetings.data || request.state !== 'accepted') return null;
+    const meeting = meetings.data.meetings.find((entry) => entry.requestId === request.id) ?? null;
+    const running = meeting ? meeting.canCancel : false;
+    // The member who sent the request suggests the times; the other one has a line only once there is something to read.
+    if (!running && request.direction !== 'outgoing') return null;
+    return <AppButton label={meetingLabel(meeting, running)} variant="outline" icon="calendar-outline" onPress={() => router.push(`/directory/meet/${request.id}` as Href)} />;
+  };
 
   if (status === 'guest') {
     return (
@@ -67,6 +78,7 @@ export default function IntroRequestsScreen() {
             ) : (
               <ContactActions contact={request.contact} viaManagement={request.viaManagement} name={request.member.name} />
             )}
+            {meetingLine(request)}
           </RequestCard>
         </FadeInView>
       ))}
@@ -76,6 +88,7 @@ export default function IntroRequestsScreen() {
         <FadeInView key={request.id} delay={entranceDelay(index, 50)}>
           <RequestCard request={request} onOpen={open(request)}>
             {request.state === 'accepted' ? <ContactActions contact={request.contact} viaManagement={request.viaManagement} name={request.member.name} /> : null}
+            {meetingLine(request)}
           </RequestCard>
         </FadeInView>
       ))}
@@ -83,6 +96,11 @@ export default function IntroRequestsScreen() {
       <AppButton label={t('directory.title')} variant="outline" icon="people-outline" onPress={() => router.replace('/directory' as Href)} />
     </Screen>
   );
+}
+
+/** M365-8: «اقترح موعدًا للقاء» while nothing runs; otherwise «موعد اللقاء» and where it stands. */
+function meetingLabel(meeting: Meeting | null, running: boolean): string {
+  return meeting && running ? `${t('directory.meet.open')} · ${t(`directory.meet.pill.${meeting.state}`)}` : t('directory.meet.suggest');
 }
 
 function RequestCard({ request, onOpen, children }: { request: IntroRequest; onOpen?: () => void; children?: ReactNode }) {

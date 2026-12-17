@@ -6,7 +6,9 @@ import type { Config } from '../config.js';
 import { isInterestKey, matchesInterests } from '../interests/types.js';
 import type { KV } from '../store.js';
 import { fetchFeedItems } from './feed.js';
+import { resolveWords, score, wordsOf, type Indexed } from '../search/match.js';
 import { pageUrlOf, toPublicProject } from './mapper.js';
+import { stripContacts } from './redact.js';
 import { STAGES } from './stage.js';
 import { normalizeForSearch } from './text.js';
 import type {
@@ -183,9 +185,25 @@ export class ProjectsService {
       const wanted = new Set(query.ids);
       rows = rows.filter((row) => wanted.has(row.project.id));
     }
+    let corrected: string | undefined;
     if (query.q) {
       const terms = normalizeForSearch(query.q).split(' ').filter(Boolean);
-      rows = rows.filter((row) => terms.every((term) => row.search.includes(term)));
+      const plain = rows.filter((row) => terms.every((term) => row.search.includes(term)));
+      // M365-7: the tab's own box keeps its letters-anywhere answer whenever that finds something; when it finds
+      // nothing, the club search's tolerant order (search/match.ts) is tried over the same rows — another form of the
+      // word, the filler words left out, the closest spelling. The member's sort and filters stay as chosen.
+      if (plain.length || !rows.length) rows = plain;
+      else {
+        const pool = rows;
+        const docs = pool.map(wordsOfRow);
+        const typed = [...new Set(wordsOf(query.q))].slice(0, 6);
+        const found = typed.join('').length < 2 ? null : resolveWords(typed, docs, (words) => {
+          const kept = pool.filter((_, index) => score(docs[index] as Indexed, words) > 0);
+          return kept.length ? kept : null;
+        });
+        rows = found?.result ?? [];
+        corrected = found?.corrected;
+      }
     }
     // M242: the rotating orders follow the day the caller names (a later page of a list that began before
     // midnight), else today's. The answer says which day it was dealt under.
@@ -201,6 +219,7 @@ export class ProjectsService {
       hasMore: start + items.length < sorted.length,
       updatedAt: this.fetchedAt,
       day,
+      ...(corrected ? { corrected } : {}),
     };
   }
 
@@ -226,6 +245,20 @@ function hashOf(projects: PublicProject[]): string {
   return createHash('sha256').update(JSON.stringify(projects.map((project) => ({ ...project, viewsCount: 0 })))).digest('hex');
 }
 
+/** M365-7: a project as the club search reads it — its title apart, founder free text without any contact (rule 4). */
+const rowWords = new WeakMap<IndexedProject, Indexed>();
+function wordsOfRow(row: IndexedProject): Indexed {
+  const known = rowWords.get(row);
+  if (known) return known;
+  const { project } = row;
+  const doc = {
+    title: wordsOf(String(project.number ?? ''), project.title, project.titleEn),
+    rest: wordsOf(project.companyName, project.companyNameEn, project.founderName, project.founderNameEn, project.sector?.name, project.stage?.name, ...[project.excerpt, project.excerptEn, project.details, project.detailsEn].map((text) => (text ? stripContacts(text) : text))),
+  };
+  rowWords.set(row, doc);
+  return doc;
+}
+
 function buildSearchText(project: PublicProject): string {
   return normalizeForSearch(
     [
@@ -238,10 +271,9 @@ function buildSearchText(project: PublicProject): string {
       project.founderNameEn,
       project.sector?.name,
       project.stage?.name,
-      project.excerpt,
-      project.excerptEn,
-      project.details,
-      project.detailsEn,
+      // M365-7 (rule 4): the mapper already cuts contacts out of the founder's text; the search text cuts them again,
+      // so the tab's box can never match a phone, an e-mail or a link.
+      ...[project.excerpt, project.excerptEn, project.details, project.detailsEn].map((text) => (text ? stripContacts(text) : text)),
     ]
       .filter(Boolean)
       .join(' '),

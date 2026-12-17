@@ -1108,7 +1108,21 @@ export const api = {
   deletePartner: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/partners/${id}`),
   savePartnersSettings: (input: Partial<PartnersSettings>) => call<{ settings: PartnersSettings }>('PUT', '/api/admin/partners/settings', input),
   promoLookup: (code: string) => call<{ promo: PromoRecord | null }>('GET', `/api/admin/partners/promo/${encodeURIComponent(code)}`),
+  // M365-18 «نماذج العقود».
+  contracts: () => call<ContractList>('GET', '/api/admin/contracts'),
+  createContract: (input: ContractInput) => call<{ template: ContractTemplate }>('POST', '/api/admin/contracts', input),
+  updateContract: (id: string, input: Partial<ContractInput>) => call<{ template: ContractTemplate }>('PUT', `/api/admin/contracts/${id}`, input),
+  deleteContract: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/contracts/${id}`),
+  saveContractSettings: (input: Partial<ContractSettings>) => call<{ settings: ContractSettings }>('PUT', '/api/admin/contracts/settings', input),
 };
+
+/** M365-18 «نماذج العقود» — mirrors server/src/contracts/service.ts. */
+export type ContractKind = 'nda' | 'mou' | 'other';
+export type ContractInput = { title: string; titleEn?: string; description?: string; descriptionEn?: string; kind?: ContractKind; fileUrl: string; fileUrlEn?: string | null; order?: number; visible?: boolean };
+/** `fileLink` / `fileLinkEn`: short-lived links to look at the stored files (the public link refuses them). */
+export type ContractTemplate = Required<ContractInput> & { id: string; createdAt: string; updatedAt: string; fileLink: string | null; fileLinkEn: string | null };
+export type ContractSettings = { note: string; noteEn: string };
+export type ContractList = { templates: ContractTemplate[]; settings: ContractSettings };
 
 /** M81 «صور التطبيق» — mirrors server/src/content/images.ts. */
 /** M270: `urlEn` is the same slot's picture for the English app; `bilingual` slots carry words, so the English upload shows beside them. */

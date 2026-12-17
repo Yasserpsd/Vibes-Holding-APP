@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { GATE_FIELDS } from '@/api/gateFields';
 import { env } from '@/config/env';
 import { getLang, t, tOptional } from '@/i18n';
+import { waAutofillHeader } from '@/lib/waAutofill';
 import { whatsappGateHolds } from '@/lib/whatsappGate';
 
 /** M253: one refused field of the body the app sent — which one, which line of it, and the sentence for under it. */
@@ -104,6 +105,9 @@ export async function apiRequest<T>(method: Method, path: string, options: Reque
   const headers: Record<string, string> = { accept: 'application/json', 'x-app-lang': getLang(), 'x-app-platform': Platform.OS, 'x-app-gate': GATE_FIELDS.join(','), 'x-app-version': env.appVersion };
   // M239: the installed binary's own version — the server's forced-update floor judges this, never the bundle's number.
   if (env.binaryVersion) headers['x-app-binary'] = env.binaryVersion;
+  // M365-1: Android tells WhatsApp a code is coming BEFORE the request that asks for one, and tells the server it did.
+  const autofill = waAutofillHeader(method, path);
+  if (autofill) headers['x-wa-autofill'] = autofill;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
 

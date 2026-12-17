@@ -4,7 +4,7 @@ import { apiGet } from './client';
 import { useAccountKey } from './content';
 
 // Mirrors server/src/renewal/service.ts (M299 «قبل التجديد»).
-export type RenewalNotice = { id: string; kind: 'hours' | 'renew14' | 'renew3' | 'ended' | 'anniversary'; title: string; body: string; screen: string; at: string };
+export type RenewalNotice = { id: string; kind: 'hours' | 'renew14' | 'renew3' | 'ended' | 'anniversary' | 'hq_visit'; title: string; body: string; screen: string; at: string };
 export type RenewalOverview = { recap: boolean; /** M305: «عامك مع النادي» is offered. */ year?: boolean; daysLeft: number | null; endDate: string | null; notices: RenewalNotice[] };
 export type RecapLineKey = 'meetups' | 'hqVisits' | 'hqHours' | 'partnerships' | 'projects' | 'services' | 'days';
 export type Recap = { available: boolean; endDate: string | null; daysLeft: number | null; lines: { key: RecapLineKey; count: number }[]; action: { screen: string } };

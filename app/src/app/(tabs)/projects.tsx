@@ -5,6 +5,7 @@ import { ActivityIndicator, FlatList, RefreshControl, ScrollView, Text, TextInpu
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useProjectFilters, useProjectsCount, useProjectsList } from '@/api/queries';
+import { useNotedProjects } from '@/api/projectNotes';
 import type { ProjectsSort, PublicProject } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { ASK_ADVISOR_CLEARANCE, useAdvisorScreen, useAskAdvisor } from '@/components/advisor/AskAdvisor';
@@ -62,7 +63,7 @@ export default function ProjectsScreen() {
   const router = useRouter();
   // M201: each card's «اسأل المستشار» opens the chat on that project.
   const askAdvisor = useAskAdvisor();
-  const { status } = useAuth();
+  const { status, me } = useAuth();
   const signedIn = status === 'signedIn';
   const [search, setSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -79,6 +80,8 @@ export default function ProjectsScreen() {
   // The «حسب اهتماماتي» filter belongs to a signed-in account: signing out drops it with the chip.
   const mineOn = mine && signedIn;
   const followingOn = following && signedIn;
+  // M365-16: on the «أتابعها» list, a small mark on the projects the member wrote a private note on (ids only).
+  const noted = useNotedProjects(followingOn ? String(me?.id ?? 'me') : null);
   const q = useDebounced(search.trim());
   // Tab screens keep the floating «اسأل المستشار» button above the tab bar.
   useAdvisorScreen({ type: 'screen', id: 'projects', title: t('tabs.projects') }, true);
@@ -240,6 +243,8 @@ export default function ProjectsScreen() {
       <Aurora />
       <FlatList
         data={rows}
+        // M365-16: the note marks arrive in their own answer; the cards redraw when they do.
+        extraData={noted.data}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item, index }) => {
           const card = (
@@ -248,6 +253,7 @@ export default function ProjectsScreen() {
               onPress={() => router.push({ pathname: '/project/[id]', params: { id: String(item.id) } })}
               onContact={() => router.push({ pathname: '/project/[id]', params: { id: String(item.id), contact: '1' } })}
               onAskAdvisor={() => askAdvisor({ type: 'project', id: item.id, title: item.title })}
+              noted={followingOn && Boolean(noted.data?.ids.includes(item.id))}
             />
           );
           // M130b (owner: «في تقل في تقليب بنك المشاريع»): the entrance animation is for the first

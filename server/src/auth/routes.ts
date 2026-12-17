@@ -7,6 +7,8 @@ import type { HubMode } from '../config.js';
 import { langOf, sourceOf, type AppLang } from '../lang.js';
 import type { Notifier } from '../mail/notify.js';
 import type { MeLocalizer } from './meEnglish.js';
+import { passkeyRoutes } from './passkeyRoutes.js';
+import type { PasskeyService } from './passkeys.js';
 import { MOCK_CODE } from '../hub/mock.js';
 import { mobileRule } from '../hub/countries.js';
 import { cleanEmail, COUNTRIES, EMAIL_INVALID_TEXT, EMAIL_POLICY_TEXT, GENERIC_PATTERN, inputFlags, isEmailShape, PHONE_POLICY_TEXT } from '../hub/phone.js';
@@ -51,6 +53,8 @@ export type AuthRoutesOptions = {
   refusals?: RefusalCounter;
   /** M267: which «أضف إلى المحفظة» buttons this server can serve (its credentials are set); absent in old tests: both false. */
   wallet?: { walletApple: boolean; walletGoogle: boolean };
+  /** M365-2: sign-in with a passkey (Face ID / fingerprint); absent in old tests: no route, `passkey: false`. */
+  passkeys?: PasskeyService;
 };
 
 const personaSchema = z.enum(['neutral', 'entrepreneur', 'investor']);
@@ -199,7 +203,7 @@ const deleteSchema = z.preprocess(
 );
 const meQuerySchema = z.object({ fresh: z.enum(['0', '1']).default('0') });
 
-export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { service, hubMode, social, notifier, personaChange, mailer, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals, wallet }) => {
+export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { service, hubMode, social, notifier, personaChange, mailer, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals, wallet, passkeys }) => {
   const limiter = new RateLimiter();
   const WINDOW = 15 * 60_000;
 
@@ -359,6 +363,8 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
     codeLogin: await service.codeLoginReady(),
     // M272: the gate draws its one number field only where this server has the route behind it.
     quickEntry: await service.codeLoginReady(),
+    // M365-1: `zero_tap` = on Android the WhatsApp code fills itself, and the code screen says so beforehand.
+    waAutofill: whatsapp?.codeAutofill ?? 'off',
     // M262 (owner, 2026-11-22: «تسهيل التسجيل»): the form may leave the password out only where the member can come
     // back without one — the number is proven on the form and the hub signs in with a WhatsApp code.
     passwordOptional: service.phoneProofRequired && (await service.codeLoginReady()),
@@ -369,6 +375,8 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
     // M267: the card screen offers «أضف إلى المحفظة» only for the wallet this server holds credentials for.
     walletApple: wallet?.walletApple ?? false,
     walletGoogle: wallet?.walletGoogle ?? false,
+    // M365-2: the app offers «الدخول ببصمة الوجه» only where the owner's switch is on and the hub keeps passkeys.
+    passkey: passkeys ? await passkeys.ready() : false,
     adminOnly: service.adminOnly,
     // M46: which social buttons the app may show (audiences configured on the server).
     social: social.status,
@@ -1198,4 +1206,8 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
       return { ok: true, cancelled: removed };
     }),
   );
+
+  // M365-2: the passkey routes live inside this plugin, so the hooks above (the sign-in device note of M264, the
+  // bundle scope of M343) cover them and the account answer is shaped by the same `withEnglish`.
+  if (passkeys) await app.register(passkeyRoutes, { service, passkeys, shapeMe: withEnglish });
 };
