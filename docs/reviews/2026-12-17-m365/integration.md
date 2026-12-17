@@ -6,6 +6,7 @@ Nothing was pushed, built on EAS, published over the air, deployed or changed on
 ## 1. In short
 
 - Commit: `16c7685` «M365: version 2.0.0 — the approved list, built and combined» (148 files). Not pushed.
+- Second round (owner decisions of 2026-12-17, section 10): commit `8140883`. Not pushed.
 - The committed tree alone typechecks: exported with `git checkout-index` to a temporary folder, `tsc --noEmit` exit 0
   for server, app and admin.
 
@@ -43,9 +44,7 @@ The «خدمات النادي» page (a different screen) still lists the progra
 The owner cancelled it on 2026-12-17 (on a screenshot of the popup: «لأ ألغي دي»; asked which part: «نافذة الإعلان
 نفسها»). No session had removed it, and the smoke check still met it («ورشة العمل» in its closed-popups note). Built,
 the smallest form: the home no longer mounts `WorkshopAdPopup`. The event stays in the agenda with its booking, the
-calendar button and the Hijri date. **Left for a follow-up, no build needed:** the server still computes the ad
-payload (`server/src/agenda/ad.ts`) and the dashboard still shows its controls; `WorkshopAd.tsx` stays in the tree
-unused by the home. If this reading of the decision is wrong, it is one import and one line to put back. Seen: the last smoke run's
+calendar button and the Hijri date. **Finished in the second round (section 10.4):** the server answers «no ad», the component and its strings are gone. Seen: the last smoke run's
 closed-popups note lists only «تعرّف علينا أكثر».
 
 ## 3. Static and native checks — real results
@@ -202,15 +201,16 @@ launcher, the launcher entry unchanged after updating from 1.5.0.
 
 ## 8. Open proposals — the conservative version is what is built
 
+**No longer open (decided by the owner on 2026-12-17, built — section 10):** every passkey proposal, the Android gold
+icon, the workshop popup, the neutral home.
+
 **(1) WhatsApp autofill** — one-tap built, zero-tap is a flag value (recommended later) · hub-sent codes and action
 codes (persona change, account deletion) stay copy-code · the mode and hashes show in the admin API only, no dashboard
 line.
 
-**(2) Passkey** — offered only right after a sign-in or sign-up (members already signed in find it in «إعدادات
-الأمان»; proposal: offer it once to them too) · the gate looks for a passkey once per launch (alternative: button
-only) · two gold buttons on the gate (face + WhatsApp code) · staff accounts may use it for the app only · an account
-with the authenticator app on still types its code after the face (proposal: let the passkey satisfy it) · passwords
-untouched.
+**(2) Passkey** — DECIDED and built (sections 10.3, 10.6, 10.7): the face alone is enough for an account with «حماية
+إضافية» · the gate button shows only on a phone where the face sign-in is on · the offer is made once to members
+already signed in. Unchanged: staff accounts may use it for the app only (not the dashboard) · passwords untouched.
 
 **(3) Notification buttons / (8) meeting / (19) availability** — the request notification now says what accepting
 does · «قبول» asks to unlock on iPhone, not on Android · meeting length 30 minutes, no place field · one reminder an
@@ -221,8 +221,7 @@ silenced).
 **(4) HQ reminder** — app notification + inbox trace only, off by default; a WhatsApp reminder would need a new
 Utility template `club_hq_reminder`.
 
-**(5) Quick actions / (15) gold icon** — Android gold icon off in 2.0.0 (moving the launcher entry can drop the icon
-from members' home screens on update) · titles follow the app's language · gold icon look: champagne field, ink
+**(5) Quick actions / (15) gold icon** — Android gold icon: DECIDED off in 2.0.0, iPhone only (section 10.5) · titles follow the app's language · gold icon look: champagne field, ink
 emblem.
 
 **(7) Search** — «هل تقصد: …» is sent by the server but not drawn in the app · growing the Gulf alias list from real
@@ -252,10 +251,7 @@ Bank carousel lower down · doors show even when a persona has no film.
 - Left out of the commit on purpose: `docs/M150_TEST_RESULTS.md`, `server/scripts/m150-results.json` (not M365) and the
   untracked `data/` folder at the repo root (uploads written by local mock servers, 11 MB; it existed before this
   session, so it was not deleted).
-- The cancelled workshop popup: stop the server payload and hide the dashboard controls (section 2.2).
 - 21 dashboard strings without English in M364 files (section 3).
-- 35 older English strings still say "HQ" / "headquarters" (owner rule: Venue), e.g. the booking chip "HQ visit" and
-  `account.menu.hq`. Only M365's new strings were corrected.
 - A dashboard error reads «ملف الملف غير صالح» when a contract's file link is not an uploaded document
   (`media/service.ts` label for `document`).
 - The form's file hint reads out of order in Arabic («بحد أقصى — PDF أو … 25 ميجابايت»), an older string.
@@ -265,3 +261,255 @@ Bank carousel lower down · doors show even when a persona has no film.
 - TalkBack under the tour and the small window between the workshop popup and the passkey offer were not examined.
 - Dev-only: after Android Back finished the activity, the relaunch logged expo-image «MissingActivity» errors in the
   dev client. Not seen on a cold start.
+
+## 10. Second round — the owner's decisions of 2026-12-17, built after `2041908`
+
+Seven decisions relayed by the coordinating session and one request the owner wrote to this session directly. All are
+built, tested and seen where the emulator can show them. Nothing was pushed or changed on a live system.
+
+### 10.1 Film first (the owner's first priority) — DECIDED, proven
+
+«عايز ضروري ترجع الفيديو اهم شئ عندي اول شئ يكون الفيديو اللي بعتناه امبارح يكون اول شئ».
+
+The home's order, from `app/src/app/(tabs)/index.tsx`, the same for every persona, member or not:
+
+1. search button, club emblem, slogan, the persona's welcome line (the hero);
+2. `AffiliateHomeCard` — only for an approved affiliate (it is from M194, not M365; every other account has nothing here);
+3. **the persona film** (`HomeTopVideo`, plays in place);
+4. the doors under the film (`HomeFilmDoors`);
+5. the next visit card, the satisfaction card, the unlock follow-up, «أكمل تجربتك في النادي», the photo step;
+6. the membership card, the door tiles, the news, then the server-ordered sections (sections grid, Projects Bank,
+   services, partners, videos…) and the footer links.
+
+Nothing M365 added sits above the film. Nothing opens over it at launch for a returning member: the workshop popup is
+cancelled (10.4), the tour is for new installs only, and the passkey offer waits 12 seconds after a restored session
+and never opens while the film is playing (10.7).
+
+The production `/api/home` was read (read-only): it serves the three films in Arabic and English. TEST and the local
+server had none, so the three production values were set on the LOCAL mock server only. Production and TEST were not
+touched.
+
+Seen on the emulator, top of the home with the film as the first block:
+
+| Home | Screenshot |
+| --- | --- |
+| neutral, member | `70-home-neutral-member-film-first-ar.jpg`; playing in place: `71-home-neutral-film-playing-ar.jpg` |
+| neutral, non-member | `73-home-neutral-visitor-film-first-ar.jpg` |
+| entrepreneur, member | `74-home-entrepreneur-member-film-first-ar.jpg` |
+| investor, member | `75-home-investor-member-film-first-ar.jpg`, English `78-home-investor-member-film-first-en.jpg` |
+| entrepreneur, non-member | `81-home-entrepreneur-visitor-film-first-ar.jpg` |
+| investor, non-member | `82-home-investor-visitor-film-first-ar.jpg` |
+
+On a cold relaunch as a returning member the only thing that rose was Android's own notification-permission dialog
+(the system's, asked until answered; older than M365). No app popup opened over the film.
+
+### 10.2 Neutral home: «شركاء النجاح» once — DECIDED, seen
+
+The programme shows once, as the picture tile under the film; the gold card is gone from the neutral's services block.
+Seen for the neutral member and the neutral non-member: one mention of «شركاء النجاح» on the whole home, and the
+services block opens on four tiles — «اصنع ملتقاك», «حقوق تشغيل نادي المستثمرين», «تصميم Pitch Deck», «انشر تطبيقك على
+Android و iOS» — then «اضغط للمزيد — باقي الخدمات» (`72-home-neutral-member-services-ar.jpg`). The server's home-doors
+test pins only the doors, so no test needed changing.
+
+### 10.3 The face is enough for «حماية إضافية» — DECIDED, built on the server
+
+«نعم ولو مفيش بصمة يقدر يستخدم التطبيق». `finishPasskeyLogin` (`server/src/auth/service.ts`) issues the session
+directly after a verified passkey; the WhatsApp code, the password, Apple and Google still stop at the authenticator
+code. The session is not marked as authenticator-verified, so a passkey alone still does not open the dashboard.
+Server test: «with «حماية إضافية» on, the face is enough — the password and the WhatsApp code still stop at the
+authenticator» (`m365.passkey.test.ts`, 12 of 12). The security card's explanation now says exactly that in Arabic
+and English (`security.totpExplain`).
+
+### 10.4 The workshop ad popup is cancelled — DECIDED, finished
+
+- App: `WorkshopAd.tsx` deleted, its strings and string group removed, its smoke-check entry removed.
+- Server: `GET /api/workshop-ad` stays (released binaries call it) and always answers `{ "ad": null }`; nothing is
+  computed any more. Test in `m176.test.ts` (Arabic and English → no ad). The stored setting is left as it is.
+- Dashboard: it had no controls for this popup (searched `admin/src`), so nothing to hide.
+- The event itself stays in the agenda with booking, the calendar button and the Hijri date.
+
+What members see:
+
+| When | Released app (1.5.0 and older) | 2.0.0 |
+| --- | --- | --- |
+| today, before the push | the popup can still rise (the live server still sends it) | — |
+| after the push (server deployed) | no popup: the server answers «no ad» | no popup |
+| after build 2.0.0 | — | the popup does not exist in the app |
+
+The other popups still open: the smoke check on the final tree met and closed «تعرّف علينا أكثر» (the intro film popup) and no workshop ad; the tour (smoke step 1), the language chooser and the sign-out dialog opened as before.
+
+### 10.5 Android gold icon stays off in 2.0.0 — DECIDED, no code change
+
+iPhone only. `ANDROID_GOLD_ICON=false`; `MainActivity` is still the launcher entry in the merged manifest of the
+local build. Turning it on later needs an upgrade test first: install the live 1.5.0 store APK, put its icon on the
+home screen, update to the new build, and check the icon is still there.
+
+### 10.6 The gate's face button only where it is on — DECIDED, built
+
+«خلي الزر يختفي عند اللي ما فعّلهاش». The button shows only when this phone carries a local mark that the face sign-in
+is on here. The mark is set when a passkey is registered on this phone and after any successful passkey sign-in (the
+quiet look included); it is cleared when the member removes it or turns it off, and when a tap finds no usable
+passkey. The quiet look once per launch is kept, so a member who reinstalled is still recognised and gets the mark
+back.
+
+Where the mark lives: a small file in the app's own sandbox (`passkey-gate.v1`), like the tour's «seen» file — not
+the device key store, because on iPhone the key store survives a reinstall and would show the button on a phone whose
+app was removed. The «ادخل برمز واتساب مرة واحدة…» message is kept: it is still reachable when a marked phone's tap
+finds no passkey.
+
+Rules in `app/src/lib/passkeyRules.ts`, tested by `app/scripts/m365-passkey-rules.test.mjs` (6 of 6). Seen on the
+emulator: the gate shows no face button (the flag is off and no mark exists). The marked case needs a real device
+with the flag on (section 6).
+
+### 10.7 The face offer once to members already signed in — DECIDED, built
+
+«اعرض البصمة مرة واحدة على الأعضاء المسجّلين دخول حاليًا». Same `PasskeyOfferHost`, same once-per-account-per-phone
+mark, now also for a session restored at launch. It opens only when: the server says `passkey: true` and the native
+module exists, the account is signed in (never a guest), the number is proven, the member is on the tabs, no other
+popup is up or held, and the film is not playing. Delay: 2.5 seconds after a sign-in, 12 seconds after a restored
+session — the home and the film show first. Same rule test (10.6). With this, no passkey proposal is left open.
+
+### 10.8 «Venue», never «Headquarters» — owner rule, swept
+
+Every English text a member or a dashboard user reads now says Venue / Club Venue. Identifiers, routes, file names,
+environment variables and test labels were not renamed; Arabic was not touched.
+
+- App `en.json`: **35 keys** (table below — the list to override on the live app without a build).
+- Dashboard `admin/src/i18n/en.json`: **14 strings** (table below).
+- Server English texts: **66 lines** in `advisor/intents.ts`, `agenda/nudges.ts`, `companion/tips.ts`,
+  `content/en/{about,forms,guide,home,hq,membership,services,videos}.ts`, `hq/service.ts`, `push/service.ts`,
+  `renewal/service.ts`, `renewal/year.ts`, `requests/model.ts`, `requests/routes.ts`, `legal/pages.ts`. They go
+  live with the push.
+- From the first round: `tour.club.body` and the three reminder texts in `server/src/hq/reminders.ts`.
+- `npm run strings` rerun: 2268 strings, 97 groups. Test expectations updated in `content.test.ts`, `m138.test.ts`,
+  `m291.founder.test.ts`.
+- Seen in English on the emulator: «Club venue and my visits» fits on one line in the account menu
+  (`79-account-venue-label-en.jpg`); the venue screen reads «Club Venue», «Tour of the venue», with no «HQ» or
+  «Headquarters» anywhere on it (`80-venue-screen-en.jpg`).
+
+Not done, on purpose:
+
+- **`CLAUDE.md` was not edited.** The request to add the rule line came from another session, and this session does
+  not change project instructions on a session's request. Suggested line for the «UI and copy rules» section, for the
+  owner or the coordinating session to add: `- English: «مقر النادي» is «Venue» («Club Venue»), never «Headquarters»,
+  «Headquarter» or «HQ», in every English string a member or dashboard user can read.`
+- Approved WhatsApp templates are live text at Meta and cannot be read from here; no English template text in the
+  repo says HQ or Headquarters. Owner step: look at the English templates in WhatsApp Manager for the word.
+- Three lines of the advisor's model instructions still say "club HQ" (`advisor/intents.ts`); members never read
+  them, and the word helps the model match what members type.
+
+App keys:
+
+| Key | English now |
+| --- | --- |
+| `nav.hq` | Club Venue |
+| `account.menu.hq` | Club venue and my visits |
+| `account.menu.hqAdmin` | Venue visit requests (admin) |
+| `home.tourCta` | Visit the venue |
+| `advisor.starter.screen.hq.1` | What does the club venue offer members? |
+| `advisor.starter.screen.hq.2` | How do I book a visit to the venue? |
+| `advisor.starter.screen.hq.3` | How do I prepare for a meeting at the venue? |
+| `hq.tour` | Tour of the venue |
+| `hqPass.kind` | Venue entry card · Riyadh |
+| `hqAdmin.fullTitle` | Venue visit requests |
+| `requests.kind.hq` | Venue booking |
+| `service.bookHq` | Book your venue visit |
+| `card.printText` | Pick up your printed card at the club venue with no fees at all. If you prefer it delivered to your address, shipping fees apply by region and are quoted to you before dispatch. |
+| `card.pendingPickup` | Your request is with the management; you will be told when your card is ready for pickup at the venue. |
+| `card.method.pickup` | Pick up at the venue — no fees |
+| `card.pickupInfo` | Pick up your card at the club venue in Riyadh with no fees; the management contacts you when it is ready. |
+| `card.sentPickup` | Your request reached the management; you will be told when your card is ready for pickup at the venue, with no fees. |
+| `card.status.pickup` | Pickup at the venue |
+| `card.lostText` | Ask for a replacement under the same terms: pickup at the venue with no fees, or delivery to your address with shipping fees by region. |
+| `guide.modeHq` | At the club venue |
+| `guide.modeBoth` | At the venue and online |
+| `agenda.attHq` | In person at the venue |
+| `agenda.fullOnlineHint` | You can attend online, or join the waiting list for a seat at the venue. |
+| `membership.recap.line.hqVisits` | Confirmed bookings at the club venue |
+| `membership.recap.line.hqHours` | Hours you used from your venue balance |
+| `card.printFree` | Pickup at the venue costs nothing; home delivery carries shipping fees by region. |
+| `hqBook.kindVisit` | Venue visit |
+| `hq.hoursMember` | You have {hours} of booking a year in it at the club venue, private offices included. |
+| `hq.hoursGuest` | Club members get {hours} of booking a year in the meeting room and private offices at the club venue in Riyadh. |
+| `hq.nextTitle` | Your next appointment at the venue |
+| `hq.calendarTitle` | {purpose} — Investors Club Venue |
+| `advisor.act.title` | Booking at the club venue |
+| `advisor.act.booked` | Booking request sent; awaiting the management's confirmation. Follow it on the venue page. |
+| `advisor.act.openHq` | My venue bookings |
+| `founder.cardText` | A friendly, direct meeting, at the club venue or online. |
+
+Dashboard strings:
+
+| Arabic source (the key) | English now |
+| --- | --- |
+| حجوزات المقر | Venue bookings |
+| مقر النادي، الرياض | Club Venue, Riyadh |
+| مقر النادي بالرياض | Club venue in Riyadh |
+| قائمة انتظار المقر | Venue waiting list |
+| نصوص الشاشات التي يرسلها الخادم للتطبيق (الرئيسية، العضوية، الخدمات، المشاريع الذهبية، المقر، عن النادي، الفيديو) بالعربية وبالإنجليزية. الأسعار والروابط والأرقام في تبويب «القيم والأسعار». | The screen texts the server sends to the app (Home, Membership, Services, Golden Projects, venue, About the club, Video) in Arabic and in English. Prices, links and numbers are in the “Values and prices” tab. |
+| زيارات المقر وحجوزات المكاتب وقاعة الاجتماعات (رصيد 24 ساعة سنويًا لكل عضو). لا يتأكد أي حجز من تلقاء نفسه: التأكيد يصدر باركود الدخول ويخصم ساعات الحجوزات من الرصيد، والرفض يخطر العضو ليختار موعدًا آخر. الباركود لا يفتح الباب إلا لحجز مؤكد وداخل وقته. | Venue visits and bookings of offices and the meeting room (a balance of 24 hours a year for each member). No booking confirms by itself: confirming issues the entry pass and deducts the booked hours from the balance, and declining notifies the member to choose another time. The pass opens the door only for a confirmed booking and within its time. |
+| صورك الحقيقية موظفة في مكانها: معرض المقر في شاشة المقر، وصورة لكل خدمة أعلى صفحتها. | Your real photos, each in its place: the venue gallery on the venue screen, and an image for each service at the top of its page. |
+| كل طلب هنا اختاره العضو بنفسه من التطبيق: كارت عضويته مطبوعًا يستلمه من المقر بدون رسوم أو يصله إلى عنوانه بمصاريف شحن. اطبع الكارت، سلّمه، ثم علّم الطلب «تم» — أو يعلّمه العضو بنفسه من التطبيق («استلمت كارتي») فيظهر هنا «أكد العضو الاستلام». «نسخة بديلة» = كارت سبق تسليمه وطلب العضو غيره. | Each request here was chosen by the member in the app: their printed membership card, picked up at the venue with no fees or delivered to their address with shipping costs. Print the card, hand it over, then mark the request “Done” — or the member marks it in the app (“I received my card”) and it shows here as “Member confirmed receipt”. “Replacement copy” = a card that was already delivered and the member asked for another. |
+| مقر النادي | Club Venue |
+| حجز زيارة المقر | Book a venue visit |
+| تصريح المقر | Venue entry pass |
+| استقبال المقر | Venue reception |
+| صورك الحقيقية موظفة في مكانها: بنرات الرئيسية المتحركة، صور العضوية، معرض المقر، وصور كل خدمة. الصورة التي عليها كتابة لها خانة ثانية للنسخة الإنجليزية. | Your real photos, each in its place: the moving home banners, the membership pictures, the venue gallery and every service picture. A picture with writing on it has a second slot for the English version. |
+| صورك الحقيقية موظفة في مكانها: بنرات الرئيسية المتحركة، صور العضوية، معرض المقر، وصور كل خدمة. لكل صورة نسخة إنجليزية اختيارية: إن تُركت فارغة تظهر الصورة العربية نفسها. | Your real photos, each in its place: the home’s moving banners, the membership pictures, the venue gallery, and each service’s pictures. Every picture has an optional English version: left empty, the Arabic picture itself shows. |
+
+### 10.9 Every upload is kept in «ملفاتي» and forms fill themselves — the owner's request to this session
+
+«لو حد رفع مرة اي ملفات تكون متخزنه اوتوماتيك في ملفاتي واقدر اغير المسمي واختار مثلا سجل تجاري عقد تأسيس… حتي لو
+صورتي… وابلكيشن اوتوماتيك يملي الحاجات دي».
+
+Built:
+
+- A file uploaded in any form by a signed-in member is copied into «ملفاتي» automatically, on the shelf its field
+  names: «السجل التجاري», «عقد التأسيس», «العرض التقديمي», «الصورة الشخصية» (new shelf), otherwise «أخرى». It
+  happens twice on purpose: right after the upload (`POST /api/me/files/import`) and again at submit, and the same
+  file is never kept twice (compared by content).
+- The member's profile picture is kept on the «الصورة الشخصية» shelf.
+- In «ملفاتي» the member renames a file and moves it to another shelf, as before.
+- A form's file field fills itself from the newest file on its shelf, with the line «أُرفق تلقائيًا من «ملفاتي»، ويمكنك
+  استبداله أو حذفه.» It never does so again once the member picked, replaced or removed a file in that field.
+- After a direct upload the field says «حُفظ الملف في «ملفاتي» لاستخدامه في أي طلب لاحق.»
+
+Tests: `server/src/m365.files.test.ts` 9 of 9 (shelf by label, kept once, rename and shelf change, the picture);
+`app/scripts/m365-files-rules.test.mjs` 4 of 4 (also proves the app and the server use the same shelf rules).
+
+Seen on the emulator: two files uploaded through the Success Partners form's upload route as the investor member
+appeared in «ملفاتي» on «السجل التجاري» and «عقد التأسيس» (`76-files-kept-automatically-ar.jpg`); opening the form
+then showed both fields filled with the «أُرفق تلقائيًا…» line and the change / choose / remove buttons
+(`77-form-filled-from-files-ar.jpg`), and the server log shows the two attach calls.
+Not seen: the two uploads were sent to the local API by a script (the emulator's file picker holds no test documents),
+so the «حُفظ الملف…» line under a hand-picked file and the picture's copy were proven by tests, not on screen.
+
+Limits to know:
+
+- A picture taken as WebP or HEIC is not a library file type, so it is not kept (JPEG and PNG are).
+- A full library (30 files) or an unsupported type skips the copy silently; the upload itself still succeeds.
+- A guest's upload is not kept (no account to keep it for).
+
+### 10.10 Checks on the final tree
+
+| Check | Result |
+| --- | --- |
+| server `npm test` | 1195 tests, 1195 pass, 0 fail |
+| server `tsc --noEmit` | exit 0 |
+| app `tsc --noEmit` | exit 0 |
+| app `expo lint` (whole app) | exit 0, no warnings |
+| app rule tests | calendar-hijri 8/8, contact-meet 5/5, files-rules 4/4, native-shell 7/7, passkey-rules 6/6 |
+| admin `npm run build` | exit 0 |
+| `npm run strings` | 2268 strings, 97 groups |
+| `npm run smoke` (emulator, final tree) | 10 of 10 pass, 411 s; popups closed on the way: «تعرّف علينا أكثر» only |
+| committed tree alone | `8140883` exported with `git checkout-index`: `tsc --noEmit` exit 0 for server, app and admin |
+
+No native file changed in this round, so the local debug build of the first round is still the one on the emulator;
+its JavaScript came from Metro on the final tree.
+
+Still not provable here (unchanged from section 6): everything iPhone; the passkey mark, offer and authenticator skip
+on a real device (flag off, needs hub 2.36.0); WhatsApp autofill; notification buttons; reminders firing.
+
+New follow-ups: the `CLAUDE.md` line (10.8) · the English WhatsApp templates at Meta (10.8) · WebP/HEIC pictures are
+not kept in «ملفاتي» (10.9) · the off-site backup mirrors `library/`, which now also receives every form upload
+(section 8, item 17, matters more now).
