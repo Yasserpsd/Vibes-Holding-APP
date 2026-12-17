@@ -7,6 +7,7 @@ import { AppButton } from '@/components/AppButton';
 import { FormField } from '@/components/FormField';
 import { Notice } from '@/components/Notice';
 import { t } from '@/i18n';
+import { useCopiedCode } from '@/lib/copiedCode';
 import { useReadyMessage } from '@/lib/readyMessage';
 import { toAsciiDigits } from '@/lib/validation';
 import { useWaAutofill } from '@/lib/waAutofill';
@@ -92,6 +93,11 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
   // M365-1: the code WhatsApp handed to the app (one-tap «Autofill», or zero-tap by itself) is typed for the member.
   const autofill = useWaAutofill((digits) => {
     if (unsent || digits.length !== 4) return;
+    setCode(digits);
+    void submit(digits);
+  });
+  // 2026-12-18 (iPhone): «نسخ الرمز» in WhatsApp, back to the app, and the copied code finishes the step.
+  useCopiedCode(4, !unsent && !busy && code.length < 4, (digits) => {
     setCode(digits);
     void submit(digits);
   });
