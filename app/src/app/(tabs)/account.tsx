@@ -19,6 +19,7 @@ import { BanCard } from '@/components/BanNotice';
 import { MembershipStatusCard } from '@/components/MembershipStatusCard';
 import { entranceDelay, FadeInView, PopIn, PressScale, Skeleton, SkeletonBlock, SkeletonFrame } from '@/components/motion';
 import { Notice } from '@/components/Notice';
+import { PasskeyEntry } from '@/components/PasskeyEntry';
 import { PlaceholderScreen } from '@/components/PlaceholderScreen';
 import { CompleteProfilePopup, CompletionMeter, profileCompletion } from '@/components/ProfileCompleteness';
 import { DeletionBanner } from '@/components/DeletionBanner';
@@ -51,6 +52,8 @@ export default function AccountScreen() {
   const { data: store } = useStoreConfig();
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+  // The face sign-in's refusal on the guest screen («حسابي»), shown under its button.
+  const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
   // M75: opening حسابي clears its +N badge.
   useFocusEffect(
     useCallback(() => {
@@ -103,6 +106,11 @@ export default function AccountScreen() {
         description={t(config?.quickEntry ? 'quick.subtitle' : 'account.guestDescription')}
       >
         <FadeInView delay={120} style={styles.actions}>
+          {/* Owner, 2026-12-18 (iPhone 2.0.0: signed out, no face button, the WhatsApp code again): a signed-out member
+              lands HERE, not on the welcome gate, so the face sign-in stands here too — the same button and the same
+              once-per-launch quiet look, drawn only where this phone has it on. */}
+          <PasskeyEntry onMessage={setPasskeyNote} />
+          {passkeyNote ? <Notice tone="warning" text={passkeyNote} /> : null}
           {/* M272 (owner: «هو الدخول السريع اللي اتفقنا عليه فين؟»): a phone that once chose «المتابعة كضيف» never
               meets the gate again, so its one number field stands here too; the two old buttons return only where
               the server cannot answer it. */}
