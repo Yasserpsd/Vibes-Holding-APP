@@ -217,6 +217,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     './plugins/withAndroidNoBackup',
     // Portrait stays, but as an optional hardware feature (Play's availability notice of 2026-11-19). Native: next build.
     './plugins/withAndroidPortraitOptional',
+    './plugins/withAndroidCameraOptional',
     // Privacy: no picture of the last screen in Android's recent-apps list (Android 13+). Native: the 1.5.0 build.
     './plugins/withAndroidRecentsCover',
     // M365-15: Android's side of the gold icon (ANDROID_GOLD_ICON): off = no alias, MainActivity stays the launcher as in
