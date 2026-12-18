@@ -10,6 +10,7 @@
 // English; they go to the English twin of each slot. An English app turns through its English pictures ONLY, so the
 // main picture (no Arabic on it) is written to the main slot's English twin too.
 //   node scripts/door-pictures-partners-2026-12-18.mjs <folder-with-english-3..9.webp> prod en --apply
+// `--only=<photo>` sends one picture again (photo 3, both languages: the «4.5» store rating was taken off it).
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -20,6 +21,7 @@ const [source, ...args] = process.argv.slice(2);
 if (!source) throw new Error('usage: <folder> [prod] [--apply]');
 const api = args.includes('prod') ? API_PROD : API;
 const apply = args.includes('--apply');
+const only = Number(args.find((one) => one.startsWith('--only='))?.slice(7)) || null;
 const lang = args.includes('en') ? 'en' : 'ar';
 const call = (pathname, options) => adminCall(pathname, options, api);
 const out = new URL('./door-pictures/', import.meta.url);
@@ -67,7 +69,7 @@ async function upload(name, bytes) {
 
 const { slots } = await call('/api/admin/content/images');
 const byKey = new Map(slots.map((slot) => [slot.key, slot]));
-for (const step of PLAN) {
+for (const step of PLAN.filter((one) => !only || one.photo === only)) {
   const slot = byKey.get(step.key);
   if (!slot) throw new Error(`${step.key}: no such slot on this server`);
   const name = `partners-${step.photo}${lang === 'en' ? '-en' : ''}.webp`;
