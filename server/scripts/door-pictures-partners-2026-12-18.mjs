@@ -6,6 +6,10 @@
 //
 //   node scripts/door-pictures-partners-2026-12-18.mjs <folder-with-3..9.webp>              → makes the files, dry run
 //   node scripts/door-pictures-partners-2026-12-18.mjs <folder> prod --apply                  → uploads them
+// `en` (owner, same day: «غير كل الكلام علي الصور و ارفعه»): the folder holds the same pictures with the wording in
+// English; they go to the English twin of each slot. An English app turns through its English pictures ONLY, so the
+// main picture (no Arabic on it) is written to the main slot's English twin too.
+//   node scripts/door-pictures-partners-2026-12-18.mjs <folder-with-english-3..9.webp> prod en --apply
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -16,6 +20,7 @@ const [source, ...args] = process.argv.slice(2);
 if (!source) throw new Error('usage: <folder> [prod] [--apply]');
 const api = args.includes('prod') ? API_PROD : API;
 const apply = args.includes('--apply');
+const lang = args.includes('en') ? 'en' : 'ar';
 const call = (pathname, options) => adminCall(pathname, options, api);
 const out = new URL('./door-pictures/', import.meta.url);
 const W = 1080;
@@ -65,12 +70,17 @@ const byKey = new Map(slots.map((slot) => [slot.key, slot]));
 for (const step of PLAN) {
   const slot = byKey.get(step.key);
   if (!slot) throw new Error(`${step.key}: no such slot on this server`);
-  const name = `partners-${step.photo}.webp`;
+  const name = `partners-${step.photo}${lang === 'en' ? '-en' : ''}.webp`;
   const bytes = await fitted(step);
   await sharp(bytes).toFile(new URL(name, out).pathname.replace(/^\/([A-Z]:)/, '$1'));
-  console.log(`${apply ? '' : '[dry run] '}${step.key} ← ${name} (${step.fit}) — ${step.what}; was ${slot.url ?? 'empty'}`);
+  console.log(`${apply ? '' : '[dry run] '}${step.key} ← ${name} (${step.fit}) — ${step.what}; was ${(lang === 'en' ? slot.urlEn : slot.url) ?? 'empty'}`);
   if (!apply) continue;
   const url = await upload(name, bytes);
-  await call('/api/admin/content/image', { method: 'PUT', body: JSON.stringify({ key: step.key, url, lang: 'ar' }) });
+  await call('/api/admin/content/image', { method: 'PUT', body: JSON.stringify({ key: step.key, url, lang }) });
+}
+const main = byKey.get('home.door.partners');
+if (lang === 'en' && main?.url && !main.urlEn) {
+  console.log(`${apply ? '' : '[dry run] '}home.door.partners (en) ← its own picture`);
+  if (apply) await call('/api/admin/content/image', { method: 'PUT', body: JSON.stringify({ key: main.key, url: main.url, lang: 'en' }) });
 }
 if (apply) console.log('done');
