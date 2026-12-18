@@ -15,6 +15,7 @@ import { entranceDelay, FadeInView, GrowBar, PopIn, PressScale } from '@/compone
 import { Notice } from '@/components/Notice';
 import { PaperCard } from '@/components/paper';
 import { audienceBadge } from '@/components/PostsBlock';
+import { PostShareRow } from '@/components/PostShareRow';
 import { StateView } from '@/components/StateView';
 import { StructuredText } from '@/components/StructuredText';
 import { t } from '@/i18n';
@@ -59,6 +60,7 @@ export default function PostScreen() {
   }, [openedId]);
 
   const isPoll = post?.kind === 'poll';
+  const hasMedia = Boolean(post && (post.cover || post.youtubeId || post.video?.url || post.images.length));
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: event ? t('posts.event') : isPoll ? t('poll.badge') : t('nav.post') }} />
@@ -95,6 +97,13 @@ export default function PostScreen() {
               <CachedImage source={{ uri: sized(uri, 400) }} style={styles.image} resizeMode="contain" accessibilityLabel={post.title} />
             </FadeInView>
           ))}
+          {/* M366 (owner, 2026-12-18): LinkedIn, X, WhatsApp, «نسخ» — right under the picture; a message without
+              pictures or video carries the row under its letter instead. Hidden for «لك خصيصًا» and polls. */}
+          {hasMedia ? (
+            <FadeInView delay={entranceDelay(1)}>
+              <PostShareRow post={post} />
+            </FadeInView>
+          ) : null}
           <View style={styles.meta}>
             <PopIn style={styles.badge}>
               <Ionicons name={event ? 'calendar' : isPoll ? 'stats-chart' : 'megaphone-outline'} size={14} color={colors.goldInk} />
@@ -118,6 +127,11 @@ export default function PostScreen() {
               {!event && !isPoll ? <Text style={styles.letterSign}>{t('posts.signature')}</Text> : null}
             </PaperCard>
           </FadeInView>
+          {!hasMedia ? (
+            <FadeInView delay={entranceDelay(2)}>
+              <PostShareRow post={post} />
+            </FadeInView>
+          ) : null}
           {event ? (
             <FadeInView delay={entranceDelay(2)}>
               <EventCard event={event} />

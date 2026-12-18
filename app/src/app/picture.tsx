@@ -1,11 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { requireOptionalNativeModule } from 'expo';
-import * as FileSystem from 'expo-file-system/legacy';
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
-import { PHOTO_MAX_BYTES, pictureApi, useMyPicture, usePictureRefresh, type MyPicture } from '@/api/picture';
+import { pictureApi, useMyPicture, usePictureRefresh, usePictureSuggestion, type MyPicture } from '@/api/picture';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppButton } from '@/components/AppButton';
 import { FlagPin } from '@/components/directory/DirectoryParts';
@@ -13,6 +11,7 @@ import { GlassCard, GoldGradient } from '@/components/lux';
 import { LockedNotice } from '@/components/LockedNotice';
 import { PressScale } from '@/components/motion';
 import { Notice } from '@/components/Notice';
+import { PhotoChoices } from '@/components/PhotoChoices';
 import { Screen } from '@/components/Screen';
 import { StateView } from '@/components/StateView';
 import { t } from '@/i18n';
@@ -20,43 +19,16 @@ import { textStart } from '@/i18n/direction';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 import { CachedImage } from '@/components/CachedImage';
+import { canPickPhoto } from '@/lib/memberPhoto';
 
 /**
  * M315 (owner, 2026-12-01: «لازم كل اكونت ليه صورة… يقدر يغيرها او يرفع صورته… والأفضل تنصحه يرفع صورته عشان تظهر
  * للأعضاء»): the account's picture. Every account already wears a face of its country; here the member uploads his
  * own photo (the advice at the top) or picks another face of the club's library. Open to every signed-in account.
  *
- * The photo picker is native and arrived with the 1.4.0 binaries; an older binary falls back to the document
- * picker it already has, and one without either says so quietly (a missing native module must never be required).
+ * M366: the three ways to a real photo (lib/memberPhoto, components/PhotoChoices) — a picture he already has, the
+ * camera on a 2.0.1+ binary, and the phone's photos — lead the page while he wears a library face.
  */
-const imagePicker = requireOptionalNativeModule('ExponentImagePicker')
-  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
-    (require('expo-image-picker') as typeof import('expo-image-picker'))
-  : null;
-const documentPicker = requireOptionalNativeModule('ExpoDocumentPicker')
-  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
-    (require('expo-document-picker') as typeof import('expo-document-picker'))
-  : null;
-
-const TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
-
-type Picked = { uri: string; mimeType: string; size: number };
-
-/** One picture from the phone: the photo library (cut square and shrunk by the system) or, on an older binary, a file. */
-async function pickPhoto(): Promise<Picked | null> {
-  if (imagePicker) {
-    const result = await imagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
-    const asset = result.canceled ? null : result.assets[0];
-    if (!asset) return null;
-    return { uri: asset.uri, mimeType: asset.mimeType && Object.values(TYPES).includes(asset.mimeType) ? asset.mimeType : 'image/jpeg', size: asset.fileSize ?? 0 };
-  }
-  if (!documentPicker) return null;
-  const result = await documentPicker.getDocumentAsync({ type: ['image/jpeg', 'image/png'], copyToCacheDirectory: true, multiple: false });
-  const asset = result.canceled ? null : result.assets[0];
-  if (!asset) return null;
-  const extension = (asset.name.split('.').pop() ?? '').toLowerCase();
-  return { uri: asset.uri, mimeType: asset.mimeType && Object.values(TYPES).includes(asset.mimeType) ? asset.mimeType : (TYPES[extension] ?? 'image/jpeg'), size: asset.size ?? 0 };
-}
 
 export default function PictureScreen() {
   const { status } = useAuth();
@@ -85,7 +57,8 @@ function Picture({ data }: { data: MyPicture }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [all, setAll] = useState(false);
-  const canUpload = Boolean(imagePicker ?? documentPicker);
+  const suggestion = usePictureSuggestion(data.source !== 'photo').data;
+  const candidate = data.source === 'photo' ? null : (suggestion?.candidate ?? null);
 
   const act = async (mark: string, work: () => Promise<MyPicture | null>) => {
     if (busy) return;
@@ -104,16 +77,6 @@ function Picture({ data }: { data: MyPicture }) {
       setBusy(null);
     }
   };
-
-  const upload = () =>
-    act('upload', async () => {
-      const picked = await pickPhoto();
-      if (!picked) return null;
-      if (picked.size > PHOTO_MAX_BYTES) throw new Error(t('account.picture.tooBig'));
-      const body = await FileSystem.readAsStringAsync(picked.uri, { encoding: FileSystem.EncodingType.Base64 });
-      if (body.length * 0.75 > PHOTO_MAX_BYTES) throw new Error(t('account.picture.tooBig'));
-      return pictureApi.upload(picked.mimeType, body);
-    });
 
   // His country's faces lead the library; the rest opens on a tap so the page stays short.
   const faces = all ? data.library : data.library.slice(0, 24);
@@ -136,8 +99,26 @@ function Picture({ data }: { data: MyPicture }) {
         <Text style={styles.adviceText}>{t('account.picture.advice')}</Text>
       </View>
 
-      {canUpload ? (
-        <AppButton label={t(data.source === 'photo' ? 'account.picture.replace' : 'account.picture.upload')} icon="camera-outline" loading={busy === 'upload'} disabled={Boolean(busy)} onPress={() => void upload()} />
+      {candidate ? (
+        <View style={styles.found}>
+          <CachedImage source={{ uri: candidate.url }} style={styles.foundPhoto} />
+          <View style={styles.foundText}>
+            <Text style={styles.foundTitle}>{t('account.picture.offer.found')}</Text>
+            <Text style={styles.hint}>{t(candidate.from === 'files' ? 'account.picture.fromFiles' : 'account.picture.fromGoogle')}</Text>
+          </View>
+        </View>
+      ) : null}
+      {candidate || canPickPhoto ? (
+        <PhotoChoices
+          candidate={candidate}
+          hasPhoto={data.source === 'photo'}
+          onBusy={(value) => setBusy(value ? 'choices' : null)}
+          onDone={async (next) => {
+            setError(null);
+            await refresh(next);
+            setDone(true);
+          }}
+        />
       ) : (
         <Notice tone="info" text={t('account.picture.unavailable')} />
       )}
@@ -184,6 +165,10 @@ const styles = themedStyles(() => ({
   adviceText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: colors.textPrimary, textAlign: textStart, flex: 1 },
   section: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 26, color: colors.goldLightText, textAlign: textStart, marginTop: spacing.sm },
   hint: { ...typography.caption, color: colors.textSecondary, textAlign: textStart },
+  found: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderGold },
+  foundPhoto: { width: 64, height: 64, borderRadius: radii.pill, backgroundColor: colors.surfaceElevated },
+  foundText: { flex: 1, gap: 2 },
+  foundTitle: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 24, color: colors.textPrimary, textAlign: textStart },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.sm },
   cell: { width: '23%' },
   faceBox: { width: '100%', borderRadius: radii.lg, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },

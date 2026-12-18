@@ -1,5 +1,7 @@
 {
   "NSUserTrackingUsageDescription": "This permission lets us learn which ad introduced you to Investors Club and improve our ads. We never sell your data or share it beyond this purpose.",
   "NSMicrophoneUsageDescription": "The app uses the microphone to record your voice question for the advisor.",
-  "NSFaceIDUsageDescription": "The app uses Face ID to unlock the app when the security lock is on."
+  "NSFaceIDUsageDescription": "The app uses Face ID to unlock the app when the security lock is on.",
+  "NSCameraUsageDescription": "The app uses the camera to take your member profile photo.",
+  "NSPhotoLibraryUsageDescription": "The app lets you choose a photo from your phone for your member profile."
 }

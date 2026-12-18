@@ -79,3 +79,13 @@ export function projectShareUrl(projectId: number, apiBaseUrl: string | undefine
   const base = host && LINK_HOSTS.includes(host) ? `https://${host}` : `https://${LINK_HOSTS[0]}`;
   return `${base}/go/project/${projectId}`;
 }
+
+/**
+ * M366 «مشاركة رسالة الإدارة»: `/go/posts/<id>`, opened by `linkTarget` as `/posts/<id>`; the server's page behind it
+ * (`posts/shareLanding.ts`) gives LinkedIn / X / WhatsApp the message's title, excerpt and cover. Same host rule as above.
+ */
+export function postShareUrl(postId: string, apiBaseUrl: string | undefined): string {
+  const host = /^https:\/\/([^/:]+)/i.exec(apiBaseUrl ?? '')?.[1]?.toLowerCase();
+  const base = host && LINK_HOSTS.includes(host) ? `https://${host}` : `https://${LINK_HOSTS[0]}`;
+  return `${base}/go/posts/${encodeURIComponent(postId)}`;
+}

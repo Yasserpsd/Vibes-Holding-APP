@@ -16,7 +16,7 @@ export type HomeSlide = { url: string; route: string; id?: string };
  * (`membership.photo`, `membership.slide`, `home.card.<service>`), already in this app's language.
  * An older server sends `images` alone, so both are optional.
  */
-type ImagesResponse = { images: AppImages; slides?: HomeSlide[]; sets?: Record<string, string[]> };
+type ImagesResponse = { images: AppImages; slides?: HomeSlide[]; sets?: Record<string, string[]>; doors?: Record<string, string[]> };
 
 /** The owner-filled screen banners; public content, same for every viewer. */
 export function useAppImages() {
@@ -28,6 +28,19 @@ export function useAppImages() {
 }
 
 const NONE: string[] = [];
+
+/**
+ * 2026-12-18 (owner: the bank tile sat on one picture while he looked at the home): every picture one home tile
+ * (`home.door.partners` / `home.door.bank`) turns through, in slot order, and where this viewer starts — the
+ * server's per-viewer pick in `images`. An older server sends no `doors`: the one picture, as before.
+ */
+export function doorPhotos(data: ImagesResponse | undefined, slot: string | null): { photos: string[]; start: number } {
+  if (!slot) return { photos: NONE, start: 0 };
+  const pick = data?.images?.[slot];
+  const list = data?.doors?.[slot];
+  if (!list?.length) return { photos: pick ? [pick] : NONE, start: 0 };
+  return { photos: list, start: Math.max(0, pick ? list.indexOf(pick) : 0) };
+}
 
 /**
  * Owner (2026-11-25, on a sign-in screen that showed no picture: «مش عايز مكان اقرع كده بدون صور لازم كله يكون في

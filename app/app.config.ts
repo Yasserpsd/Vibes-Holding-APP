@@ -12,7 +12,7 @@ const EAS_PROJECT_ID = '41f3ea2d-5f89-4e33-87c1-ccb795d9166a';
 // 1.5.0 (owner, 2026-12-10: «بيلد 1.5.0 فقط، بدون ميزات جديدة»): carries M339–M350 to the stores, no new feature work.
 // 2.0.0 (owner, 2026-12-17: «نفّذ M365 بالكامل»): M365 in one store build — new native modules (quick actions, the gold
 // app icon and the batch's other packages); new runtime, so production OTAs go to 2.0.0 and 1.5.0 first.
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 // OTA_RUNTIME_VERSION=1.2.0 publishes an update for the phones still on an older binary (M162, owner 2026-10-30).
 // M239: the server's forced-update floor relies on two facts, so they are enforced here — a store build never
 // takes the override (its runtime is always its own version), and a bundle is never published to a runtime NEWER
@@ -171,9 +171,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     // M315 «صورتي» (native: the first build after 1.3.9): the member picks ONE photo for his directory card from the
     // system's own photo picker (no library permission is asked on iOS 14+ / Android 13+; the sentence below is for
-    // an older iOS). The camera and the microphone are never used. Older binaries have no module and fall back to
-    // the document picker (app/picture.tsx).
-    ['expo-image-picker', { photosPermission: 'Investors Club lets you choose a photo for your member profile.', cameraPermission: false, microphonePermission: false }],
+    // an older iOS). The microphone is never used. Older binaries have no module and fall back to the document picker
+    // (lib/memberPhoto.ts). M366 (2.0.1): «التقط صورة» opens the camera for the profile photo — the app offers it only
+    // on a 2.0.1+ binary, since an older one lacks this sentence and iOS would close the app. Arabic: locales/ar.json.
+    ['expo-image-picker', { photosPermission: 'Investors Club lets you choose a photo for your member profile.', cameraPermission: 'Investors Club uses the camera to take your member profile photo.', microphonePermission: false }],
     [
       'expo-splash-screen',
       {

@@ -19,6 +19,7 @@ import { BanCard } from '@/components/BanNotice';
 import { MembershipStatusCard } from '@/components/MembershipStatusCard';
 import { entranceDelay, FadeInView, PopIn, PressScale, Skeleton, SkeletonBlock, SkeletonFrame } from '@/components/motion';
 import { Notice } from '@/components/Notice';
+import { PasskeyAccountCard } from '@/components/PasskeyAccountCard';
 import { PasskeyEntry } from '@/components/PasskeyEntry';
 import { PlaceholderScreen } from '@/components/PlaceholderScreen';
 import { CompleteProfilePopup, CompletionMeter, profileCompletion } from '@/components/ProfileCompleteness';
@@ -175,6 +176,12 @@ export default function AccountScreen() {
         {/* M353: a banned account reads the ban with its days left, where the membership card stands. */}
         {me?.ban ? <BanCard ban={me.ban} /> : <MembershipStatusCard membership={me?.membership ?? null} texts={content?.statusTexts} activationNote={content?.activationNote} title={content?.title} subscribeCta />}
       </FadeInView>
+      {/* Owner 2026-12-18 (2.0.1): the face / fingerprint sign-in stays in sight in «حسابي» until it is on here. */}
+      {me && !me.ban ? (
+        <FadeInView delay={entranceDelay(1, 90)}>
+          <PasskeyAccountCard accountId={me.id} />
+        </FadeInView>
+      ) : null}
       {!hasSecureStorage() ? <Notice tone="warning" text={t('account.noSecureStorage')} /> : null}
 
       {/* M79 (owner): «الحاجات اللي ليها علاقة ببعض لازم تتحط مع بعض» — the pile became titled groups. */}

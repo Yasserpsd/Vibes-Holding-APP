@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 
 import { useAppImages } from '@/api/images';
+import { FadingPhotos } from '@/components/FadingPhotos';
 import { EmblemWatermark, GlassCard, GoldGradient } from '@/components/lux';
 import { FadeInView, PressScale } from '@/components/motion';
 import { t } from '@/i18n';
@@ -15,7 +16,20 @@ import { CachedImage } from '@/components/CachedImage';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 /** M365-20: shared with HomeFilmDoors (the doors under the persona film). */
-export type Door = { title: string; photo?: string; icon: IoniconName; route: Href };
+export type Door = {
+  title: string;
+  photo?: string;
+  icon: IoniconName;
+  route: Href;
+  /** 2026-12-18: every picture the tile cross-fades through while the home is open, opening at `start`. */
+  photos?: string[];
+  start?: number;
+  /** Seconds-apart swaps, so two tiles side by side never flip together. */
+  holdMs?: number;
+  /** 2026-12-18 (owner): a ribbon over the picture telling what the tile is for («ارفع مشروعك من هنا»), with its icon. */
+  note?: string;
+  noteIcon?: IoniconName;
+};
 
 /** The picture a tile asks for: wide enough for half a phone at 3x. */
 const PHOTO_WIDTH = 360;
@@ -56,6 +70,15 @@ export function HomeDoorTiles() {
 /** The picture, or the tile's own look while the dashboard slot is empty. */
 export function Picture({ door, iconSize, width = PHOTO_WIDTH }: { door: Door; iconSize: number; /** M365-20: the wide door asks for a wider picture. */ width?: number }) {
   // Keyed apart: the picture can arrive after the first draw (see MembershipBenefitsBlock).
+  // Several pictures: one slow cross-fade every few seconds (one timer, native-driver fades — light on the home).
+  if (door.photos && door.photos.length > 1) {
+    return (
+      <View key="photos" style={styles.fill}>
+        <FadingPhotos urls={door.photos} points={width} start={door.start} holdMs={door.holdMs} />
+        <View style={[styles.fill, styles.scrim]} />
+      </View>
+    );
+  }
   return door.photo ? (
     <View key="photo" style={styles.fill}>
       <CachedImage source={{ uri: sized(door.photo, width) }} style={styles.fill} resizeMode="cover" resizeMethod="resize" accessibilityIgnoresInvertColors />
@@ -83,12 +106,26 @@ export function TileButton({ title }: { title: string }) {
   );
 }
 
+/** The ribbon on the picture's foot (nothing when the door has no note). Shared with the wide door (HomeFilmDoors). */
+export function DoorNote({ door }: { door: Door }) {
+  if (!door.note) return null;
+  return (
+    <View style={styles.note}>
+      <Ionicons name={door.noteIcon ?? 'information-circle-outline'} size={15} color={colors.onPhotoGold} />
+      <Text style={styles.noteText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85}>
+        {door.note}
+      </Text>
+    </View>
+  );
+}
+
 export function Tile({ door, onPress }: { door: Door; onPress: () => void }) {
   return (
     <PressScale onPress={onPress} glow glowRadius={radii.xl} accessibilityRole="button" accessibilityLabel={door.title} wrapStyle={styles.cell}>
       <GlassCard golden radius={radii.xl}>
         <View style={styles.portrait}>
           <Picture door={door} iconSize={30} />
+          <DoorNote door={door} />
         </View>
         <View style={styles.foot}>
           <TileButton title={door.title} />
@@ -110,6 +147,22 @@ const styles = themedStyles(() => ({
   emblem: { top: undefined, bottom: -34, end: -34 },
   emptyIcon: { borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   foot: { padding: spacing.sm },
+  // The tile's note sits on the picture's foot: a dark glass pill, readable on any photograph, in both themes.
+  note: {
+    position: 'absolute',
+    start: spacing.xs,
+    end: spacing.xs,
+    bottom: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(5, 5, 6, 0.66)',
+  },
+  noteText: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 12, lineHeight: 19, color: colors.onPhoto, textAlign: 'center' },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 42, paddingHorizontal: spacing.sm, borderRadius: radii.pill, overflow: 'hidden' },
   buttonText: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 14, lineHeight: 22, color: colors.goldInk, textAlign: 'center' },
 }));

@@ -10,7 +10,7 @@ import { PopIn } from '@/components/motion';
 import { t } from '@/i18n';
 import { isRTL } from '@/i18n/direction';
 import { loadSetting, saveSetting } from '@/lib/deviceStore';
-import { claimAutoPopup } from '@/lib/popupGate';
+import { claimAutoPopup, usePopupHold } from '@/lib/popupGate';
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, shadows, spacing, typography } from '@/theme/tokens';
 
@@ -91,6 +91,8 @@ export function CompletionMeter({ percent, size, children }: { percent: number; 
 export function CompleteProfilePopup({ me }: { me: Me }) {
   const router = useRouter();
   const [visible, setVisible] = useState(false);
+  // While it is up, the sequenced popups (the face sign-in offer) wait: iOS cannot present a second Modal over it.
+  usePopupHold(visible);
   const { height: windowHeight } = useWindowDimensions();
   const percent = profileCompletion(me);
 

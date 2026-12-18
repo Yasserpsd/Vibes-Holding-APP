@@ -60,6 +60,7 @@ import { PostsEnglish } from './posts/english.js';
 import { contentRoutes } from './content/routes.js';
 import { discountsRoutes } from './discounts/routes.js';
 import { avatarRoutes } from './avatars/routes.js';
+import { SocialPictures } from './avatars/suggest.js'; // M366
 import { AvatarService } from './avatars/service.js';
 import { directoryRoutes } from './directory/routes.js';
 import { memberRegistry } from './directory/registry.js';
@@ -159,6 +160,7 @@ import { PostOpens } from './posts/opens.js';
 import { postsRoutes, postViewerFor } from './posts/routes.js';
 import { PostsSchedule } from './posts/schedule.js';
 import { PostsService, postMediaUrls } from './posts/service.js';
+import { postShareRoutes } from './posts/shareLanding.js';
 import { companionRoutes } from './companion/routes.js';
 import { CompanionService } from './companion/service.js';
 import { pushRoutes } from './push/routes.js';
@@ -631,6 +633,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   forms.attachFiles(formFiles);
   // M365-17 «ملفاتي»: the member's own documents, in the same private store under library/<contactId>/.
   const memberFiles = new MemberFiles({ kv, store: mediaStore, origin: [...new Set(mediaOrigins)][0]!, enabled: mediaStore.durable || config.APP_ENV !== 'production', formLink: (key) => formFiles.linkFor(key) });
+  const socialPictures = new SocialPictures({ kv, log: app.log }); // M366: a Google sign-in's picture, for «استخدم هذه الصورة»
   // Owner (2026-12-17): whatever a member uploads is kept in «ملفاتي» by itself. Background work that never fails
   // the upload it follows; the same bytes are never kept twice.
   const keepInLibrary = (work: Promise<unknown>): void => {
@@ -928,7 +931,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     kv,
     config.OPENAI_API_KEY ? new OpenAITranslator({ apiKey: config.OPENAI_API_KEY, model: config.OPENAI_MODEL, log: app.log, fetchImpl, system: ME_TRANSLATE_SYSTEM }) : new OffTranslator(),
   );
-  await app.register(authRoutes, { service: auth, hubMode: config.HUB_MODE, social, notifier, personaChange, mailer: mail, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals: new RefusalCounter(kv), wallet: walletFlags(config), passkeys });
+  await app.register(authRoutes, { service: auth, hubMode: config.HUB_MODE, social, notifier, personaChange, mailer: mail, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals: new RefusalCounter(kv), wallet: walletFlags(config), passkeys, onSocialPicture: (contactId, picture) => void socialPictures.remember(contactId, picture) });
   // M104: voice input for the advisor — available whenever the OpenAI key is set.
   const voice = config.OPENAI_API_KEY ? new VoiceTranscriber({ apiKey: config.OPENAI_API_KEY, log: app.log, fetchImpl }) : undefined;
   // M142: voice-filled forms — the same key; the member still submits himself.
@@ -970,6 +973,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   await app.register(formsRoutes, { service: forms, auth, notify: notifyRecipients, kv, files: formFiles });
   await app.register(memberFilesRoutes, { files: memberFiles, auth, kv }); // M365-17
   dashboard.addForgetter(memberFiles); // M365-17: a deleted account's documents go with it
+  dashboard.addForgetter(socialPictures); // M366: and the remembered Google picture link
   await app.register(agendaRoutes, { service: agenda, auth, autoPush, translator, nudges, media, english: englishCache });
   await app.register(badgesRoutes, { auth, agenda, profiles, payments });
   await app.register(companionRoutes, { service: companion, auth });
@@ -1048,6 +1052,8 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
   const unverified = new UnverifiedReminder({ kv, hub: hubClient, push, whatsapp, exempt: (account) => auth.phoneCodeExempt(account), vouched: async (contactId) => (await auth.phoneWaiverOf(contactId)) !== null, log: app.log });
   // M312: a management message's WhatsApp button opens the screen the dashboard chose for it (else the message).
   whatsapp.postLink = async (postId) => (await posts.get(postId))?.linkTo ?? null;
+  // M366: /go/posts/<id> — the shared message link's page and og tags (everyone / category messages only).
+  await app.register(postShareRoutes, { getPost: (id) => posts.get(id), publicUrl: config.PUBLIC_URL });
   await app.register(postsRoutes, { unverified, schedule: postsSchedule, opens: postOpens, service: posts, auth, hub: hubClient, polls, push, media, hubSync: postsHub, sync, autoPush, english: postsEnglish, tellMember: (contactId, ref, template) => void tellMember({ hub: hubClient, push, whatsapp }, contactId, 'admin_message', [], ref, template), tellAudience: (uuid, partners, persona, ref, paid, template) => void tellAudience({ hub: hubClient, push, whatsapp, log: app.log }, { uuid, partners, persona, paid: paid ?? null, ref, template }), delivery: (postId) => whatsapp.deliveryOf('admin_message', `post:${postId}`), whatsappInfo: whatsapp, remind: (input) => {
     // M269: the reminder's WhatsApp half — never at night, never twice a day to one number (remindAudience).
     if (!whatsapp.enabled) return 'off';
@@ -1065,6 +1071,7 @@ export async function buildApp({ config, kv, hub, pb, classifier, blurbs, fetchI
     auth,
     onPhoto: (contactId, body, contentType) =>
       keepInLibrary(memberFiles.importBytes(contactId, { body, contentType, filename: `photo-${new Date().toISOString().slice(0, 10)}.${contentType === 'image/png' ? 'png' : 'jpg'}`, kind: 'photo' })),
+    suggest: { files: memberFiles, social: socialPictures }, // M366
   });
   // M350: the dashboard's members list and sheet show who uploaded a photo of his own.
   dashboard.setPictures(avatars);

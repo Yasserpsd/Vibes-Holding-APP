@@ -16,6 +16,9 @@ import { autoPopupHeld, autoPopupsBlocked, markAutoPopupUsed, useAutoPopupFree, 
 import { themedStyles } from '@/theme/styles';
 import { colors, fonts, radii, spacing, typography } from '@/theme/tokens';
 
+/** How long a presentation may take before it counts as refused by the phone (a fade-in is ~0.3 s). */
+const SHOW_CONFIRM_MS = 2_500;
+
 
 /**
  * M365-2: the one-time offer «سجّل بصمة الوجه وادخل بها». Rendered once at the root; draws nothing unless the server
@@ -51,6 +54,8 @@ export function PasskeyOfferHost() {
   const fromGate = useRef(false);
   const byPasskey = useRef(false);
   const marked = useRef(0);
+  // True once the Modal really appeared (its `onShow`).
+  const shown = useRef(false);
   const filmPlaying = useInlineVideoPlaying();
   usePopupHold(visible);
 
@@ -102,7 +107,8 @@ export function PasskeyOfferHost() {
         // Asked again at the last moment: another popup may have risen while the phone was read.
         if (!live || autoPopupHeld() || autoPopupsBlocked()) return;
         markAutoPopupUsed();
-        await setOfferState(accountId, 'done');
+        // Marked 'done' only in `onShow`, once the phone really drew it (see `confirmShown` below).
+        shown.current = false;
         if (live) setVisible(true);
       })();
     }, offerSettleMs(fromGate.current));
@@ -111,6 +117,28 @@ export function PasskeyOfferHost() {
       clearTimeout(timer);
     };
   }, [usable, accountId, onTabs, calm, free, filmPlaying, visible]);
+
+  /**
+   * iPhone 2.0.0 (owner, 2026-12-18: the face sign-in «مش ظاهر خالص», never offered): iOS presents a Modal from the
+   * app's root screen and silently refuses while another one is already up there (the profile popup on the account
+   * tab, a picker, a sheet) — no error, no `onShow`. The offer used to be marked 'done' BEFORE it was drawn, so one
+   * refused presentation burned it for good on that phone, and with the gate's button kept for phones that turned it
+   * on, nothing of the face sign-in was left in sight. Now the mark waits for `onShow`; a presentation that did not
+   * happen within a moment is taken down and tried again later (still 'pending').
+   */
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setTimeout(() => {
+      if (!shown.current) setVisible(false);
+    }, SHOW_CONFIRM_MS);
+    return () => clearTimeout(timer);
+  }, [visible]);
+
+  const confirmShown = () => {
+    if (shown.current || !accountId) return;
+    shown.current = true;
+    void setOfferState(accountId, 'done');
+  };
 
   if (!visible || !accountId) return null;
 
@@ -128,7 +156,7 @@ export function PasskeyOfferHost() {
   };
 
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={close}>
+    <Modal transparent animationType="fade" visible onShow={confirmShown} onRequestClose={close}>
       <View style={styles.backdrop}>
         <PopIn style={styles.wrap}>
           <GlassCard golden radius={radii.xxl} style={styles.card}>

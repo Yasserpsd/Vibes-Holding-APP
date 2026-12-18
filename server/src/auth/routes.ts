@@ -55,7 +55,12 @@ export type AuthRoutesOptions = {
   wallet?: { walletApple: boolean; walletGoogle: boolean };
   /** M365-2: sign-in with a passkey (Face ID / fingerprint); absent in old tests: no route, `passkey: false`. */
   passkeys?: PasskeyService;
+  /** M366: a Google sign-in's picture link, for «استخدم هذه الصورة» (never awaited, never fails the sign-in). */
+  onSocialPicture?: (contactId: number, picture: string) => void;
 };
+
+/** M366: a first Google sign-in's picture waits here (by its sign-up token) until the number is proven. */
+const HELD_PICTURE_MS = 30 * 60_000;
 
 const personaSchema = z.enum(['neutral', 'entrepreneur', 'investor']);
 const passwordSchema = z.string().min(6, 'كلمة المرور 6 أحرف على الأقل').max(200);
@@ -203,7 +208,8 @@ const deleteSchema = z.preprocess(
 );
 const meQuerySchema = z.object({ fresh: z.enum(['0', '1']).default('0') });
 
-export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { service, hubMode, social, notifier, personaChange, mailer, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals, wallet, passkeys }) => {
+export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { service, hubMode, social, notifier, personaChange, mailer, meLocalizer, personaRequests, push, deletion, notices, whatsapp, refusals, wallet, passkeys, onSocialPicture }) => {
+  const heldPictures = new Map<string, { picture: string; until: number }>();
   const limiter = new RateLimiter();
   const WINDOW = 15 * 60_000;
 
@@ -485,6 +491,14 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
       if (!body) return;
       const identity = await social.verify(body.provider, body.token);
       const result = await service.socialLogin({ ...identity, name: identity.name || body.name?.trim() || '' }, request.ip, langOf(request), sourceOf(request), bundleOf(request));
+      if (identity.picture && onSocialPicture) {
+        if ('me' in result && result.me) onSocialPicture(result.me.id, identity.picture);
+        else if ('phoneFirst' in result) {
+          const now = Date.now();
+          for (const [token, held] of heldPictures) if (held.until < now) heldPictures.delete(token);
+          if (heldPictures.size < 5_000) heldPictures.set(result.signupToken, { picture: identity.picture, until: now + HELD_PICTURE_MS });
+        }
+      }
       return 'totp' in result || 'phoneStep' in result || 'phoneFirst' in result || result.pending ? result : { ...result, me: await withEnglish(request, result.me) };
     }),
   );
@@ -498,6 +512,9 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (app, { s
       if (!body) return;
       const { signupToken, phoneProof, ...profile } = body;
       const result = await service.completeSocialSignup(signupToken, phoneProof, request.ip, profile);
+      const held = heldPictures.get(signupToken);
+      heldPictures.delete(signupToken);
+      if (held && held.until >= Date.now()) onSocialPicture?.(result.me.id, held.picture);
       return { ...result, me: await withEnglish(request, result.me) };
     }),
   );

@@ -19,6 +19,8 @@ export type SocialIdentity = {
   emailVerified: boolean;
   /** Google sends the display name inside the token; Apple never does (the app sends it separately). */
   name: string;
+  /** M366: Google's link to the account's picture (Apple never sends one); kept only when it reads as a photo. */
+  picture?: string;
 };
 
 type Jwk = { kid?: string; kty?: string; alg?: string; n?: string; e?: string };
@@ -116,7 +118,8 @@ export class SocialVerifier {
     const verifiedClaim = payload.email_verified;
     const emailVerified = !(verifiedClaim === false || verifiedClaim === 'false');
     const name = typeof payload.name === 'string' ? payload.name.trim().slice(0, 120) : '';
-    return { provider, sub, email, emailVerified, name };
+    const picture = provider === 'google' && typeof payload.picture === 'string' ? payload.picture : '';
+    return { provider, sub, email, emailVerified, name, ...(picture ? { picture } : {}) };
   }
 
   /** JWKS with a one-hour cache; an unknown kid refreshes once (provider key rotation). */

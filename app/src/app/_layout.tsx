@@ -33,6 +33,7 @@ import { LaunchCover } from '@/components/LaunchCover';
 import { WhatsappVerifyHost } from '@/components/WhatsappVerify';
 import { WhatsappGateHost } from '@/components/WhatsappGateHost';
 import { PasskeyOfferHost } from '@/components/PasskeyOffer';
+import { PictureOfferHost } from '@/components/PictureOffer'; // M366
 import { RateUsPrompt } from '@/components/RateUsPrompt';
 import { RetiredBuildGate } from '@/components/RetiredBuildGate';
 import { MembershipGateHost } from '@/components/MembershipGate';
@@ -380,6 +381,7 @@ export default function RootLayout() {
           <WhatsappGateHost />
           {/* M365-2: the one-time «فعّل الدخول ببصمة الوجه» offer after a sign-in — nothing where passkeys are off. */}
           <PasskeyOfferHost />
+          <PictureOfferHost />
           {/* M240: the root covers carry NO zIndex (a zIndex child switches Android to custom draw order, which
               crashed 1.3.2 in getChildDrawingOrder when a cover left). They stack by this order, lowest first. */}
           {/* M365-10: the first-open tour — a brand-new install sees it once, over the gate; under the update cover and the lock. */}

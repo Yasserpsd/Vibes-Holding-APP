@@ -212,7 +212,12 @@ export async function homeBannerIds(kv: KV): Promise<Record<string, string>> {
   }
   return ids;
 }
-export type AppImages = { images: Record<string, string>; slides: HomeSlide[]; sets: Record<string, string[]> };
+/**
+ * `doors` (owner, 2026-12-18: the bank tile sat on one picture while he looked at the home): every picture each
+ * upright tile may turn through, in slot order, so the app (2.0.1+) cross-fades through them while the home is open,
+ * starting at `images[<slot>]` — this viewer's picture of the turn. Additive: 1.x / 2.0.0 read `images` alone.
+ */
+export type AppImages = { images: Record<string, string>; slides: HomeSlide[]; sets: Record<string, string[]>; doors: Record<string, string[]> };
 
 /** The catalog the dashboard shows: every slot, labeled in the owner's words, filled or empty. */
 export async function imageSlots(kv: KV): Promise<ImageSlot[]> {
@@ -282,10 +287,13 @@ export async function appImages(kv: KV, lang: AppLang = 'ar', viewer?: string): 
   // M365-20: the pictures under the persona film, filled slots only.
   // 2026-12-18: the two upright tiles answer the next of their pictures on every call.
   const turn = nextDoorTurn(viewer);
+  const doors: Record<string, string[]> = {};
   for (const door of DOOR_SLOTS) {
-    const choices = DOOR_ROTATING.includes(door.key) ? doorChoices(saved, door.key, lang) : [seen[door.key]].filter((url): url is string => Boolean(url));
+    const rotating = DOOR_ROTATING.includes(door.key);
+    const choices = rotating ? doorChoices(saved, door.key, lang) : [seen[door.key]].filter((url): url is string => Boolean(url));
     const pick = choices[turn % Math.max(choices.length, 1)];
     if (pick) images[door.key] = pick;
+    if (rotating && choices.length) doors[door.key] = choices;
   }
   const slides: HomeSlide[] = [];
   const rounds = Math.max(...SLIDE_DOORS.map((door) => door.slots));
@@ -305,7 +313,7 @@ export async function appImages(kv: KV, lang: AppLang = 'ar', viewer?: string): 
     }
     if (urls.length) sets[set.key] = urls;
   }
-  return { images, slides, sets };
+  return { images, slides, sets, doors };
 }
 
 /** Saves one slot (`url: null` clears it) — its own picture, or with `lang: 'en'` its English one. Refuses a key outside the catalog. */

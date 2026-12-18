@@ -280,6 +280,22 @@ export class MemberFiles {
     return file;
   }
 
+  /**
+   * M366: the newest picture (JPG/PNG) on his «الصورة الشخصية» shelf, offered as his account's picture; null when the
+   * shelf holds none.
+   */
+  async newestPhoto(contactId: number): Promise<LibraryFile | null> {
+    if (!this.options.enabled) return null;
+    const files = await this.list(contactId);
+    return files.filter((file) => file.kind === 'photo' && (file.contentType === 'image/jpeg' || file.contentType === 'image/png')).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  }
+
+  /** M366: a ready file's bytes, for the member himself (his picture taken from his own shelf). */
+  async readBytes(contactId: number, id: string): Promise<{ body: Buffer; contentType: string } | null> {
+    const file = await this.ready(contactId, id);
+    return this.options.store.read(file.key);
+  }
+
   private sign(payload: string): string {
     return createHmac('sha256', this.secret).update(payload).digest('base64url').slice(0, 27);
   }

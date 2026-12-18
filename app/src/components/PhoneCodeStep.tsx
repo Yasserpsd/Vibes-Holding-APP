@@ -47,6 +47,8 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
   const [via, setVia] = useState(step.via);
   const [code, setCode] = useState('');
   const [cooldown, setCooldown] = useState(step.resendAfter);
+  // When the code on screen was sent: the screen opening, then every resend (a copy older than that is the old code).
+  const [sentAt, setSentAt] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -97,10 +99,16 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
     void submit(digits);
   });
   // 2026-12-18 (iPhone): «نسخ الرمز» in WhatsApp, back to the app, and the copied code finishes the step.
-  useCopiedCode(4, !unsent && !busy && code.length < 4, (digits) => {
-    setCode(digits);
-    void submit(digits);
-  });
+  // Only while the field is empty (never over what the member typed), within the code's lifetime, then like a typed code.
+  useCopiedCode(
+    4,
+    !unsent && !busy && code.length === 0,
+    (digits) => {
+      setCode(digits);
+      void submit(digits);
+    },
+    { sentAt, seconds: step.seconds },
+  );
   // Meta's zero-tap terms: the member is told beforehand that the code fills itself. One-tap needs no line here.
   const zeroTap = useAuthConfig().data?.waAutofill === 'zero_tap';
   const fillsItself = autofill.expected && zeroTap;
@@ -115,6 +123,7 @@ export function PhoneCodeStep({ step, onSubmit, onBack, submitLabel, helpText, i
       setUnsent(false);
       setCode('');
       setCooldown(result.resendAfter);
+      setSentAt(Date.now());
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {

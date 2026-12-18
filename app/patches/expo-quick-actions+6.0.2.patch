@@ -1,0 +1,46 @@
+diff --git a/node_modules/expo-quick-actions/ios/AppDelegate.swift b/node_modules/expo-quick-actions/ios/AppDelegate.swift
+index 37558e0..0951500 100644
+--- a/node_modules/expo-quick-actions/ios/AppDelegate.swift
++++ b/node_modules/expo-quick-actions/ios/AppDelegate.swift
+@@ -17,6 +17,10 @@ public class ExpoQuickActionsAppDelegate: ExpoAppDelegateSubscriber {
+   }
+ 
+   public func application(_ application: UIApplication, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
++    // Scene life cycle: a cold-start action comes here (not in launchOptions) before JS listens; keep it for `initial`.
++    if !quickActionObserving {
++      initialAction = shortcutItem
++    }
+     NotificationCenter.default.post(name: Notification.Name(onQuickAction), object: shortcutItem)
+     completionHandler(true)
+   }
+diff --git a/node_modules/expo-quick-actions/ios/ExpoQuickActionsModule.swift b/node_modules/expo-quick-actions/ios/ExpoQuickActionsModule.swift
+index 252da49..9007511 100644
+--- a/node_modules/expo-quick-actions/ios/ExpoQuickActionsModule.swift
++++ b/node_modules/expo-quick-actions/ios/ExpoQuickActionsModule.swift
+@@ -73,6 +73,10 @@ func toActionObject(item: UIApplicationShortcutItem?) -> ActionObject? {
+ 
+ var initialAction: UIApplicationShortcutItem?
+ 
++/// True while JS listens for quick actions. Under the scene life cycle (Expo SDK 58) a cold-start action
++/// arrives through `performActionFor` before JS runs; the app delegate keeps it as `initialAction` then.
++var quickActionObserving = false
++
+ public class ExpoQuickActionsModule: Module {
+     
+     public func definition() -> ModuleDefinition {
+@@ -103,6 +107,7 @@ public class ExpoQuickActionsModule: Module {
+         Events(onQuickAction)
+         
+         OnStartObserving {
++            quickActionObserving = true
+             NotificationCenter.default.addObserver(
+                 self,
+                 selector: #selector(self.quickActionListener),
+@@ -112,6 +117,7 @@ public class ExpoQuickActionsModule: Module {
+         }
+         
+         OnStopObserving {
++            quickActionObserving = false
+             NotificationCenter.default.removeObserver(
+                 self,
+                 name: Notification.Name(onQuickAction),

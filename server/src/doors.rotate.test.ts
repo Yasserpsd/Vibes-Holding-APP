@@ -58,3 +58,23 @@ test('doors: GET /api/images turns per phone and is never cached', async () => {
   assert.notEqual(second.json().images['home.door.bank'], first.json().images['home.door.bank']);
   await app.close();
 });
+
+// Owner, 2026-12-18 (the bank tile sat on one picture on his iPhone): 2.0.1+ gets every picture of each tile and
+// cross-fades through them while the home is open; `images` keeps the one picture 1.x / 2.0.0 read.
+test('doors: the whole list of each tile rides in `doors`, in slot order, beside the one picture', async () => {
+  const kv = new MemoryKV();
+  for (const [slot, url] of [['home.door.bank', 'b1'], ['home.door.bank.3', 'b3'], ['home.door.bank.7', 'b7'], ['home.door.investor-bank', 'w1']] as const) {
+    assert.ok(await saveImage(kv, slot, `https://x.test/${url}.jpg`));
+  }
+  const me = doorViewer('Bearer member-b', '10.0.0.1', 'phone');
+  const answer = await appImages(kv, 'ar', me);
+  assert.deepEqual(answer.doors, { 'home.door.bank': ['https://x.test/b1.jpg', 'https://x.test/b3.jpg', 'https://x.test/b7.jpg'] });
+  assert.ok(answer.doors['home.door.bank']?.includes(answer.images['home.door.bank'] ?? ''), 'the single picture is one of the list');
+  assert.equal(answer.images['home.door.investor-bank'], 'https://x.test/w1.jpg', 'the wide picture stays single');
+  // English: only pictures with an English twin; none yet = the slot's own picture.
+  assert.deepEqual((await appImages(kv, 'en', me)).doors, { 'home.door.bank': ['https://x.test/b1.jpg'] });
+  assert.ok(await saveImage(kv, 'home.door.bank.3', 'https://x.test/b3-en.jpg', 'en'));
+  assert.deepEqual((await appImages(kv, 'en', me)).doors, { 'home.door.bank': ['https://x.test/b3-en.jpg'] });
+  // Nothing filled: no list at all.
+  assert.deepEqual((await appImages(new MemoryKV(), 'ar')).doors, {});
+});

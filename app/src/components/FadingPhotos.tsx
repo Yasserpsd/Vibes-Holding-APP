@@ -15,8 +15,19 @@ const FADE_IN_MS = 380;
  * One timer and two native-driver fades per swap; a single picture just sits there. A picture that fails to
  * load leaves the rotation, and with none left the parent's own background shows.
  */
-export function FadingPhotos({ urls, points }: { urls: string[]; points: number }) {
-  const [index, setIndex] = useState(() => launchStart(urls.length));
+export function FadingPhotos({
+  urls,
+  points,
+  start,
+  holdMs = HOLD_MS,
+}: {
+  urls: string[];
+  points: number;
+  /** Where to open (2026-12-18: a home tile opens on the server's per-viewer picture); default: this launch's draw. */
+  start?: number;
+  holdMs?: number;
+}) {
+  const [index, setIndex] = useState(() => start ?? launchStart(urls.length));
   const [opacity] = useState(() => new Animated.Value(1));
   const [failed, setFailed] = useState<string[]>([]);
   const usable = urls.filter((entry) => !failed.includes(entry));
@@ -28,9 +39,9 @@ export function FadingPhotos({ urls, points }: { urls: string[]; points: number 
         setIndex((current) => current + 1);
         Animated.timing(opacity, { toValue: 1, duration: FADE_IN_MS, useNativeDriver: true }).start();
       });
-    }, HOLD_MS);
+    }, holdMs);
     return () => clearInterval(timer);
-  }, [opacity, usable.length]);
+  }, [opacity, usable.length, holdMs]);
 
   // The rest of the set downloads behind the first picture, so a swap never shows a loading gap.
   const key = urls.join('|');

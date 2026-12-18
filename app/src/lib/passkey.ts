@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { NativeModules, Platform } from 'react-native';
+import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 
 import { authApi, type AuthConfig, type PasskeyItem, type PasskeyList, type SignedInResult, type TotpStepResult } from '@/api/auth';
 import { ApiError, errorMessage } from '@/api/client';
@@ -27,6 +27,19 @@ type PasskeyApi = PasskeyPackage['Passkey'];
 
 let cached: PasskeyApi | null | undefined;
 
+/**
+ * Is the native module in this binary? Asked without touching the package (see above). Under the New Architecture
+ * (bridgeless, RN 0.88) both lookups reach the same interop proxy — checked on the Android emulator 2026-12-18: the
+ * module answers there — but `TurboModuleRegistry` also covers a binary that registers it as a TurboModule.
+ */
+function nativePasskeyPresent(): boolean {
+  try {
+    return Boolean(TurboModuleRegistry.get('Passkey') ?? (NativeModules as Record<string, unknown>).Passkey);
+  } catch {
+    return false;
+  }
+}
+
 /** The package's `Passkey` class, or null on a binary / platform / OS version without it. */
 export function loadPasskey(): PasskeyApi | null {
   if (cached !== undefined) return cached;
@@ -34,7 +47,7 @@ export function loadPasskey(): PasskeyApi | null {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
   try {
     // The package registers itself as the plain native module «Passkey»; null on a binary built before 2.0.0.
-    if (!(NativeModules as Record<string, unknown>).Passkey) return null;
+    if (!nativePasskeyPresent()) return null;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const loaded = require('react-native-passkey') as PasskeyPackage;
     cached = loaded.Passkey && loaded.Passkey.isSupported() ? loaded.Passkey : null;
@@ -184,7 +197,9 @@ async function noteSignInOutcome(outcome: SignInOutcome): Promise<void> {
 // ---- What the phone remembers (per account).
 
 const DEVICE_KEY = 'passkey.device.v1';
-const OFFER_KEY = 'passkey.offer.v1';
+// v2 (2.0.1): on 2.0.0 the mark was written before the offer was drawn, and iOS could refuse to draw it, so 'done'
+// there does not mean «seen». 2.0.0 reached only TestFlight / Play internal testers: every phone is asked once more.
+const OFFER_KEY = 'passkey.offer.v2';
 
 async function readMap(key: string): Promise<Record<string, string>> {
   try {
@@ -210,11 +225,24 @@ export async function devicePasskey(accountId: number): Promise<string> {
   return (await readMap(DEVICE_KEY))[String(accountId)] ?? '';
 }
 
+// Owner, 2026-12-18 («سواء سجلت من حسابي او من بوب اب الحالتين الدنيا تمشي»): «حسابي» and the one-time offer both
+// register; each redraws when the other one did.
+const deviceListeners = new Set<() => void>();
+
+/** Called whenever this phone's «passkey for this account» answer changes (registered, removed, corrected). */
+export function onDevicePasskeyChange(listener: () => void): () => void {
+  deviceListeners.add(listener);
+  return () => {
+    deviceListeners.delete(listener);
+  };
+}
+
 async function setDevicePasskey(accountId: number, credentialId: string | null): Promise<void> {
   const map = await readMap(DEVICE_KEY);
   if (credentialId) map[String(accountId)] = credentialId;
   else delete map[String(accountId)];
   await writeMap(DEVICE_KEY, map);
+  deviceListeners.forEach((listener) => listener());
 }
 
 async function forgetCredential(credentialId: string): Promise<void> {
@@ -339,6 +367,8 @@ export async function enablePasskey(accountId: number): Promise<PasskeyResult<Pa
     const list = await authApi.passkeyRegister(step.stepToken, deviceLabel(), created);
     await setDevicePasskey(accountId, (created as { id?: string }).id ?? '1');
     await setGateMark(true);
+    // Registered from «حسابي» or the security page: the one-time offer has nothing left to offer here.
+    await setOfferState(accountId, 'done');
     return { ok: true, value: list };
   } catch (cause) {
     const answer = fromCause<PasskeyList>(cause);
@@ -346,6 +376,7 @@ export async function enablePasskey(accountId: number): Promise<PasskeyResult<Pa
     if (!answer.ok && answer.problem === 'exists') {
       await setDevicePasskey(accountId, '1');
       await setGateMark(true);
+      await setOfferState(accountId, 'done');
     }
     return answer;
   }

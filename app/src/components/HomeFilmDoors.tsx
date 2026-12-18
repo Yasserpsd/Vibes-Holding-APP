@@ -4,10 +4,10 @@ import { Fragment, type ComponentProps, type ReactElement } from 'react';
 import { View } from 'react-native';
 
 import type { HomeFilmDoor, PortalKey } from '@/api/content';
-import { useAppImages } from '@/api/images';
+import { doorPhotos, useAppImages } from '@/api/images';
 import { GlassCard } from '@/components/lux';
 import { FadeInView, PressScale } from '@/components/motion';
-import { Picture, Tile, TileButton, type Door } from '@/components/HomeDoorTiles';
+import { DoorNote, Picture, Tile, TileButton, type Door } from '@/components/HomeDoorTiles';
 import { t } from '@/i18n';
 import { themedStyles } from '@/theme/styles';
 import { radii, spacing } from '@/theme/tokens';
@@ -62,12 +62,27 @@ export function defaultFilmDoors(persona: PortalKey | 'guest'): HomeFilmDoor[] {
  */
 export function HomeFilmDoors({ doors, renderGold }: { doors: HomeFilmDoor[]; renderGold: (door: HomeFilmDoor) => ReactElement | null }) {
   const router = useRouter();
-  const images = useAppImages().data?.images;
+  const data = useAppImages().data;
+  const images = data?.images;
   if (!doors.length) return null;
   const gold = doors.filter((door) => door.look === 'gold');
   const tiles = doors.filter((door) => door.look === 'tile');
   const wide = doors.filter((door) => door.look === 'wide');
-  const asDoor = (door: HomeFilmDoor): Door => ({ title: door.title, photo: door.slot ? images?.[door.slot] : undefined, icon: ICONS[door.key] ?? 'grid', route: door.route as Href });
+  // 2026-12-18 (owner): a tile turns through all its pictures while the home is open (5.5 s, the next tile 0.5 s
+  // slower so the two never flip together), and the Success Partners tile says it is where a project is uploaded.
+  const asDoor = (door: HomeFilmDoor, index = 0): Door => {
+    const { photos, start } = doorPhotos(data, door.slot);
+    return {
+      title: door.title,
+      photo: door.slot ? images?.[door.slot] : undefined,
+      icon: ICONS[door.key] ?? 'grid',
+      route: door.route as Href,
+      photos: door.look === 'tile' ? photos : undefined,
+      start,
+      holdMs: 5500 + index * 500,
+      ...doorNote(door),
+    };
+  };
   const open = (door: HomeFilmDoor) => () => router.push(door.route as Href);
   return (
     <FadeInView delay={150}>
@@ -80,8 +95,8 @@ export function HomeFilmDoors({ doors, renderGold }: { doors: HomeFilmDoor[]; re
       ) : null}
       {tiles.length ? (
         <View key="tiles" style={styles.pair}>
-          {tiles.map((door) => (
-            <Tile key={door.key} door={asDoor(door)} onPress={open(door)} />
+          {tiles.map((door, index) => (
+            <Tile key={door.key} door={asDoor(door, index)} onPress={open(door)} />
           ))}
         </View>
       ) : null}
@@ -92,6 +107,17 @@ export function HomeFilmDoors({ doors, renderGold }: { doors: HomeFilmDoor[]; re
   );
 }
 
+/**
+ * 2026-12-18 (owner): the ribbon on a picture door — «ارفع مشروعك من هنا» on the Success Partners tile and
+ * («وعند بنك المشاريع حط ريبون برده») «فرص الشراكة المتاحة» on every Projects Bank picture (tile and wide).
+ */
+function doorNote(door: HomeFilmDoor): Pick<Door, 'note' | 'noteIcon'> {
+  if (door.look === 'gold') return {};
+  if (door.key === 'success-partners') return { note: t('home.filmDoorUpload'), noteIcon: 'cloud-upload-outline' };
+  if (door.key === 'projects-bank') return { note: t('home.filmDoorBankNote'), noteIcon: 'briefcase-outline' };
+  return {};
+}
+
 /** One wide picture with its button under it — the whole card is the button. */
 function WideDoor({ door, onPress }: { door: Door; onPress: () => void }) {
   return (
@@ -99,6 +125,7 @@ function WideDoor({ door, onPress }: { door: Door; onPress: () => void }) {
       <GlassCard golden radius={radii.xl}>
         <View style={styles.wide}>
           <Picture door={door} iconSize={30} width={WIDE_PHOTO_WIDTH} />
+          <DoorNote door={door} />
         </View>
         <View style={styles.foot}>
           <TileButton title={door.title} />
