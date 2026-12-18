@@ -1,7 +1,8 @@
 // Owner, 2026-12-18 («اعملها»): the four Projects Bank tile pictures with the phone's wording in English, uploaded to
 // the English twin of the slot that holds the Arabic one. `home.door.bank` already had its English picture.
 // `--only=7` sends one slot again; with `--ar` it sends that slot's Arabic picture (`bank-7-ar.webp`: the AI picture
-// carried the perfume picture's number, #302, and now says #315).
+// carried the perfume picture's number, #302, and now says #315; the factory #147 → #309 and AlUla #108 → #312, since
+// those two numbers belong to other, real projects).
 //   node --use-system-ca scripts/door-pictures-bank-en-2026-12-18.mjs            → dry run on production
 //   node --use-system-ca scripts/door-pictures-bank-en-2026-12-18.mjs --apply    → uploads
 import { readFile } from 'node:fs/promises';
